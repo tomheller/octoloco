@@ -15,7 +15,7 @@
   import type { Org } from "./lib/bindings";
   import type { View } from "./lib/shell/view";
   import { tauriApi, type Api } from "./lib/api";
-  import { statusPill, type GhResultIn, type ScopeRowIn, type SyncEventIn } from "./lib/status/pill";
+  import { localHhMm, safeTime, statusPill, type GhResultIn, type ScopeRowIn, type SyncEventIn } from "./lib/status/pill";
   import { statusBar } from "./lib/status/bar";
   import { ghEntry } from "./lib/status/gh";
   import type { GhPhase } from "./lib/status/ghPanel";
@@ -74,7 +74,7 @@
       runPhase: run.phase,
       runResult: lastFinished?.result ?? null,
       runHeadline: r.headline,
-      finishedHeadline: lastFinished ? syncRunView(lastFinished, formatTime).headline : null,
+      finishedTime: lastFinished ? safeTime(lastFinished.result?.finishedAt ?? lastFinished.doneAt, formatTime ?? localHhMm) : null,
     });
   });
 
