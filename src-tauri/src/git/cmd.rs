@@ -18,6 +18,8 @@ pub enum GitError {
     UnknownPr(String),
     #[error("repo {0} has no local clone mapped")]
     NotCloned(String),
+    #[error("repo {0} has no `origin` remote")]
+    NoOrigin(String),
     #[error("worktree path: {0}")]
     Layout(String),
     #[error("{0} already exists and is not this PR's worktree")]
