@@ -17,7 +17,7 @@ use std::{
     sync::Mutex,
 };
 
-/// The four ids the recorded batch was asked for (sanitized placeholders):
+/// The four ids the hand-written batch answers (fake placeholders):
 /// OPEN, MERGED, CLOSED, and one that resolves to null.
 const OPEN: &str = "PR_kwDOExAmPl4AAAAB0pEn01";
 const MERGED: &str = "PR_kwDOExAmPl4AAAAB0mErg2";
@@ -52,16 +52,16 @@ fn outcomes(got: &[NodeClosure]) -> Vec<(&str, &Closure)> {
         .collect()
 }
 
-/// Counts `graphql_partial` calls, records their variables, answers with a
+/// Counts `graphql_partial` calls, keeps their variables, answers with a
 /// canned value. `graphql` is never used by the closure query.
-struct Recording {
+struct Canned {
     calls: Mutex<Vec<Vec<(String, String)>>>,
     answer: Value,
 }
 
-impl Recording {
+impl Canned {
     fn new(answer: Value) -> Self {
-        Recording {
+        Canned {
             calls: Mutex::new(Vec::new()),
             answer,
         }
@@ -71,7 +71,7 @@ impl Recording {
     }
 }
 
-impl GhClient for Recording {
+impl GhClient for Canned {
     async fn auth_status(&self) -> Result<String, GhError> {
         unreachable!("closure fetch only uses graphql_partial")
     }
@@ -98,7 +98,7 @@ impl GhClient for Recording {
 }
 
 /// A fake `gh` first on an injected PATH: it appends every argv (one arg
-/// per line, then `--END--`) to `calls.log`, records the proxy variables it
+/// per line, then `--END--`) to `calls.log`, logs the proxy variables it
 /// saw to `env.log`, prints `out.json` on stdout and `err.txt` on stderr,
 /// and exits with the given code (gh exits 1 on a GraphQL error body).
 struct FakeGh {
@@ -148,7 +148,7 @@ impl FakeGh {
         assert!(!env.keys().any(|k| k.eq_ignore_ascii_case("NO_PROXY")));
         env
     }
-    /// Every recorded invocation's argv.
+    /// Every logged invocation's argv.
     fn calls(&self) -> Vec<Vec<String>> {
         let log = self.dir.join("calls.log");
         if !Path::new(&log).exists() {
@@ -258,7 +258,7 @@ impl Rng {
 // --- S4 clause 1 (#60): per requested id, OPEN/CLOSED/MERGED with mergedAt and closedAt, or an explicit not-found; a null node for one id never fails the other ids in the batch ---
 
 #[test]
-fn s4_c1_recorded_batch_reads_open_merged_closed_and_not_found() {
+fn s4_c1_hand_written_batch_reads_open_merged_closed_and_not_found() {
     let got = parse_closures(&IDS, &fixture()).unwrap();
     assert_eq!(
         outcomes(&got),
@@ -407,7 +407,7 @@ fn s4_c1_non_pull_request_node_is_a_per_id_outcome() {
 }
 
 #[tokio::test]
-async fn s4_c1_fixture_client_serves_the_recorded_batch() {
+async fn s4_c1_fixture_client_serves_the_hand_written_batch() {
     let c = FixtureGhClient {
         files: [("graphql".to_string(), fixture_text())].into(),
     };
@@ -521,7 +521,7 @@ async fn s11_c2_ids_outside_node_id_ok_or_duplicates_are_refused_before_gh() {
         vec![OPEN, "PR\nx"],
     ];
     for ids in cases {
-        let c = Recording::new(fixture());
+        let c = Canned::new(fixture());
         let got = fetch_closures(&c, &ids).await;
         assert!(
             matches!(got, Err(GhError::Forbidden(_))),
@@ -571,7 +571,7 @@ async fn s11_c2_chunked_fetch_makes_one_call_per_batch_of_at_most_10() {
         ]
     );
     // And with a client that answers each batch correctly, every id is read.
-    let rec = Recording::new(Value::Null);
+    let rec = Canned::new(Value::Null);
     let _ = fetch_closures_chunked(&rec, &ids).await;
     let sizes: Vec<usize> = rec.calls().iter().map(Vec::len).collect();
     assert_eq!(sizes, [10, 10, 3]);
@@ -747,7 +747,7 @@ fn h2_c3_batch_level_errors_fail_the_batch_typed() {
     }
 }
 
-/// Replace, drop or retype one random node of the recorded response.
+/// Replace, drop or retype one random node of the hand-written response.
 fn mutate(v: &mut Value, r: &mut Rng) {
     let mut ptr = String::new();
     let mut parent = String::new();
@@ -802,7 +802,7 @@ fn mutate(v: &mut Value, r: &mut Rng) {
 }
 
 #[test]
-fn h2_c3_fuzzed_recordings_never_panic_and_fail_typed() {
+fn h2_c3_fuzzed_fixture_mutations_never_panic_and_fail_typed() {
     let base = fixture();
     let mut r = Rng(0x5eed_0060);
     let (mut ok, mut err) = (0, 0);
@@ -835,7 +835,7 @@ fn h2_c3_fuzzed_recordings_never_panic_and_fail_typed() {
 fn h2_c3_truncated_or_byte_mutated_gh_output_is_a_typed_error() {
     let text = fixture_text();
     let body = text.trim_end();
-    // Every strict prefix of the recorded body.
+    // Every strict prefix of the hand-written body.
     for cut in 0..body.len() {
         let res = std::panic::catch_unwind(|| {
             serde_json::from_str::<Value>(&body[..cut])
@@ -988,6 +988,62 @@ async fn h2_c1_controls_the_same_body_on_exit_0_is_data_and_an_errors_array_on_e
     assert_eq!(got.map(|v| v[0].closure.clone()), Ok(Closure::NotFound));
 }
 
+// --- H2 clause 1 (#77): on a non-zero gh exit an empty errors array is not an error body: with data, and with a null node, it is a typed failure classified from stderr, never data or NotFound ---
+
+/// Bodies with `errors: []`: one carrying a valid answer for `[OPEN]`, one
+/// carrying a null node. A rule that accepted any array would hand the
+/// first on as data and read the second as a per-id outcome.
+fn bodies_with_an_empty_errors_array() -> Vec<(&'static str, Value)> {
+    vec![
+        ("data", json!({"data": {"c0": open_pr(OPEN)}, "errors": []})),
+        (
+            "null-node",
+            json!({"data": {"c0": Value::Null}, "errors": []}),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn h2_c1_nonzero_exit_with_an_empty_errors_array_is_a_typed_failure_from_stderr() {
+    let stderrs: [(&str, &str, GhError); 2] = [
+        (
+            "502",
+            BAD_GATEWAY,
+            GhError::Network("gh: http 502: bad gateway (https://api.github.com/graphql)".into()),
+        ),
+        (
+            "auth",
+            "To get started with GitHub CLI, please run:  gh auth login\n",
+            GhError::NotAuthenticated,
+        ),
+    ];
+    for (tag, body) in bodies_with_an_empty_errors_array() {
+        for (etag, stderr, want) in &stderrs {
+            let name = format!("emptyerrs-{tag}-{etag}");
+            let fake = FakeGh::new(&name, &body.to_string(), stderr, 1);
+            let got = fetch_closures(&PathClient { env: fake.env() }, &[OPEN]).await;
+            // Classified from stderr: never data, never a per-id NotFound.
+            assert_eq!(got, Err(want.clone()), "{name}: {body}");
+            assert_eq!(fake.calls(), vec![expected_argv(&[OPEN])], "{name}");
+            // The raw path agrees: no value comes back at all.
+            let raw = client::real_graphql_partial("query { x }", &[], fake.env()).await;
+            assert_eq!(raw, Err(want.clone()), "{name}: raw");
+        }
+    }
+}
+
+#[tokio::test]
+async fn h2_c1_controls_one_error_in_the_array_on_exit_1_is_kept() {
+    // The same null-node body with one NOT_FOUND entry is a real error
+    // body: it is handed on and read as NotFound, so the failure above
+    // comes from the array being empty, not from the null node.
+    let body = json!({"data": {"c0": Value::Null},
+        "errors": [{"type": "NOT_FOUND", "path": ["c0"], "message": "x"}]});
+    let fake = FakeGh::new("emptyerrs-control", &body.to_string(), BAD_GATEWAY, 1);
+    let got = fetch_closures(&PathClient { env: fake.env() }, &[OPEN]).await;
+    assert_eq!(got.map(|v| v[0].closure.clone()), Ok(Closure::NotFound));
+}
+
 // --- S11 clause 2 (#75): the fixtures README states plainly that closure_batch.json was written by hand to GitHub's response shape and not recorded live, and gives the recording steps as an argument array ---
 
 fn readme_closure_section() -> String {
@@ -1009,7 +1065,7 @@ fn s11_c2_readme_says_closure_batch_was_written_by_hand_not_recorded_live() {
         "{flat}"
     );
     assert!(flat.contains("It was NOT recorded live"), "{flat}");
-    // No sentence claims the committed file was recorded or sanitized.
+    // No sentence claims the committed file came from a live run or was sanitized.
     for claim in [
         "was recorded from",
         "is sanitized",
@@ -1172,6 +1228,29 @@ fn h2_c3_reset_sources_on_the_error_and_their_precedence() {
     }
 }
 
+// --- H2 clause 3 (#77): on one rate-limit error carrying both, extensions.resetAt wins over the error's own resetAt ---
+
+#[test]
+fn h2_c3_extensions_reset_wins_over_the_errors_own_reset_on_the_same_error() {
+    let at = "2026-11-19T15:00:00Z";
+    let later = "2026-11-19T16:00:00Z";
+    // Both orders of the two values, so a swapped precedence fails one of
+    // them whichever value it would pick.
+    for (ext, own, want) in [
+        (at, later, FIXTURE_RESET),
+        (later, at, FIXTURE_RESET + 3600),
+    ] {
+        let v = json!({"errors": [{"type": "RATE_LIMITED", "message": "x",
+            "resetAt": own, "extensions": {"resetAt": ext}}]});
+        assert_eq!(
+            parse_closures(&[OPEN], &v),
+            Err(GhError::RateLimited { reset: want }),
+            "{v}"
+        );
+        assert_eq!(rate_limit_reset(&v), want, "{v}");
+    }
+}
+
 #[test]
 fn h2_c3_free_text_and_malformed_resets_read_zero_never_a_guess() {
     let bad: Vec<Value> = vec![
@@ -1266,4 +1345,60 @@ fn h2_c3_reset_at_matches_an_independent_day_count() {
             assert_eq!(parse_reset_at(&over), None, "{over}");
         }
     }
+}
+
+// --- S11 clause 2 (#77): the hand-written closure fixtures are never called live captures in test names, test comments or the fixtures README header ---
+
+/// The word for a live capture, built so this guard's own source never
+/// spells it.
+fn live_word(suffix: &str) -> String {
+    format!("{}{}{suffix}", "rec", "ord")
+}
+
+#[test]
+fn s11_c2_test_names_and_comments_never_call_the_hand_written_fixture_live() {
+    let src = include_str!("closure_tests.rs");
+    let (ed, ing) = (live_word("ed"), live_word("ing"));
+    // The only allowed uses describe the absence of, or the steps for, a
+    // live capture.
+    let allowed = [
+        format!("not {ed} live"),
+        format!("not_{ed}_live"),
+        format!("{ing} steps"),
+        format!("{ing}_steps"),
+        format!("{ing} array"),
+    ];
+    for (n, line) in src.lines().enumerate() {
+        let t = line.trim_start();
+        let named = t.starts_with("fn ") || t.starts_with("async fn ");
+        if !(named || t.starts_with("//")) {
+            continue;
+        }
+        let mut rest = t.to_lowercase();
+        for a in &allowed {
+            rest = rest.replace(a.as_str(), "");
+        }
+        assert!(
+            !rest.contains(&ed) && !rest.contains(&ing),
+            "line {}: {line}",
+            n + 1
+        );
+    }
+}
+
+#[test]
+fn s11_c2_fixtures_readme_header_does_not_call_every_fixture_live() {
+    let text = std::fs::read_to_string("tests/fixtures/README.md").unwrap();
+    let header = &text[..text.find("\n## ").expect("a section")];
+    let flat = header.split_whitespace().collect::<Vec<_>>().join(" ");
+    let blanket = format!("{} `gh` JSON", {
+        let mut w = live_word("ed");
+        w.replace_range(..1, "R");
+        w
+    });
+    assert!(!flat.contains(&blanket), "{flat}");
+    assert!(
+        flat.contains("the closure files (`closure_*.json`) were written by hand"),
+        "{flat}"
+    );
 }
