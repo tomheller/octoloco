@@ -308,3 +308,141 @@ fn s5_c3_db_method_toggles_on_the_writer() {
     drop(db);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// D6: thin round-trips through the real access functions for repos and
+// PRs, PR detail, viewed state and settings. Deep cases live in each
+// module's own tests.
+
+const D6_T: &str = "2026-11-20T10:00:00Z";
+const D6_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+
+fn d6_org(c: &Connection) {
+    c.execute_batch(
+        "INSERT INTO account (id, login) VALUES (1, 'me');
+         INSERT INTO org (id, account_id, login, enabled) VALUES (1, 1, 'acme', 1);",
+    )
+    .unwrap();
+}
+
+fn d6_discover(c: &Connection) {
+    use super::discovery::{DiscoveryBatch, PrRow, RepoRow, upsert_discovery};
+    let batch = DiscoveryBatch {
+        repos: vec![RepoRow {
+            node_id: "R1".into(),
+            name: "web".into(),
+            full_name: "acme/web".into(),
+            default_branch: Some("main".into()),
+            is_archived: false,
+        }],
+        prs: vec![PrRow {
+            node_id: "PR1".into(),
+            repo_node_id: "R1".into(),
+            number: 7,
+            title: "Fix it".into(),
+            body: None,
+            url: "https://github.com/acme/web/pull/7".into(),
+            author_login: Some("bob".into()),
+            state: "OPEN".into(),
+            is_draft: false,
+            head_ref: Some("fix".into()),
+            head_sha: Some(D6_SHA.into()),
+            base_ref: Some("main".into()),
+            review_decision: None,
+            mergeable: None,
+            merge_state_status: None,
+            ci_state: None,
+            additions: Some(3),
+            deletions: Some(1),
+            changed_files: Some(2),
+            created_at: D6_T.into(),
+            remote_updated_at: D6_T.into(),
+            closed_at: None,
+            merged_at: None,
+            participants: vec![],
+            labels: vec![],
+        }],
+    };
+    upsert_discovery(c, 1, &batch, D6_T).unwrap();
+}
+
+#[test]
+fn d6_repo_and_pr_round_trip_through_discovery() {
+    let c = conn();
+    d6_org(&c);
+    d6_discover(&c);
+    let repo: (String, String, i64) = c
+        .query_row(
+            "SELECT node_id, full_name, org_id FROM repo WHERE name = 'web'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(repo, ("R1".into(), "acme/web".into(), 1));
+    let pr: (i64, String, String, Option<String>) = c
+        .query_row(
+            "SELECT pr.number, pr.title, pr.state, pr.head_sha
+             FROM pull_request pr JOIN repo r ON r.id = pr.repo_id
+             WHERE pr.node_id = 'PR1' AND r.node_id = 'R1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(pr, (7, "Fix it".into(), "OPEN".into(), Some(D6_SHA.into())));
+}
+
+#[test]
+fn d6_pr_detail_round_trips() {
+    use super::detail::{DetailBatch, PrDetail, ReviewRow, load_detail, store_detail};
+    let c = conn();
+    d6_org(&c);
+    d6_discover(&c);
+    let review = ReviewRow {
+        id: "RV1".into(),
+        author_login: Some("carol".into()),
+        state: "APPROVED".into(),
+        commit_sha: Some(D6_SHA.into()),
+        submitted_at: Some(D6_T.into()),
+    };
+    let batch = DetailBatch {
+        prs: vec![PrDetail {
+            pr_node_id: "PR1".into(),
+            reviews: vec![review.clone()],
+            ..PrDetail::default()
+        }],
+    };
+    store_detail(&c, &batch, D6_T).unwrap();
+    let loaded = load_detail(&c, "PR1").unwrap().expect("detail stored");
+    assert_eq!(loaded.pr_node_id, "PR1");
+    assert_eq!(loaded.reviews, vec![review]);
+    assert!(load_detail(&c, "NOPE").unwrap().is_none());
+}
+
+#[test]
+fn d6_viewed_state_set_and_read() {
+    let c = conn();
+    super::viewed::mark_pr_viewed(&c, "PR1", D6_T, D6_SHA).unwrap();
+    let got: (Option<String>, Option<String>) = c
+        .query_row(
+            "SELECT last_viewed_at, last_viewed_sha FROM pr_local_state WHERE pr_id = 'PR1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(got, (Some(D6_T.into()), Some(D6_SHA.into())));
+}
+
+#[test]
+fn d6_settings_save_and_load() {
+    use crate::settings::{Settings, load, save};
+    let c = conn();
+    assert_eq!(load(&c).unwrap(), Settings::default());
+    let s = Settings {
+        stale_days: 3,
+        sync_interval_s: 60,
+        worktree_root: "/tmp/wt".into(),
+        worktree_layout: "{root}/{repo}".into(),
+        muted_bots: vec!["renovate[bot]".into()],
+    };
+    save(&c, &s).unwrap();
+    assert_eq!(load(&c).unwrap(), s);
+}
