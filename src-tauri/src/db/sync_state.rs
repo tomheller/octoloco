@@ -8,6 +8,7 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use super::detail::{MAX_ID_LEN, is_node_id};
 use super::{Db, DbError, DbResult};
 
 /// Longest error code accepted for `sync_state.last_error`.
@@ -64,6 +65,98 @@ pub fn record_sync_run(
     Ok(())
 }
 
+/// Longest `sync_state` scope, cursor or etag accepted, in bytes.
+pub const MAX_SYNC_FIELD_LEN: usize = MAX_ID_LEN;
+
+/// Allow-list for a `sync_state` scope (and a cursor): the node-id alphabet
+/// of the detail writes (ASCII letters, digits and `_ - = + / : .`),
+/// 1..=[`MAX_SYNC_FIELD_LEN`] bytes, starting with a letter.
+pub fn is_scope(s: &str) -> bool {
+    is_node_id(s) && s.len() <= MAX_SYNC_FIELD_LEN && s.as_bytes()[0].is_ascii_alphabetic()
+}
+
+/// Allow-list for a scope prefix to clear: a valid scope that ends with
+/// `:`, so a prefix names a whole namespace (`sweep:` never matches
+/// `sweeper:x` or the bare `sweep` scope).
+pub fn is_scope_prefix(s: &str) -> bool {
+    is_scope(s) && s.ends_with(':')
+}
+
+/// Allow-list for a cursor: the node-id alphabet (covers GraphQL cursors
+/// and timestamps), 1..=[`MAX_SYNC_FIELD_LEN`] bytes.
+pub fn is_cursor(s: &str) -> bool {
+    is_node_id(s) && s.len() <= MAX_SYNC_FIELD_LEN
+}
+
+/// Allow-list for an HTTP entity tag (RFC 9110): an optional `W/`, then a
+/// double-quoted run of visible ASCII other than `"` and `\`,
+/// at most [`MAX_SYNC_FIELD_LEN`] bytes in all.
+pub fn is_etag(s: &str) -> bool {
+    let opaque = s.strip_prefix("W/").unwrap_or(s);
+    s.len() <= MAX_SYNC_FIELD_LEN
+        && opaque.len() >= 2
+        && opaque.starts_with('"')
+        && opaque.ends_with('"')
+        && opaque[1..opaque.len() - 1]
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
+}
+
+/// A version marker: where a scope's remote data was last read up to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VersionMarker<'a> {
+    pub scope: &'a str,
+    pub etag: Option<&'a str>,
+    pub cursor: Option<&'a str>,
+}
+
+fn refuse(field: &'static str, why: &'static str) -> DbError {
+    DbError::InvalidSyncState { field, why }
+}
+
+fn check_marker(m: &VersionMarker) -> DbResult<()> {
+    if !is_scope(m.scope) {
+        return Err(refuse("scope", "not an allow-listed scope"));
+    }
+    if m.etag.is_some_and(|e| !is_etag(e)) {
+        return Err(refuse("etag", "not an allow-listed entity tag"));
+    }
+    if m.cursor.is_some_and(|c| !is_cursor(c)) {
+        return Err(refuse("cursor", "not an allow-listed cursor"));
+    }
+    Ok(())
+}
+
+/// Sets `scope`'s `etag` and `cursor` to exactly the marker's values
+/// (`None` clears one), creating the row if needed. The run columns
+/// (`last_started`, `last_success`, `last_error`) are never touched. Every
+/// field is checked before anything is written, so a refused marker
+/// ([`DbError::InvalidSyncState`]) writes nothing. One statement on `conn`:
+/// pass a `&Transaction` to make it part of the caller's transaction.
+pub fn write_version_marker(conn: &Connection, m: &VersionMarker) -> DbResult<()> {
+    check_marker(m)?;
+    conn.execute(
+        "INSERT INTO sync_state (scope, etag, cursor) VALUES (?1, ?2, ?3)
+         ON CONFLICT(scope) DO UPDATE SET etag = excluded.etag, cursor = excluded.cursor",
+        params![m.scope, m.etag, m.cursor],
+    )?;
+    Ok(())
+}
+
+/// Deletes every row whose scope starts with `prefix` (compared byte for
+/// byte: case-sensitive, no wildcards) and returns how many went. Refuses a
+/// prefix that is not allow-listed ([`is_scope_prefix`]) without deleting.
+/// One statement on `conn`: pass a `&Transaction` to join the caller's.
+pub fn clear_sync_state_prefix(conn: &Connection, prefix: &str) -> DbResult<usize> {
+    if !is_scope_prefix(prefix) {
+        return Err(refuse("prefix", "not an allow-listed scope prefix"));
+    }
+    Ok(conn.execute(
+        "DELETE FROM sync_state WHERE substr(scope, 1, length(?1)) = ?1",
+        [prefix],
+    )?)
+}
+
 const COLUMNS: &str = "scope, last_started, last_success, last_error, cursor, etag";
 
 fn row(r: &Row) -> rusqlite::Result<SyncStateRow> {
@@ -107,6 +200,16 @@ impl Db {
         self.write(|c| record_sync_run(c, scope, started, finished, error))
     }
 
+    /// [`write_version_marker`] on the writer connection.
+    pub fn write_version_marker(&self, m: &VersionMarker) -> DbResult<()> {
+        self.write(|c| write_version_marker(c, m))
+    }
+
+    /// [`clear_sync_state_prefix`] on the writer connection.
+    pub fn clear_sync_state_prefix(&self, prefix: &str) -> DbResult<usize> {
+        self.write(|c| clear_sync_state_prefix(c, prefix))
+    }
+
     /// [`read_sync_state`] on a read connection.
     pub fn sync_state(&self, scope: &str) -> DbResult<Option<SyncStateRow>> {
         self.read(|c| read_sync_state(c, scope))
@@ -121,3 +224,7 @@ impl Db {
 #[cfg(test)]
 #[path = "sync_state_tests.rs"]
 mod sync_state_tests;
+
+#[cfg(test)]
+#[path = "sync_state_marker_tests.rs"]
+mod sync_state_marker_tests;
