@@ -340,3 +340,92 @@ describe("U7 clause 2 (#56): Discovery-only and phase-less payloads render as be
     expect([now.headline, now.tone, now.rows]).toEqual([old.headline, old.tone, old.rows]);
   });
 });
+
+// --- U19 clause 1 (#57): Sweep progress is kept apart from per-org progress ---
+describe("U19 clause 1 (#57): Sweep batches never become an org count", () => {
+  const sw = (done: unknown, total: unknown, at: number) => prog("", done, total, at, { phase: "Sweep" });
+
+  it("clause 1: Sweep events feed their own progress line, not seen/done/total", () => {
+    const s = fold([prog("acme", 1, 2, T0, { phase: "Discovery" }), sw(1, 4, T0 + 1), sw(2, 4, T0 + 2)]);
+    expect(s.seen).toEqual(["acme"]);
+    expect([s.done, s.total, s.failed]).toEqual([1, 2, 0]);
+    expect(s.sweep).toEqual({ done: 2, total: 4, failed: 0 });
+    expect(view(s)).toMatchObject({ headline: "Syncing 1/2", sweep: "Closed-PR sweep: batch 2/4" });
+  });
+
+  it("clause 1: a run that starts with a Sweep event has no org total and no unnamed org", () => {
+    const s = fold([sw(1, 3, T0)]);
+    expect(s.seen).toEqual([]);
+    expect(s.total).toBeNull();
+    expect(view(s).headline).toBe("Syncing");
+    expect(view(s).headline).not.toMatch(/\d+\/\d+/);
+  });
+});
+
+// --- U19 clause 2 (#57): org failures and a detail failure are both named ---
+describe("U19 clause 2 (#57): the headline names org failures and a detail failure together", () => {
+  it("clause 2: some orgs fail and detail fails: headline names both", () => {
+    const s = fold([doneEv([org("acme"), org("beta", false, "Forbidden")], T0 + 1, { ok: false, detail_prs: 0, detail_error: "RateLimited" })]);
+    const v = view(s);
+    expect(v.headline).toBe("Synced at 14:01: 1 of 2 orgs failed; PR details failed (RateLimited)");
+    expect(v.tone).toBe("attn");
+    expect(v.rows.map((r) => [r.org, r.error])).toEqual([["acme", null], ["beta", "Forbidden"]]);
+  });
+
+  it("clause 2: a run error and a detail failure are both named", () => {
+    const v = view(fold([doneEv([], T0 + 1, { ok: false, error: "Database", detail_error: "Network" })]));
+    expect(v.headline).toBe("Sync failed at 14:01 (Database); PR details failed (Network)");
+  });
+
+  it("clause 2: org failures alone and detail failure alone keep their earlier headlines", () => {
+    expect(view(fold([doneEv([org("acme"), org("beta", false, "Forbidden")], T0 + 1, { ok: false, detail_prs: 3, detail_error: null })])).headline).toBe(
+      "Synced at 14:01: 1 of 2 orgs failed",
+    );
+    expect(view(fold([doneEv([org("acme")], T0 + 1, { ok: false, detail_error: "Parse" })])).headline).toBe("Synced at 14:01; PR details failed (Parse)");
+  });
+});
+
+// --- U19 clause 3 (#57): hostile detail_error / sweep_error render only an allow-listed code or Unknown ---
+describe("U19 clause 3 (#57): hostile detail_error and sweep_error never reach the headline", () => {
+  const token = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";
+  const hostile: Array<[string, unknown, string]> = [
+    ["html", "<img src=x onerror=alert(1)>", "Unknown"],
+    ["5000 characters", "x".repeat(5000), "Unknown"],
+    ["token-shaped text", token, "Unknown"],
+    ["object with a non-code field", { message: `bad creds ${token}` }, "Unknown"],
+    ["object with an unknown Code", { Code: "<script>" }, "Unknown"],
+    ["object with a code plus a non-code field", { Code: "Network", message: token }, "Network"],
+    ["number", 42, "Unknown"],
+    ["allow-listed string", "Forbidden", "Forbidden"],
+  ];
+  const ALLOWED = /\((GhMissing|NotAuthenticated|RateLimited|Network|GraphQl|Parse|Forbidden|MissingNodeId|Database|Unknown)\)$/;
+
+  it.each(hostile)("clause 3: detail_error %s renders only an allow-listed code or Unknown", (_n, bad, shown) => {
+    for (const orgs of [[org("acme")], [org("acme"), org("beta", false, "Forbidden")]]) {
+      const v = view(fold([doneEv(orgs, T0 + 1, { ok: false, detail_prs: 0, detail_error: bad })]));
+      expect(v.headline.endsWith(`PR details failed (${shown})`)).toBe(true);
+      expect(v.headline).toMatch(ALLOWED);
+      expect(v.headline.length).toBeLessThan(120);
+      for (const leak of ["<", "ghp_", "xxxxxxxx", "bad creds", "script"]) expect(v.headline).not.toContain(leak);
+      expect(JSON.stringify(v)).not.toContain("ghp_");
+    }
+  });
+
+  it.each(hostile)("clause 3: sweep_error %s renders only an allow-listed code or Unknown", (_n, bad, shown) => {
+    const v = view(fold([doneEv([org("acme")], T0 + 1, { detail_prs: 1, sweep_ran: true, sweep_closed: 0, sweep_unverifiable: 0, sweep_error: bad })]));
+    expect(v.headline).toBe("Synced at 14:01");
+    expect(v.sweep).toBe(`Closed-PR sweep failed (${shown})`);
+    expect(JSON.stringify(v)).not.toContain("ghp_");
+    expect(JSON.stringify(v)).not.toContain("<");
+  });
+
+  it("clause 3: sweep results are additive: shown only when sweep_ran is true", () => {
+    const ran = view(fold([doneEv([org("acme")], T0 + 1, { sweep_ran: true, sweep_closed: 3, sweep_unverifiable: 1, sweep_error: null })]));
+    expect(ran).toMatchObject({ headline: "Synced at 14:01", tone: "ok", sweep: "Closed-PR sweep: 3 PRs closed, 1 unverifiable" });
+    for (const extra of [{}, { sweep_ran: false, sweep_closed: 3, sweep_unverifiable: 1 }, { sweep_ran: "yes", sweep_error: "Network" }]) {
+      const v = view(fold([doneEv([org("acme")], T0 + 1, extra)]));
+      expect(v).not.toHaveProperty("sweep");
+      expect(v.headline).toBe("Synced at 14:01");
+    }
+  });
+});

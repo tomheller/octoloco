@@ -134,6 +134,9 @@
     {#if runView.detail}
       <p class="msg" data-testid="sync-detail">{runView.detail}</p>
     {/if}
+    {#if runView.sweep}
+      <p class="msg" data-testid="sync-sweep">{runView.sweep}</p>
+    {/if}
     {#if blocked}
       <p class="msg tone-wait" id="pick-hint" data-testid="pick-hint">
         No org is enabled, so there is nothing to sync.

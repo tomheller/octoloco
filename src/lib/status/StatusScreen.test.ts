@@ -283,3 +283,39 @@ describe("U7 clause 2 (#56): status screen keeps per-org text through the detail
     expect(within(screen.getByTestId("org-results")).getAllByRole("listitem")).toHaveLength(2);
   });
 });
+
+// --- U19 clause 2 (#57): the screen names org and detail failures together; sweep line is additive ---
+describe("U19 clause 2 (#57): status screen names both failures; hostile detail_error stays a code", () => {
+  const orgs = [
+    { org: "acme", ok: true, prs: 4, error: null },
+    { org: "beta", ok: false, prs: 0, error: "Forbidden" as const },
+  ];
+  const base = { ok: false, started_at: "2026-11-18T14:00:00Z", finished_at: "2026-11-18T14:01:00Z", error: null, orgs };
+
+  it("clause 2: an org failure and a detail failure are both named in the headline", async () => {
+    const api = mockApi();
+    await openStatus(api);
+    api.emitDone({ ...base, detail_prs: 0, detail_error: "RateLimited" });
+    await waitFor(() =>
+      expect(screen.getByTestId("sync-run").textContent).toBe("Synced at 14:01: 1 of 2 orgs failed; PR details failed (RateLimited)"),
+    );
+    expect(screen.queryByTestId("sync-sweep")).toBeNull();
+  });
+
+  it("clause 3: a hostile detail_error renders as Unknown on screen", async () => {
+    const api = mockApi();
+    await openStatus(api);
+    // Deliberately outside the generated type: the payload is hostile.
+    api.emitDone({ ...base, detail_error: { message: "<b>ghp_secret</b>" } } as unknown as Parameters<MockApi["emitDone"]>[0]);
+    await waitFor(() => expect(screen.getByTestId("sync-run").textContent).toBe("Synced at 14:01: 1 of 2 orgs failed; PR details failed (Unknown)"));
+    expect(document.body.textContent).not.toContain("ghp_");
+  });
+
+  it("clause 2: a sweep that ran shows its own line; the headline is unchanged", async () => {
+    const api = mockApi();
+    await openStatus(api);
+    api.emitDone({ ...base, ok: true, orgs: [orgs[0]], detail_prs: 2, detail_error: null, sweep_ran: true, sweep_closed: 2, sweep_unverifiable: 0, sweep_error: null });
+    await waitFor(() => expect(screen.getByTestId("sync-run").textContent).toBe("Synced at 14:01"));
+    expect(screen.getByTestId("sync-sweep").textContent).toBe("Closed-PR sweep: 2 PRs closed, 0 unverifiable");
+  });
+});

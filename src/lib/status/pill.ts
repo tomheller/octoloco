@@ -11,6 +11,8 @@
 //
 //   gh not authenticated > Rate-limited > Offline > Syncing > Synced
 
+import type { SyncPhase } from "../bindings";
+
 export type PillKind = "unauthenticated" | "rate-limited" | "offline" | "syncing" | "synced";
 
 /** Highest priority first. */
@@ -100,6 +102,24 @@ const ICON: Record<PillKind, PillIcon> = {
   syncing: "sync",
   synced: "cc",
 };
+
+type PhaseKey = SyncPhase | "Unknown";
+
+/** Pill text per sync phase (#57); null: no numbers for an unknown phase. */
+const PHASE_LABEL: Record<PhaseKey, string | null> = {
+  Discovery: "Syncing",
+  Detail: "Syncing PR details",
+  Sweep: "Checking closed PRs",
+  Unknown: null,
+};
+
+/** A progress payload's phase: absent or null reads as Discovery (payloads
+ *  written before phases existed). */
+export function phaseKey(v: unknown): PhaseKey {
+  if (v === undefined || v === null || v === "Discovery") return "Discovery";
+  if (v === "Detail" || v === "Sweep") return v;
+  return "Unknown";
+}
 
 // Larger org counts are implausible; show "Syncing" without numbers.
 const MAX_SCOPES = 100_000;
@@ -229,13 +249,18 @@ function compute(input: PillInput): Pill {
   }
 
   // 4. Syncing: the latest event is a progress tick (no done after it).
+  //    Discovery counts orgs; Detail and Sweep count batches across orgs
+  //    (#57), so each gets its own label and never reads as an org count.
+  //    An unrecognised phase shows plain "Syncing" without numbers.
   if (latest && latest.type === "progress") {
+    const prefix = PHASE_LABEL[phaseKey(latest.payload.phase)];
+    if (prefix === null) return make("syncing", "Syncing");
     const totalRaw = finite(latest.payload.total);
     const total = totalRaw === null ? null : Math.floor(totalRaw);
-    if (total === null || total <= 0 || total > MAX_SCOPES) return make("syncing", "Syncing");
+    if (total === null || total <= 0 || total > MAX_SCOPES) return make("syncing", prefix);
     const doneRaw = finite(latest.payload.done) ?? 0;
     const done = Math.min(Math.max(Math.floor(doneRaw), 0), total);
-    return make("syncing", `Syncing ${done}/${total}`);
+    return make("syncing", `${prefix} ${done}/${total}`);
   }
 
   // 5. Synced.

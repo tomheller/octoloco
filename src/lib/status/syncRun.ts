@@ -12,8 +12,14 @@
 // Detail events carry org "" and count batches, so they never touch the
 // per-org fields (seen/done/total/failed); they feed `detail` instead. A
 // payload without `phase` (written before phases existed) is Discovery.
-import type { SyncPhase } from "../bindings";
-import { asArray, code, finite, isObj, localHhMm, safeTime } from "./pill";
+//
+// Sweep (#57): the closure sweep runs after detail, about every ten minutes,
+// in batches with org "". Its progress feeds `sweep`, never the per-org
+// fields; done's sweep_* fields give an extra line only when sweep_ran is
+// true, so payloads without them render exactly as before. detail_error and
+// sweep_error render only as an allow-listed code (pill's code table) or
+// "Unknown", never as backend text.
+import { asArray, code, finite, isObj, localHhMm, phaseKey, safeTime } from "./pill";
 
 export const DEFAULT_STALE_MS = 5 * 60_000;
 
@@ -35,6 +41,14 @@ export interface DetailProgress {
   failed: number;
 }
 
+/** What the done event says about the closure sweep; null unless
+ *  sweep_ran is true. */
+export interface SweepResult {
+  closed: number;
+  unverifiable: number;
+  error: string | null;
+}
+
 /** What the done event says about the detail phase; null for a payload
  *  without detail fields (an old payload). */
 export interface DetailResult {
@@ -51,6 +65,8 @@ export interface SyncRunState {
   seen: string[];
   /** Detail-phase progress of this run; null until a Detail event arrives. */
   detail: DetailProgress | null;
+  /** Sweep progress of this run (batches); null until a Sweep event arrives. */
+  sweep?: DetailProgress | null;
   lastEventAt: number | null;
   startedAt: number | null;
   /** Set when phase is "done". */
@@ -60,6 +76,7 @@ export interface SyncRunState {
     finishedAt: number | null;
     orgs: OrgResult[];
     detail?: DetailResult | null;
+    sweep?: SweepResult | null;
   } | null;
   /** When the last done arrived. */
   doneAt: number | null;
@@ -87,13 +104,6 @@ function orgName(v: unknown): string {
   return typeof v === "string" && LOGIN.test(v) ? v : "(unnamed org)";
 }
 
-/** The event's phase: absent or null reads as Discovery (old payloads);
- *  an unrecognised value is null and the event only refreshes liveness. */
-function phaseOf(v: unknown): SyncPhase | null {
-  if (v === undefined || v === null || v === "Discovery") return "Discovery";
-  if (v === "Detail") return "Detail";
-  return null;
-}
 
 function count(v: unknown): number | null {
   const n = finite(v);
@@ -138,9 +148,12 @@ function reduce(s: SyncRunState, a: SyncRunAction): SyncRunState {
     const fresh = s.phase !== "syncing" && s.phase !== "stalled";
     // A progress after a done (or before any run) starts a fresh run.
     const prev = fresh ? { ...initialSyncRun, startedAt: at } : s;
-    const phase = phaseOf(p.phase);
-    if (phase === null) return { ...prev, phase: "syncing", lastEventAt: at, result: null };
+    // Absent or null phase reads as Discovery (old payloads); an
+    // unrecognised one only refreshes liveness.
+    const phase = phaseKey(p.phase);
+    if (phase === "Unknown") return { ...prev, phase: "syncing", lastEventAt: at, result: null };
     if (phase === "Detail") return { ...prev, phase: "syncing", detail: detailStep(prev.detail, p), lastEventAt: at, result: null };
+    if (phase === "Sweep") return { ...prev, phase: "syncing", sweep: detailStep(prev.sweep ?? null, p), lastEventAt: at, result: null };
     const org = orgName(p.org);
     const totalIn = count(p.total);
     const total = totalIn !== null && totalIn > 0 && totalIn <= MAX_ORGS ? totalIn : prev.total;
@@ -166,11 +179,15 @@ function reduce(s: SyncRunState, a: SyncRunAction): SyncRunState {
     const ok = p.ok === true && runErr === null && orgs.every((o) => o.ok);
     const hasDetail = (p.detail_prs !== undefined && p.detail_prs !== null) || (p.detail_error !== undefined && p.detail_error !== null);
     const detail = hasDetail ? { prs: count(p.detail_prs) ?? 0, error: errCode(p.detail_error) } : null;
+    const sweep =
+      p.sweep_ran === true
+        ? { closed: count(p.sweep_closed) ?? 0, unverifiable: count(p.sweep_unverifiable) ?? 0, error: errCode(p.sweep_error) }
+        : null;
     return {
       ...initialSyncRun,
       phase: "done",
       lastEventAt: at,
-      result: { ok, error: runErr, finishedAt: isoMs(p.finished_at), orgs, detail },
+      result: { ok, error: runErr, finishedAt: isoMs(p.finished_at), orgs, detail, ...(sweep ? { sweep } : {}) },
       doneAt: at,
     };
   }
@@ -201,6 +218,9 @@ export interface SyncRunView {
    *  run has no detail phase to show, so Discovery-only runs and old
    *  payloads give exactly the view they always did. */
   detail?: string;
+  /** Closure-sweep line (#57); absent unless a Sweep event arrived in this
+   *  run or the done event says sweep_ran: true. */
+  sweep?: string;
 }
 
 /** Display text for a run. Pure; never throws. */
@@ -213,6 +233,7 @@ export function syncRunView(s: SyncRunState, formatTime: (ms: number) => string 
         tone: "needs",
         rows: [],
         ...detailLine(s.detail),
+        ...sweepProgressLine(s.sweep),
       };
     case "stalled": {
       const t = safeTime(s.lastEventAt, formatTime);
@@ -230,10 +251,13 @@ export function syncRunView(s: SyncRunState, formatTime: (ms: number) => string 
       const when = t ? ` at ${t}` : "";
       const d = isObj(r?.detail) ? (r.detail as DetailResult) : null;
       const detail = d && !d.error ? { detail: `PR details: ${d.prs} ${d.prs === 1 ? "PR" : "PRs"} updated` } : {};
-      if (r?.error) return { headline: `Sync failed${when} (${r.error})`, tone: "attn", rows, ...detail };
-      if (failed) return { headline: `Synced${when}: ${failed} of ${rows.length} orgs failed`, tone: "attn", rows, ...detail };
-      if (d?.error) return { headline: `Synced${when}; PR details failed (${d.error})`, tone: "attn", rows };
-      return { headline: `Synced${when}`, tone: "ok", rows, ...detail };
+      // A failed detail phase is named next to any org or run failure (#57).
+      const detailFail = d?.error ? `; PR details failed (${d.error})` : "";
+      const extra = { ...detail, ...sweepResultLine(r?.sweep) };
+      if (r?.error) return { headline: `Sync failed${when} (${r.error})${detailFail}`, tone: "attn", rows, ...extra };
+      if (failed) return { headline: `Synced${when}: ${failed} of ${rows.length} orgs failed${detailFail}`, tone: "attn", rows, ...extra };
+      if (detailFail) return { headline: `Synced${when}${detailFail}`, tone: "attn", rows, ...extra };
+      return { headline: `Synced${when}`, tone: "ok", rows, ...extra };
     }
     default:
       return { headline: "No sync this session yet.", tone: "neutral", rows: [] };
@@ -243,4 +267,16 @@ export function syncRunView(s: SyncRunState, formatTime: (ms: number) => string 
 function detailLine(d: DetailProgress | null): { detail?: string } {
   if (!isObj(d)) return {};
   return { detail: d.total !== null ? `PR details: batch ${d.done}/${d.total}` : "PR details: syncing" };
+}
+
+function sweepProgressLine(d: DetailProgress | null | undefined): { sweep?: string } {
+  if (!isObj(d)) return {};
+  return { sweep: d.total !== null ? `Closed-PR sweep: batch ${d.done}/${d.total}` : "Closed-PR sweep: running" };
+}
+
+function sweepResultLine(w: SweepResult | null | undefined): { sweep?: string } {
+  if (!isObj(w)) return {};
+  if (w.error) return { sweep: `Closed-PR sweep failed (${w.error})` };
+  const n = (k: number) => `${k} ${k === 1 ? "PR" : "PRs"}`;
+  return { sweep: `Closed-PR sweep: ${n(w.closed)} closed, ${w.unverifiable} unverifiable` };
 }
