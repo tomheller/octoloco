@@ -226,7 +226,7 @@ describe("U7 clause 3 (#42): firstRunSteps", () => {
     ],
     [
       "done",
-      { ghState: "ok", enabledLogins: ["acme"], runPhase: "done", runHeadline: "Synced at 15:00", finishedHeadline: "Synced at 15:00", runResult: ok },
+      { ghState: "ok", enabledLogins: ["acme"], runPhase: "done", runHeadline: "Synced at 15:00", finishedTime: "15:00", runResult: ok },
       [["done", "Not checked yet"], ["done", "1 org enabled"], ["done", "Synced at 15:00"]],
     ],
     [
@@ -236,7 +236,7 @@ describe("U7 clause 3 (#42): firstRunSteps", () => {
         enabledLogins: ["acme"],
         runPhase: "done",
         runHeadline: "Sync failed at 15:00 (Database)",
-        finishedHeadline: "Sync failed at 15:00 (Database)",
+        finishedTime: "15:00",
         runResult: { ok: false, error: "Database", orgs: [{ org: "acme", ok: true }] },
       },
       [["done", "Not checked yet"], ["done", "1 org enabled"], ["attention", "Sync failed at 15:00 (Database)"]],
@@ -314,5 +314,85 @@ describe("U7 clause 3 (#42): firstSyncStep matches the clause over every combina
         }
     expect(n).toBe(4 * 4 * 37);
     expect(mismatches).toEqual([]);
+  });
+});
+
+// --- #54: step 3's text agrees with its state ---
+describe("U7 (#54): first-run step headlines match the step state", () => {
+  const step3 = (i: Parameters<typeof firstRunSteps>[0]) => {
+    const s = firstRunSteps({ ghState: "ok", runPhase: "done", finishedTime: "15:00", ...i })[2];
+    return [s.state, s.detail];
+  };
+  const o = (org: string, ok = true) => ({ org, ok });
+
+  it.each([
+    ["unexplained ok:false run, no error, all enabled ok", { ok: false, error: null, orgs: [o("acme")] }, ["acme"]],
+    ["unexplained ok:false, two orgs", { ok: false, error: null, orgs: [o("acme"), o("beta")] }, ["acme", "beta"]],
+    ["unexplained ok:false, partial coverage", { ok: false, error: null, orgs: [o("acme")] }, ["acme", "beta"]],
+    ["run-level error", { ok: false, error: "Database", orgs: [o("acme")] }, ["acme"]],
+    ["run-level error with ok:true", { ok: true, error: "Network", orgs: [o("acme")] }, ["acme"]],
+    ["an enabled org failed", { ok: false, error: null, orgs: [o("acme"), o("beta", false)] }, ["acme", "beta"]],
+    ["an enabled org failed, ok:true claimed", { ok: true, error: null, orgs: [o("acme", false)] }, ["acme"]],
+    ["unknown error text", { ok: false, error: "<b>raw</b> ghp_x", orgs: [o("acme")] }, ["acme"]],
+  ] as const)("#54 clause 1: needs-attention never shows Synced: %s", (_n, runResult, enabledLogins) => {
+    const [state, detail] = step3({ enabledLogins, runResult: runResult as RunResultIn });
+    expect(state).toBe("attention");
+    expect(detail).not.toMatch(/Synced/);
+    expect(detail).toMatch(/failed/);
+    expect(detail).not.toMatch(/<|ghp_/);
+  });
+
+  it("#54 clause 1: the texts name what failed", () => {
+    expect(step3({ enabledLogins: ["acme"], runResult: { ok: false, error: null, orgs: [o("acme")] } })).toEqual(["attention", "Sync failed at 15:00"]);
+    expect(step3({ enabledLogins: ["acme"], runResult: { ok: false, error: "Database", orgs: [o("acme")] } })).toEqual(["attention", "Sync failed at 15:00 (Database)"]);
+    expect(step3({ enabledLogins: ["acme", "beta"], runResult: { ok: false, error: null, orgs: [o("acme"), o("beta", false)] } })).toEqual([
+      "attention",
+      "Sync at 15:00: 1 of 2 enabled orgs failed",
+    ]);
+    expect(step3({ enabledLogins: ["acme"], finishedTime: null, runResult: { ok: false, error: null, orgs: [o("acme")] } })).toEqual(["attention", "Sync failed"]);
+  });
+
+  it.each([
+    ["a disabled org failed, ok:false", { ok: false, error: null, orgs: [o("acme"), o("old", false)] }],
+    ["a disabled org failed, ok:true", { ok: true, error: null, orgs: [o("acme"), o("old", false)] }],
+    ["two disabled orgs failed", { ok: false, error: null, orgs: [o("acme"), o("old", false), o("gone", false)] }],
+    ["case differs", { ok: false, error: null, orgs: [o("ACME"), o("Old", false)] }],
+  ] as const)("#54 clause 2: a done step never names a failed org that is no longer enabled: %s", (_n, runResult) => {
+    const [state, detail] = step3({ enabledLogins: ["acme"], runResult: runResult as RunResultIn });
+    expect(state).toBe("done");
+    expect(detail).toBe("Synced at 15:00");
+    expect(detail).not.toMatch(/fail|old|gone/i);
+  });
+
+  it("#54 clause 2: a done step still names a failed detail phase", () => {
+    expect(step3({ enabledLogins: ["acme"], runResult: { ok: true, error: null, orgs: [o("acme")], detail: { error: "GraphQl" } } })).toEqual([
+      "done",
+      "Synced at 15:00; PR details failed (GraphQl)",
+    ]);
+  });
+
+  it.each([
+    ["empty-org run with a run-level error", { ok: false, error: "Database", orgs: [] }, "Last sync failed at 15:00 (Database); no enabled org synced yet"],
+    ["empty-org run, unexplained ok:false", { ok: false, error: null, orgs: [] }, "Last sync failed at 15:00; no enabled org synced yet"],
+    ["covered only a disabled org, with a run error", { ok: false, error: "Network", orgs: [o("old")] }, "Last sync failed at 15:00 (Network); no enabled org synced yet"],
+  ] as const)("#54 clause 3: a failed run that covered no enabled org says it failed: %s", (_n, runResult, want) => {
+    const [state, detail] = step3({ enabledLogins: ["acme"], runResult: runResult as RunResultIn });
+    expect(state).toBe("current");
+    expect(detail).toBe(want);
+    expect(detail).not.toMatch(/Waiting for first sync/);
+  });
+
+  it("#54 clause 3: no run yet, or an ok run that covered no enabled org, still waits", () => {
+    expect(step3({ enabledLogins: ["acme"], runResult: null })).toEqual(["current", "Waiting for first sync"]);
+    expect(step3({ enabledLogins: ["acme"], runResult: { ok: true, error: null, orgs: [] } })).toEqual(["current", "Waiting for first sync"]);
+    // ok:false explained only by a failed org that is no longer enabled is not a run failure.
+    expect(step3({ enabledLogins: ["acme"], runResult: { ok: false, error: null, orgs: [o("old", false)] } })).toEqual(["current", "Waiting for first sync"]);
+  });
+
+  it("#54: a run in flight keeps the live headline", () => {
+    expect(step3({ enabledLogins: ["acme"], runPhase: "syncing", runHeadline: "Syncing 1/1", runResult: { ok: false, error: "Database", orgs: [] } })).toEqual([
+      "current",
+      "Syncing 1/1",
+    ]);
   });
 });
