@@ -3,8 +3,9 @@
 //! One writer connection behind a mutex plus a small read pool. The UI reads
 //! from SQLite only; sync writes remote tables and never touches local state.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use r2d2::Pool;
@@ -24,6 +25,8 @@ pub mod orgs;
 #[cfg(test)]
 mod queries_tests;
 pub mod sync_state;
+#[cfg(test)]
+mod write_panic_tests;
 pub mod writers;
 
 /// Typed errors for the database layer.
@@ -41,6 +44,10 @@ pub enum DbError {
     MissingMe,
     #[error("writer lock poisoned")]
     Poisoned,
+    /// A write closure panicked; its transaction was rolled back. Carries
+    /// no panic text on purpose.
+    #[error("write aborted: the write closure panicked and was rolled back")]
+    WriteAborted,
     #[error("pull request {pr} names repo {repo}, which is neither in the batch nor stored")]
     UnknownRepo { pr: String, repo: String },
     #[error("invalid participant {login:?}: {why}")]
@@ -122,15 +129,44 @@ impl Db {
     }
 
     /// Runs `f` on the single writer connection.
+    ///
+    /// A panic inside `f` never poisons the writer: it is caught here, any
+    /// transaction `f` left open is rolled back, and the call returns
+    /// [`DbError::WriteAborted`]. The panic payload is dropped unread, so its
+    /// text reaches no error value or table. Should the lock ever be poisoned
+    /// anyway, it is recovered the same way instead of failing every later
+    /// write.
     pub fn write<T>(&self, f: impl FnOnce(&mut Connection) -> DbResult<T>) -> DbResult<T> {
-        let mut guard = self.writer.lock().map_err(|_| DbError::Poisoned)?;
-        f(&mut guard)
+        let mut guard = self.writer.lock().unwrap_or_else(|poisoned| {
+            self.writer.clear_poison();
+            let conn = PoisonError::into_inner(poisoned);
+            rollback_open_transaction(&conn);
+            conn
+        });
+        match catch_unwind(AssertUnwindSafe(|| f(&mut guard))) {
+            Ok(result) => result,
+            Err(payload) => {
+                drop(payload);
+                rollback_open_transaction(&guard);
+                Err(DbError::WriteAborted)
+            }
+        }
     }
 
     /// Runs `f` on a pooled read connection.
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> DbResult<T>) -> DbResult<T> {
         let conn = self.readers.get()?;
         f(&conn)
+    }
+}
+
+/// Rolls back a transaction left open on `conn` (e.g. by a panicking write
+/// closure that began one with plain SQL). A no-op in autocommit mode.
+fn rollback_open_transaction(conn: &Connection) {
+    if !conn.is_autocommit() {
+        // Errors are ignored: if SQLite already ended the transaction there
+        // is nothing to undo.
+        let _ = conn.execute_batch("ROLLBACK");
     }
 }
 
