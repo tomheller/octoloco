@@ -145,7 +145,8 @@ describe("U3 clause 2 (#40): boundaries", () => {
 describe("U3 clause 2 (#40): priority order from DESIGN.md Status states", () => {
   it("documents the order, most blocking first", () => {
     // #53 adds "stalled" between offline and syncing (it replaces Syncing).
-    expect(PILL_PRIORITY).toEqual(["unauthenticated", "rate-limited", "offline", "stalled", "syncing", "synced"]);
+    // #51 adds "unavailable": the pill logic itself failed.
+    expect(PILL_PRIORITY).toEqual(["unavailable", "unauthenticated", "rate-limited", "offline", "stalled", "syncing", "synced"]);
   });
 
   const conflicts: Array<[string, PillInput, string]> = [
@@ -245,14 +246,19 @@ describe("U3 clause 2 (#40): hostile inputs never throw and never leak backend t
         throw new Error("boom");
       },
     };
-    expect(statusPill(evil as unknown as PillInput)).toEqual({ kind: "synced", label: "Synced", tone: "neutral", icon: "cc" });
+    expect(statusPill(evil as unknown as PillInput)).toEqual({
+      kind: "unavailable",
+      label: "Sync status unavailable",
+      tone: "attn",
+      icon: "warn",
+    });
   });
 
   it("labels only ever use fixed words, digits and times", () => {
     const leaks = ["fatal", "<script>", "ghp_", "Kaboom", "SecretLeak", "acme"];
     for (const [, input] of hostile) {
       const label = statusPill({ now: NOW, formatTime: utc, ...(input as object) }).label;
-      expect(label).toMatch(/^(Synced|Syncing( \d+\/\d+)?|Offline( \(cached \d\d:\d\d\))?|Rate-limited( \(resets \d\d:\d\d\))?|gh not authenticated)$/);
+      expect(label).toMatch(/^(Synced|Syncing( \d+\/\d+)?|Offline( \(cached \d\d:\d\d\))?|Rate-limited( \(resets \d\d:\d\d\))?|gh not authenticated|Sync status unavailable)$/);
       for (const l of leaks) expect(label).not.toContain(l);
     }
   });
@@ -429,5 +435,57 @@ describe("U19 clause 3 (#53): a later event restores the normal pill state", () 
     expect(r.pill()).toMatchObject({ kind: "synced", label: "Synced" });
     r.tick(T0 + 1e9);
     expect(r.pill().kind).toBe("synced");
+  });
+});
+
+// --- U19 (#51): a failing pill shows an explicit attention state, never Synced ---
+describe("U19 clause 3 (#51): the pill's own failure is never shown as Synced", () => {
+  const throwing = (field: string): PillInput =>
+    Object.defineProperty({}, field, {
+      enumerable: true,
+      get() {
+        throw new Error("boom");
+      },
+    }) as PillInput;
+
+  it.each(["gh", "scopes", "events", "online", "run", "now", "formatTime"])(
+    "a throwing %s getter yields the attention pill",
+    (field) => {
+      const p = statusPill(throwing(field));
+      expect(p.kind).toBe("unavailable");
+      expect(p.label).toBe("Sync status unavailable");
+      expect(p.tone).toBe("attn");
+      expect(p.label).not.toMatch(/Synced/);
+    },
+  );
+
+  it("a throwing input that otherwise looks healthy still never reads Synced", () => {
+    const input = {
+      gh: okGh(),
+      scopes: [scope("2026-11-18T14:02:00Z")],
+      get events(): never {
+        throw new Error("boom");
+      },
+    };
+    const p = statusPill(input as unknown as PillInput);
+    expect(p.kind).not.toBe("synced");
+    expect(p.label).not.toBe("Synced");
+    expect(p.tone).not.toBe("neutral");
+  });
+
+  it("a scope list whose iteration throws yields the attention pill", () => {
+    const scopes = [scope(null)];
+    Object.defineProperty(scopes, "filter", {
+      value: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(statusPill({ gh: okGh(), scopes }).kind).toBe("unavailable");
+  });
+
+  it("each call returns a fresh pill (the fallback cannot be mutated into Synced)", () => {
+    const a = statusPill(throwing("gh"));
+    (a as { label: string }).label = "Synced";
+    expect(statusPill(throwing("gh")).label).toBe("Sync status unavailable");
   });
 });
