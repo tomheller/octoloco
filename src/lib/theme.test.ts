@@ -106,3 +106,53 @@ describe("U3 clause 3 (#40): the theme choice persists", () => {
     expect(() => saveTheme("light", null)).not.toThrow();
   });
 });
+
+// --- U20 (#51): the localStorage accessor itself throws (blocked site data) ---
+describe("U20 clause 2 (#51): reading window.localStorage throws", () => {
+  const targets = [globalThis, window] as const;
+  let saved: Array<[object, PropertyDescriptor | undefined]> = [];
+
+  beforeEach(() => {
+    saved = targets.map((t) => [t, Object.getOwnPropertyDescriptor(t, "localStorage")]);
+    for (const t of targets) {
+      Object.defineProperty(t, "localStorage", {
+        configurable: true,
+        get() {
+          throw new DOMException("The operation is insecure.", "SecurityError");
+        },
+      });
+    }
+  });
+  afterEach(() => {
+    for (const [t, d] of saved) {
+      if (d) Object.defineProperty(t, "localStorage", d);
+      else delete (t as { localStorage?: unknown }).localStorage;
+    }
+  });
+
+  it("touching localStorage really throws in this test", () => {
+    expect(() => window.localStorage).toThrow();
+    expect(() => localStorage).toThrow();
+  });
+
+  it("load, save and set fall back without throwing", () => {
+    expect(loadTheme()).toBe("system");
+    expect(() => saveTheme("dark")).not.toThrow();
+    expect(() => setTheme("light")).not.toThrow();
+    expect(root().getAttribute("data-theme")).toBe("light");
+  });
+
+  it("the app mounts on system and still switches theme through every choice", async () => {
+    render(App, { api: mockApi() });
+    expect(root().hasAttribute("data-theme")).toBe(false);
+    expect(screen.getByRole("button", { name: "system theme" }).getAttribute("aria-pressed")).toBe("true");
+    const dark = screen.getByRole("button", { name: "dark theme" });
+    await fireEvent.click(dark);
+    expect(root().getAttribute("data-theme")).toBe("dark");
+    expect(dark.getAttribute("aria-pressed")).toBe("true");
+    await fireEvent.click(screen.getByRole("button", { name: "light theme" }));
+    expect(root().getAttribute("data-theme")).toBe("light");
+    await fireEvent.click(screen.getByRole("button", { name: "system theme" }));
+    expect(root().hasAttribute("data-theme")).toBe(false);
+  });
+});
