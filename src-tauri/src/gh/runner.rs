@@ -113,8 +113,10 @@ pub(crate) async fn run_env(
 /// `run_env` for `gh api graphql` callers that read partial data: gh exits
 /// non-zero whenever the response carries an `errors` array (a null node
 /// for a deleted PR included) but still prints the body on stdout. Such a
-/// body is returned as-is for the caller to classify; any other failure is
-/// classified from stderr exactly like `run_env`.
+/// body, with at least one error in the array, is returned as-is for the
+/// caller to classify; any other failure (an empty `errors` array included,
+/// since it explains nothing) is classified from stderr exactly like
+/// `run_env`.
 pub(crate) async fn run_env_graphql_body(
     args: &[String],
     parent: HashMap<OsString, OsString>,
@@ -131,11 +133,16 @@ pub(crate) async fn run_env_graphql_body(
     Err(classify(&String::from_utf8_lossy(&out.stderr)))
 }
 
-/// A JSON object carrying an `errors` array: GitHub's GraphQL error body.
+/// A JSON object carrying a non-empty `errors` array: GitHub's GraphQL
+/// error body. An empty array names no error, so it is not one.
 fn is_graphql_error_body(body: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(body)
         .ok()
-        .is_some_and(|v| v.get("errors").is_some_and(serde_json::Value::is_array))
+        .is_some_and(|v| {
+            v.get("errors")
+                .and_then(serde_json::Value::as_array)
+                .is_some_and(|errs| !errs.is_empty())
+        })
 }
 
 async fn spawn(
