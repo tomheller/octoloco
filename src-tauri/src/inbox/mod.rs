@@ -11,6 +11,8 @@ mod derive_gaps_tests;
 mod derive_tests;
 #[cfg(test)]
 mod query_tests;
+#[cfg(test)]
+mod stale_tests;
 
 pub use derive::{Bucket, Derived, Me, Reason, Role, derive};
 pub use query::{InboxBucket, InboxCounts, InboxFilter, InboxItem, inbox_counts, inbox_list};
