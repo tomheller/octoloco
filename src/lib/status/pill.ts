@@ -16,13 +16,18 @@
 // carries the injected clock and staleness period); the pill reads that
 // run state and shows "Sync stalled" in place of Syncing. A later progress
 // or done event moves the run out of "stalled" and the pill follows.
+//
+// Status unavailable (#51): if the pill logic itself fails, the pill says so
+// in an attention tone. It never falls back to Synced, which would claim a
+// healthy sync nobody has seen.
 
 import type { SyncPhase } from "../bindings";
 
-export type PillKind = "unauthenticated" | "rate-limited" | "offline" | "stalled" | "syncing" | "synced";
+export type PillKind = "unavailable" | "unauthenticated" | "rate-limited" | "offline" | "stalled" | "syncing" | "synced";
 
 /** Highest priority first. */
 export const PILL_PRIORITY: readonly PillKind[] = [
+  "unavailable",
   "unauthenticated",
   "rate-limited",
   "offline",
@@ -32,7 +37,7 @@ export const PILL_PRIORITY: readonly PillKind[] = [
 ];
 
 export type PillTone = "fail" | "attn" | "wait" | "needs" | "neutral";
-export type PillIcon = "key" | "gauge" | "offline" | "sync" | "cc";
+export type PillIcon = "warn" | "key" | "gauge" | "offline" | "sync" | "cc";
 
 export interface Pill {
   kind: PillKind;
@@ -104,6 +109,7 @@ export interface PillInput {
 }
 
 const TONE: Record<PillKind, PillTone> = {
+  unavailable: "attn",
   unauthenticated: "fail",
   "rate-limited": "attn",
   offline: "wait",
@@ -113,6 +119,7 @@ const TONE: Record<PillKind, PillTone> = {
 };
 
 const ICON: Record<PillKind, PillIcon> = {
+  unavailable: "warn",
   unauthenticated: "key",
   "rate-limited": "gauge",
   offline: "offline",
@@ -192,12 +199,20 @@ export function asArray<T>(v: unknown): T[] {
   return Array.isArray(v) ? (v as T[]) : [];
 }
 
+/** Shown when the pill logic fails: an explicit attention state, never Synced. */
+export const UNAVAILABLE_PILL: Pill = Object.freeze({
+  kind: "unavailable",
+  label: "Sync status unavailable",
+  tone: "attn",
+  icon: "warn",
+});
+
 /** Maps backend state to exactly one pill. Pure; never throws. */
 export function statusPill(input: PillInput | null | undefined): Pill {
   try {
     return compute(isObj(input) ? input : {});
   } catch {
-    return make("synced", "Synced");
+    return { ...UNAVAILABLE_PILL };
   }
 }
 
