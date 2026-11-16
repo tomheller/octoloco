@@ -131,3 +131,66 @@ fn writers_fail_on_a_read_connection() {
 fn count(c: &Connection, t: &str) -> DbResult<i64> {
     Ok(c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0))?)
 }
+
+#[test]
+fn failed_replace_keeps_old_set_and_old_stamp() {
+    let conn = open_in_memory().unwrap();
+    replace_my_teams(
+        &conn,
+        &[team("acme", "a"), team("acme", "b")],
+        "2026-01-01T00:00:00Z",
+    )
+    .unwrap();
+    let before = teams(&conn);
+    conn.execute_batch(
+        "CREATE TEMP TRIGGER boom BEFORE INSERT ON my_team WHEN NEW.team_slug = 'boom'
+         BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+    )
+    .unwrap();
+    let r = replace_my_teams(
+        &conn,
+        &[team("acme", "ok"), team("acme", "boom")],
+        "2026-02-01T00:00:00Z",
+    );
+    assert!(r.is_err());
+    assert_eq!(teams(&conn), before);
+    assert_eq!(before[0].2, "2026-01-01T00:00:00Z");
+}
+
+fn now_secs() -> i64 {
+    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    i64::try_from(d.as_secs()).unwrap()
+}
+
+fn assert_near_now(stamp: &str, before: i64, after: i64) {
+    assert!(
+        stamp >= epoch_to_iso(before - 1).as_str() && stamp <= epoch_to_iso(after + 1).as_str(),
+        "stamp {stamp} not near now"
+    );
+}
+
+#[test]
+fn db_level_stamps_are_current_time() {
+    let dir = std::env::temp_dir().join(format!("octoloco-st-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = Db::open(&dir.join("t.db")).unwrap();
+    let before = now_secs();
+    db.replace_my_teams(&[team("acme", "a")]).unwrap();
+    db.log_rate_limits(&[RateSampleRow {
+        resource: "core".into(),
+        remaining: 1,
+        limit_total: 2,
+        reset_epoch_secs: 3,
+    }])
+    .unwrap();
+    let after = now_secs();
+    let refreshed: String = db
+        .read(|c| Ok(c.query_row("SELECT refreshed_at FROM my_team", [], |r| r.get(0))?))
+        .unwrap();
+    let sampled: String = db
+        .read(|c| Ok(c.query_row("SELECT sampled_at FROM rate_limit_log", [], |r| r.get(0))?))
+        .unwrap();
+    assert_near_now(&refreshed, before, after);
+    assert_near_now(&sampled, before, after);
+    let _ = std::fs::remove_dir_all(&dir);
+}
