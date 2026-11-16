@@ -1,0 +1,74 @@
+//! Octoloco: app setup, state and command registration.
+
+pub mod commands;
+pub mod db;
+pub mod events;
+pub mod gh;
+pub mod git;
+pub mod inbox;
+pub mod settings;
+pub mod sync;
+
+use tauri_specta::{Builder, collect_commands};
+
+/// Builds the typed IPC layer. Shared by `run` and the bindings test so both
+/// see the same command list.
+pub fn ipc_builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new().commands(collect_commands![commands::ping::ping])
+}
+
+/// Path of the generated TypeScript bindings, relative to `src-tauri/`.
+pub const BINDINGS_PATH: &str = "../src/lib/bindings.ts";
+
+/// Runs the Tauri application.
+///
+/// # Panics
+/// Panics if the Tauri runtime fails to start, which leaves nothing to recover.
+pub fn run() {
+    let builder = ipc_builder();
+
+    #[cfg(debug_assertions)]
+    builder
+        .export(specta_typescript::Typescript::default(), BINDINGS_PATH)
+        .expect("failed to export TypeScript bindings");
+
+    tauri::Builder::default()
+        .invoke_handler(builder.invoke_handler())
+        .setup(move |app| {
+            builder.mount_events(app);
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Octoloco");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{env, fs, path::PathBuf};
+
+    fn export_to(path: &std::path::Path) {
+        ipc_builder()
+            .export(specta_typescript::Typescript::default(), path)
+            .expect("export bindings");
+    }
+
+    /// The committed bindings must match what the Rust commands generate.
+    /// Run with `UPDATE_BINDINGS=1 cargo test` to regenerate them.
+    #[test]
+    fn generated_bindings_are_up_to_date() {
+        let committed = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(BINDINGS_PATH);
+        if env::var_os("UPDATE_BINDINGS").is_some() {
+            export_to(&committed);
+        }
+        let fresh = env::temp_dir().join("octoloco-bindings-check.ts");
+        export_to(&fresh);
+        let want = fs::read_to_string(&fresh).expect("read fresh bindings");
+        let have = fs::read_to_string(&committed)
+            .expect("src/lib/bindings.ts is missing; run UPDATE_BINDINGS=1 cargo test");
+        assert_eq!(
+            have, want,
+            "bindings are stale; run UPDATE_BINDINGS=1 cargo test"
+        );
+    }
+}
