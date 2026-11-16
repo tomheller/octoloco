@@ -10,6 +10,7 @@ pub trait GhClient {
     async fn viewer(&self) -> Result<Value, GhError>;
     async fn graphql(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError>;
     async fn rate_limit(&self) -> Result<Value, GhError>;
+    async fn my_teams(&self) -> Result<Value, GhError>;
 }
 
 fn parse(s: &str) -> Result<Value, GhError> {
@@ -47,6 +48,9 @@ impl GhClient for RealGhClient {
     async fn rate_limit(&self) -> Result<Value, GhError> {
         parse(&runner::run(&args(&["api", "rate_limit"])).await?)
     }
+    async fn my_teams(&self) -> Result<Value, GhError> {
+        parse(&runner::run(&args(&["api", "user/teams"])).await?)
+    }
 }
 
 /// Reads recorded JSON keyed by operation name ("viewer", "rate_limit", ...).
@@ -75,6 +79,9 @@ impl GhClient for FixtureGhClient {
     }
     async fn rate_limit(&self) -> Result<Value, GhError> {
         parse(&self.get("rate_limit")?)
+    }
+    async fn my_teams(&self) -> Result<Value, GhError> {
+        parse(&self.get("my_teams")?)
     }
 }
 
