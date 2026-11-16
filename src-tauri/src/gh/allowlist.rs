@@ -89,7 +89,9 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
                 return deny("non-GET gh api method");
             }
             "-H" | "--header" => check_header(value)?,
-            "--hostname" if !host_ok(value) => return deny("host is not GitHub"),
+            "--hostname" if value.contains('%') || !host_ok(value) => {
+                return deny("host is not GitHub");
+            }
             "-f" | "--raw-field" => raw.push(value),
             "-F" | "--field" => typed.push(value),
             _ => {}
@@ -130,19 +132,20 @@ fn host_ok(h: &str) -> bool {
 
 fn check_endpoint(ep: &str) -> Result<(), GhError> {
     let lower = ep.to_ascii_lowercase();
-    if lower.contains("_method") || lower.contains("%5fmethod") {
-        return deny("_method override in endpoint");
+    // Structural rule: no percent-encoding at all (any encoding of `_method`
+    // decodes server-side), and never the literal `_method` in any case.
+    if lower.contains('%') || lower.contains("_method") {
+        return deny("percent-encoding or _method in endpoint");
     }
-    if let Some(rest) = lower
-        .strip_prefix("https://")
-        .or(lower.strip_prefix("http://"))
-    {
+    // Only https URLs (scheme compared on the lower-cased string, so
+    // HTTP:// and Http:// are caught too): never send a token over plain http.
+    if let Some(rest) = lower.strip_prefix("https://") {
         let host = rest.split(['/', '?', '#']).next().unwrap_or("");
         if !host_ok(host) {
             return deny("host is not GitHub");
         }
     } else if lower.contains("://") {
-        return deny("unsupported URL scheme");
+        return deny("only https URLs are allowed");
     }
     Ok(())
 }
@@ -218,6 +221,22 @@ mod tests {
             ("api user?_method=POST", false),
             ("api user?a=1&_METHOD=DELETE", false),
             ("api user?%5Fmethod=POST", false),
+            ("api user?%5fMETHOD=POST", false),
+            ("api user?_m%65thod=POST", false),
+            ("api user?%5F%6Dethod=POST", false),
+            ("api user?%5F%6D%65%74%68%6F%64=POST", false),
+            ("api user?%255Fmethod=POST", false),
+            ("api user?a=1;_method=POST", false),
+            ("api user?a=1+_method=POST", false),
+            ("api user#_method=POST", false),
+            ("api https://api.github.com/user?%5Fmethod=POST", false),
+            ("api graphql?%5Fmethod=POST -f query=query{a}", false),
+            ("api --hostname github%2Ecom user", false),
+            ("api user/teams?per_page=100", true),
+            ("api http://api.github.com/user", false),
+            ("api HTTP://api.github.com/user", false),
+            ("api Http://api.github.com/user", false),
+            ("api HTTPS://API.GITHUB.COM/user", true),
             ("api https://evil.com/user", false),
             ("api https://github.com@evil.com/user", false),
             ("api https://api.github.com.evil.com/user", false),
