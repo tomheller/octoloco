@@ -13,6 +13,8 @@ pub fn check(args: &[String]) -> Result<(), GhError> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
         ["auth", "status"] => Ok(()),
+        // The pin, allowed narrowly: exactly this, nothing after it.
+        ["auth", "status", "--hostname", h] if instance_ok(h) => Ok(()),
         ["api", rest @ ..] => check_api(rest),
         _ => deny("command is not on the allow-list"),
     }
@@ -213,6 +215,14 @@ mod tests {
         let cases: &[(&str, bool)] = &[
             // accepted
             ("auth status", true),
+            ("auth status --hostname github.com", true),
+            ("auth status --hostname GITHUB.COM", true),
+            ("auth status --hostname evil.example", false),
+            ("auth status --hostname api.github.com", false),
+            ("auth status --hostname github.com --show-token", false),
+            ("auth status --show-token --hostname github.com", false),
+            ("auth status --hostname=github.com", false),
+            ("auth status --hostname", false),
             ("api user", true),
             ("api rate_limit", true),
             ("api user/teams", true),

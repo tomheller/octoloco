@@ -3,42 +3,80 @@
 use super::{allowlist, error::GhError};
 use tokio::process::Command;
 
-/// Environment variables removed from the child, defined once. Confirmed
-/// offline against gh 2.49.2 (fake token, dead proxy, no network):
-/// - GH_HOST redirects every request (token included) to another host;
-///   GH_ENTERPRISE_TOKEN / GITHUB_ENTERPRISE_TOKEN supply the credential
-///   for that host; GH_REPO and GH_CONFIG_DIR change the target repo and
-///   which stored credentials are used.
-/// - GH_DEBUG / DEBUG make gh print request details to stderr.
-///
-///
-/// GH_TOKEN and GITHUB_TOKEN (the user's github.com auth) pass through.
-/// Proxy and CA variables are left alone: they are the user's own network
-/// setup and requests stay TLS to api.github.com.
+/// The only host gh may talk to (single github.com account in v1).
+pub const PINNED_HOST: &str = "github.com";
+
+/// Variables removed from the child. Offline against gh 2.49.2 the host is
+/// pinned with `--hostname github.com` on every call, so no variable or
+/// config (GH_HOST, XDG_CONFIG_HOME, HOME, GH_CONFIG_DIR) can pick another
+/// host. These are removed as defence in depth: GH_HOST and the enterprise
+/// tokens/GH_REPO select other hosts or repos, GH_DEBUG/DEBUG make gh log
+/// request details, GH_FORCE_TTY/CLICOLOR_FORCE colour JSON output.
+/// GH_CONFIG_DIR is NOT scrubbed: the pin makes that unnecessary and a user
+/// whose github.com login lives there must keep working.
 pub const SCRUBBED_ENV: &[&str] = &[
     "GH_HOST",
     "GH_REPO",
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
-    "GH_CONFIG_DIR",
     "GH_DEBUG",
     "DEBUG",
+    "GH_FORCE_TTY",
+    "CLICOLOR_FORCE",
 ];
+
+/// Variables set on the child so output is plain and never interactive.
+pub const FORCED_ENV: &[(&str, &str)] = &[
+    ("NO_COLOR", "1"),
+    ("GH_PAGER", "cat"),
+    ("GH_PROMPT_DISABLED", "1"),
+    ("GH_NO_UPDATE_NOTIFIER", "1"),
+];
+
+/// Applies the environment policy to a command. Takes no process state, so
+/// tests can inject whatever "parent" environment they like on the command.
+fn apply_env(cmd: &mut Command) {
+    for name in SCRUBBED_ENV {
+        cmd.env_remove(name);
+    }
+    for (k, v) in FORCED_ENV {
+        cmd.env(k, v);
+    }
+}
+
+/// Pins the host: every `api` and `auth status` call carries
+/// `--hostname github.com` (inserted unless the caller already gave one,
+/// which the allow-list has checked).
+fn pin(args: &[String]) -> Vec<String> {
+    let mut out = args.to_vec();
+    if out
+        .iter()
+        .any(|a| a == "--hostname" || a.starts_with("--hostname="))
+    {
+        return out;
+    }
+    match out.first().map(String::as_str) {
+        Some("api") => {
+            out.splice(1..1, ["--hostname".to_string(), PINNED_HOST.to_string()]);
+        }
+        Some("auth") => out.extend(["--hostname".to_string(), PINNED_HOST.to_string()]),
+        _ => {}
+    }
+    out
+}
 
 fn scrubbed(program: &str, args: &[String]) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args).kill_on_drop(true);
-    for name in SCRUBBED_ENV {
-        cmd.env_remove(name);
-    }
+    apply_env(&mut cmd);
     cmd
 }
 
-/// Build the command; the allow-list runs first. Args are passed verbatim
-/// and the environment is scrubbed (values are never read or logged).
+/// Build the command; the allow-list runs first, then the host is pinned
+/// and the environment policy applied (values are never read or logged).
 pub fn build(args: &[String]) -> Result<Command, GhError> {
     allowlist::check(args)?;
-    Ok(scrubbed("gh", args))
+    Ok(scrubbed("gh", &pin(args)))
 }
 
 /// Run gh and return stdout. Stderr is mapped to errors, never logged.
@@ -75,26 +113,90 @@ fn classify(stderr: &str) -> GhError {
 mod tests {
     use super::*;
 
-    #[test]
-    fn spawns_with_arg_array_only() {
-        // A shell metacharacter stays one literal argument.
-        let args: Vec<String> = ["api", "user; echo hi", "-X", "GET"]
-            .map(String::from)
-            .to_vec();
-        let cmd = build(&args).expect("allowed");
-        let std = cmd.as_std();
-        assert_eq!(std.get_program(), "gh");
-        let got: Vec<_> = std
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn built_args(args: &[&str]) -> Vec<String> {
+        let cmd = build(&v(args)).expect("allowed");
+        cmd.as_std()
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(got, args);
+            .collect()
+    }
+
+    #[test]
+    fn spawns_with_arg_array_only() {
+        // A shell metacharacter stays one literal argument, after the pin.
+        let got = built_args(&["api", "user; echo hi", "-X", "GET"]);
+        assert_eq!(
+            got,
+            [
+                "api",
+                "--hostname",
+                "github.com",
+                "user; echo hi",
+                "-X",
+                "GET"
+            ]
+        );
+        let cmd = build(&v(&["api", "user"])).expect("allowed");
+        assert_eq!(cmd.as_std().get_program(), "gh");
+    }
+
+    #[test]
+    fn every_call_is_pinned_to_github_com() {
+        let cases: &[(&[&str], &[&str])] = &[
+            (
+                &["api", "user"],
+                &["api", "--hostname", "github.com", "user"],
+            ),
+            (
+                &["api", "rate_limit"],
+                &["api", "--hostname", "github.com", "rate_limit"],
+            ),
+            (
+                &["auth", "status"],
+                &["auth", "status", "--hostname", "github.com"],
+            ),
+            (
+                &["api", "user", "--hostname", "github.com"],
+                &["api", "user", "--hostname", "github.com"],
+            ),
+            (
+                &["api", "--hostname=GITHUB.COM", "user"],
+                &["api", "--hostname=GITHUB.COM", "user"],
+            ),
+            (
+                &["api", "graphql", "-f", "query=query{a}"],
+                &[
+                    "api",
+                    "--hostname",
+                    "github.com",
+                    "graphql",
+                    "-f",
+                    "query=query{a}",
+                ],
+            ),
+        ];
+        for (input, want) in cases {
+            assert_eq!(built_args(input), *want, "{input:?}");
+        }
     }
 
     #[test]
     fn refused_args_never_build() {
-        let args: Vec<String> = ["pr", "merge", "1"].map(String::from).to_vec();
-        assert!(matches!(build(&args), Err(GhError::Forbidden(_))));
+        let cases: &[&[&str]] = &[
+            &["pr", "merge", "1"],
+            &["auth", "status", "--show-token"],
+            &["auth", "status", "--hostname", "evil.example"],
+            &["auth", "status", "--hostname", "github.com", "--show-token"],
+            &["auth", "status", "-t"],
+            &["api", "user", "--hostname", "evil.example"],
+        ];
+        for a in cases {
+            assert!(matches!(build(&v(a)), Err(GhError::Forbidden(_))), "{a:?}");
+        }
     }
 
     #[test]
@@ -116,9 +218,8 @@ mod tests {
     }
 
     #[test]
-    fn scrub_list_is_removed_on_built_command() {
-        let args: Vec<String> = ["api", "user"].map(String::from).to_vec();
-        let cmd = build(&args).expect("allowed");
+    fn env_policy_on_built_command() {
+        let cmd = build(&v(&["api", "user"])).expect("allowed");
         let envs: Vec<_> = cmd.as_std().get_envs().collect();
         for name in SCRUBBED_ENV {
             assert!(
@@ -126,48 +227,72 @@ mod tests {
                 "{name} not removed"
             );
         }
-        for keep in ["GH_TOKEN", "GITHUB_TOKEN", "HOME", "PATH"] {
+        for (k, val) in FORCED_ENV {
+            assert!(
+                envs.iter()
+                    .any(|(n, v)| *n == *k && v.is_some_and(|x| x == *val)),
+                "{k}"
+            );
+        }
+        for keep in [
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "GH_CONFIG_DIR",
+            "XDG_CONFIG_HOME",
+            "HOME",
+            "PATH",
+        ] {
             assert!(!envs.iter().any(|(k, _)| *k == keep), "{keep} touched");
         }
-        assert_eq!(envs.len(), SCRUBBED_ENV.len(), "extra env changes");
-        // Independent expectation: dropping any name from the list fails here.
+        assert_eq!(envs.len(), SCRUBBED_ENV.len() + FORCED_ENV.len());
+        // Independent expectations: dropping any name fails here.
         for req in [
             "GH_HOST",
             "GH_REPO",
             "GH_ENTERPRISE_TOKEN",
             "GITHUB_ENTERPRISE_TOKEN",
-            "GH_CONFIG_DIR",
             "GH_DEBUG",
             "DEBUG",
+            "GH_FORCE_TTY",
+            "CLICOLOR_FORCE",
         ] {
             assert!(SCRUBBED_ENV.contains(&req), "{req}");
         }
+        for req in [
+            "NO_COLOR",
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GH_NO_UPDATE_NOTIFIER",
+        ] {
+            assert!(FORCED_ENV.iter().any(|(k, _)| *k == req), "{req}");
+        }
     }
 
-    /// A real child: variables set in the parent do not reach it, others do.
+    /// A real child with an injected parent environment (set on the command
+    /// itself, never process-wide): overrides are removed, plain-output
+    /// variables forced, the user's own auth and config pass through.
     #[tokio::test]
-    async fn parent_overrides_do_not_reach_child() {
-        // SAFETY: test-only; names are unique to this test and no other
-        // test reads them.
-        unsafe {
-            for n in SCRUBBED_ENV {
-                std::env::set_var(n, "evil.example");
-            }
-            std::env::set_var("GH_TOKEN", "FAKE-not-a-token");
-        }
-        let out = scrubbed("env", &[]).output().await.expect("env runs");
-        let text = String::from_utf8_lossy(&out.stdout).to_string();
-        let names: Vec<&str> = text.lines().filter_map(|l| l.split('=').next()).collect();
-        unsafe {
-            for n in SCRUBBED_ENV {
-                std::env::remove_var(n);
-            }
-            std::env::remove_var("GH_TOKEN");
-        }
+    async fn injected_parent_env_is_filtered() {
+        let mut cmd = Command::new("env");
+        cmd.env_clear();
         for n in SCRUBBED_ENV {
-            assert!(!names.contains(n), "{n} leaked to child");
+            cmd.env(n, "evil.example");
         }
-        assert!(names.contains(&"GH_TOKEN") && names.contains(&"PATH"));
+        cmd.env("NO_COLOR", "0").env("GH_PAGER", "less");
+        cmd.env("GH_TOKEN", "FAKE")
+            .env("GH_CONFIG_DIR", "/x")
+            .env("PATH", "/usr/bin:/bin");
+        apply_env(&mut cmd);
+        let out = cmd.output().await.expect("env runs");
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let find = |k: &str| text.lines().find_map(|l| l.strip_prefix(&format!("{k}=")));
+        for n in SCRUBBED_ENV {
+            assert!(find(n).is_none(), "{n} leaked to child");
+        }
+        assert_eq!(find("NO_COLOR"), Some("1"));
+        assert_eq!(find("GH_PAGER"), Some("cat"));
+        assert_eq!(find("GH_TOKEN"), Some("FAKE"));
+        assert_eq!(find("GH_CONFIG_DIR"), Some("/x"));
     }
 
     #[test]
