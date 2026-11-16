@@ -319,6 +319,16 @@ async fn wrong_shape_rate_limit_is_parse_everywhere() {
             r#"{"core":{"limit":5000,"remaining":-1,"reset":1},"graphql":{"limit":5,"remaining":1,"reset":1},"search":{"limit":5,"remaining":1,"reset":1}}"#,
         ),
         r(r#"{"core":{"limit":5000,"remaining":1,"reset":1}}"#),
+        // Out of u32 range must be Parse, never silently 0.
+        r(
+            r#"{"core":{"limit":5000,"remaining":4294967296,"reset":1},"graphql":{"limit":5,"remaining":1,"reset":1},"search":{"limit":5,"remaining":1,"reset":1}}"#,
+        ),
+        r(
+            r#"{"core":{"limit":4294967296,"remaining":1,"reset":1},"graphql":{"limit":5,"remaining":1,"reset":1},"search":{"limit":5,"remaining":1,"reset":1}}"#,
+        ),
+        r(
+            r#"{"core":{"limit":5000,"remaining":1,"reset":4294967296},"graphql":{"limit":5,"remaining":1,"reset":1},"search":{"limit":5,"remaining":1,"reset":1}}"#,
+        ),
     ];
     for body in bodies {
         let c = with_file("rate_limit", &body);
@@ -330,4 +340,23 @@ async fn wrong_shape_rate_limit_is_parse_everywhere() {
         );
         assert!(k.samples.is_empty(), "logged {body}");
     }
+}
+
+/// An authenticated gh whose viewer has no string login is a Parse error:
+/// user is always Some when authenticated (we chose "absent" = malformed).
+#[tokio::test]
+async fn wrong_shape_viewer_is_parse() {
+    for body in [
+        "{}",
+        r#"{"login":5}"#,
+        "null",
+        r#"{"login":null}"#,
+        "[]",
+        r#""octocat""#,
+    ] {
+        let c = with_file("viewer", body);
+        assert!(is_parse(check_gh(&c).await), "{body}");
+    }
+    let st = check_gh(&fixture()).await.unwrap();
+    assert_eq!(st.user.as_deref(), Some("octocat"));
 }

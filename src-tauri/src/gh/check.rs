@@ -120,10 +120,8 @@ pub async fn check_gh<C: GhClient>(c: &C) -> Result<GhStatus, GhError> {
     }
     st.has_read_org = st.scopes.iter().any(|s| s == "read:org");
     let viewer = c.viewer().await?;
-    st.user = viewer
-        .get("login")
-        .and_then(Value::as_str)
-        .map(String::from);
+    let login = viewer.get("login").and_then(Value::as_str);
+    st.user = Some(login.ok_or_else(|| parse_err("viewer login"))?.to_string());
     st.rate_limits = parse_rate_limits(&c.rate_limit().await?)?;
     Ok(st)
 }
