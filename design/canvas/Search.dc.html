@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Octoloco — Search and saved filters</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="--bg: #F7F7F5; --surface: #FFFFFF; --rail: #F0F0ED; --sel: #EEEFFC; --border: #E4E4E0; --border2: #D3D3CD; --text: #1A1C1F; --text2: #42464E; --muted: #5D626B; --needs: #4F46E5; --needs-bg: #ECEBFF; --needs-fg: #3A33B5; --fail-bg: #FDEBE9; --fail-fg: #A1221A; --attn-bg: #FFEDE0; --attn-fg: #9A3D0A; --ok-bg: #E2F2E8; --ok-fg: #1B6942; --neutral-bg: #EDEDEA; --neutral-fg: #42464E; --bot-bg: #EFE9F8; --bot-fg: #5B3D96; --kbd: #FFFFFF; --primary: #4F46E5; --on-primary: #FFFFFF; position: relative; width: 100%; height: 900px; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
+<symbol id="s-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></symbol>
+<symbol id="s-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"></path></symbol>
+<symbol id="s-chevd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></symbol>
+<symbol id="s-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6 7.5V19l-4 2v-8.5z"></path></symbol>
+<symbol id="s-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+<symbol id="s-at" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"></path></symbol>
+<symbol id="s-behind" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M6 10l6 6 6-6"></path><path d="M5 20h14"></path></symbol>
+<symbol id="s-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></symbol>
+<symbol id="s-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></symbol>
+<symbol id="s-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></symbol>
+<symbol id="s-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"></rect><path d="M12 4v4"></path><circle cx="12" cy="3.5" r="1"></circle><path d="M9 13v2M15 13v2"></path></symbol>
+<symbol id="s-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M8.2 12.3l2.6 2.6 5-5.2"></path></symbol>
+<symbol id="s-thread" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"></path></symbol>
+</defs></svg>
+
+<header style="height: 52px; flex: 0 0 52px; display: flex; align-items: center; gap: 14px; padding: 0 16px; background: var(--rail); border-bottom: 1px solid var(--border)">
+<span style="width: 22px; height: 22px; border-radius: 6px; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center"><svg width="16" height="16" aria-hidden="true"><use href="#s-mark"></use></svg></span>
+<div style="position: relative; flex: 0 1 720px">
+<label style="height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; border-radius: 9px; background: var(--surface); border: 1px solid var(--needs); box-shadow: 0 0 0 3px var(--needs-bg); color: var(--muted)">
+<svg width="15" height="15" aria-hidden="true"><use href="#s-search"></use></svg>
+<sc-for list="{{tokens}}" as="tk" hint-placeholder-count="3"><span style="flex: 0 0 auto; height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 8px; border-radius: 6px; background: var(--needs-bg); color: var(--needs-fg); font-family: 'JetBrains Mono', monospace; font-size: 11.5px">{{tk.k}}:<b style="font-weight: 500; color: var(--text)">{{tk.v}}</b><button aria-label="Remove {{tk.k}} filter" style="width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center; cursor: pointer"><svg width="11" height="11" aria-hidden="true"><use href="#s-x"></use></svg></button></span></sc-for>
+<input value="author:pr" aria-label="Search query" style="flex: 1; min-width: 60px; border: 0; outline: 0; background: transparent; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text)">
+<kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border2); background: var(--kbd); color: var(--text2)">esc</kbd>
+</label>
+<div role="listbox" aria-label="Suggestions" style="position: absolute; top: 44px; left: 0; width: 380px; z-index: 2; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 16px 40px rgba(16,18,22,0.16); padding: 6px">
+<div style="padding: 6px 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted)">author:</div>
+<div role="option" aria-selected="true" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: 7px; background: var(--sel)"><span style="width: 20px; height: 20px; border-radius: 50%; background: #DCE7F7; font-size: 9px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center">PR</span><span style="font-size: 13px"><b style="font-weight: 650">Pr</b>iya Raman</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted)">priyar</span><span style="margin-left: auto; font-size: 11.5px; color: var(--muted)">5 open</span></div>
+<div role="option" aria-selected="false" style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: 7px"><span style="width: 20px; height: 20px; border-radius: 5px; background: var(--bot-bg); color: var(--bot-fg); display: inline-flex; align-items: center; justify-content: center"><svg width="12" height="12" aria-hidden="true"><use href="#s-bot"></use></svg></span><span style="font-size: 13px"><b style="font-weight: 650">pr</b>-labeler</span><span style="font-size: 10.5px; font-weight: 600; padding: 0 4px; border-radius: 3px; border: 1px solid var(--border2); color: var(--muted)">BOT</span><span style="margin-left: auto; font-size: 11.5px; color: var(--muted)">1 open</span></div>
+<div style="margin-top: 4px; padding: 8px 8px 4px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--muted); line-height: 1.7">Keys: <span style="font-family: 'JetBrains Mono', monospace; color: var(--text2)">repo: org: label: author: reason: age: is:stale is:bot is:mine</span></div>
+</div>
+</div>
+</header>
+
+<div style="flex: 1 1 auto; min-height: 0; display: flex; flex-wrap: wrap">
+<nav aria-label="Saved filters" style="flex: 0 0 248px; box-sizing: border-box; height: 100%; padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; background: var(--rail); border-right: 1px solid var(--border)">
+<div style="display: flex; align-items: center; padding: 0 10px 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted)">Saved filters<button aria-label="New saved filter" style="margin-left: auto; width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="13" height="13" aria-hidden="true"><use href="#s-plus"></use></svg></button></div>
+<sc-for list="{{saved}}" as="f" hint-placeholder-count="6">
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: 7px; background: {{f.bg}}; box-shadow: {{f.ring}}; color: var(--text2); text-decoration: none"><span style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text)"><svg width="14" height="14" aria-hidden="true"><use href="#s-filter"></use></svg>{{f.name}}<span style="margin-left: auto; font-size: 12px; color: var(--muted)">{{f.count}}</span></span><span style="padding-left: 22px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.q}}</span></a>
+</sc-for>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden">
+<div role="toolbar" aria-label="Filters" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 64px 28px 12px; border-bottom: 1px solid var(--border)">
+<sc-for list="{{chips}}" as="c" hint-placeholder-count="7">
+<button style="height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 14px; border: 1px solid {{c.bd}}; background: {{c.bg}}; color: {{c.fg}}; font: inherit; font-size: 12.5px; cursor: pointer">{{c.label}}<b style="font-weight: 600">{{c.val}}</b><svg width="12" height="12" aria-hidden="true"><use href="#s-{{c.icon}}"></use></svg></button>
+</sc-for>
+<span style="margin-left: auto; display: flex; align-items: center; gap: 10px"><span style="font-size: 12.5px; color: var(--muted)">6 results · searched locally in 4 ms</span><button style="height: 30px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 12.5px; font-weight: 600">Save filter…</button></span>
+</div>
+<div style="padding: 8px 14px; overflow: hidden">
+<sc-for list="{{results}}" as="r" hint-placeholder-count="6">
+<div style="display: grid; grid-template-columns: 168px minmax(0, 1fr) 140px 52px; align-items: center; gap: 14px; height: 50px; padding: 0 12px; border-radius: 8px; background: {{r.bg}}">
+<span><span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 7px; border-radius: 6px; background: var(--{{r.tone}}-bg); color: var(--{{r.tone}}-fg); font-size: 12px; font-weight: 600; white-space: nowrap"><svg width="14" height="14" aria-hidden="true"><use href="#s-{{r.icon}}"></use></svg>{{r.reason}}</span></span>
+<span style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted)">{{r.repo}}</span></span>
+<span style="font-size: 12px; color: var(--text2)">{{r.author}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: {{r.ageColor}}; text-align: right">{{r.age}}</span>
+</div>
+</sc-for>
+</div>
+
+<div role="dialog" aria-label="Save filter" style="margin: 12px 28px 0 auto; width: 400px; box-sizing: border-box; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 16px 40px rgba(16,18,22,0.14); padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-size: 14px; font-weight: 650">Save filter</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text2)">Name<input value="Priya’s PRs older than 2 days" style="height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border2); font: inherit; font-size: 13px; color: var(--text); background: var(--surface)"></label>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted)">org:northwind age:&gt;2d author:priyar</div>
+<label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text2)"><input type="checkbox" checked style="margin: 0; accent-color: var(--needs)">Show in sidebar with live count</label>
+<label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text2)"><input type="checkbox" style="margin: 0; accent-color: var(--needs)">Include in tray count</label>
+<div style="display: flex; justify-content: flex-end; gap: 8px"><button style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); font: inherit; font-size: 12.5px">Cancel</button><button style="height: 32px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 12.5px; font-weight: 600">Save · ↵</button></div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const chip = (c) => Object.assign({}, c, c.on ? {bg:'var(--needs-bg)', fg:'var(--needs-fg)', bd:'var(--needs)', icon:'x'} : {bg:'var(--surface)', fg:'var(--text2)', bd:'var(--border)', icon:'chevd'});
+    const saved = [
+      {name:'Stale > 7 days', q:'is:stale age:>7d', count:'3'},
+      {name:'Bots only', q:'is:bot', count:'2'},
+      {name:'My PRs', q:'is:mine', count:'4'},
+      {name:'Big diffs > 500', q:'size:>500', count:'2'},
+      {name:'Northwind > 2 days', q:'org:northwind age:>2d', count:'11', on:true},
+      {name:'Docs anywhere', q:'label:docs', count:'1'}
+    ].map(f => Object.assign({}, f, {bg: f.on ? 'var(--surface)' : 'transparent', ring: f.on ? '0 0 0 1px var(--border)' : 'none'}));
+    const results = [
+      {reason:'Review requested', icon:'eye', tone:'needs', title:'Rate-limit token bucket per tenant', repo:'northwind/api-gateway#2184', author:'Priya Raman', age:'2d', bg:'var(--sel)'},
+      {reason:'Review requested', icon:'eye', tone:'needs', title:'Audit log retention policy', repo:'northwind/api-gateway#2171', author:'Priya Raman', age:'3d'},
+      {reason:'Behind base', icon:'behind', tone:'neutral', title:'OpenTelemetry spans for auth middleware', repo:'northwind/api-gateway#2150', author:'Priya Raman', age:'6d'},
+      {reason:'Unresolved threads', icon:'thread', tone:'attn', title:'Session cookie SameSite defaults', repo:'northwind/web-app#5488', author:'Priya Raman', age:'8d', stale:true},
+      {reason:'Mentioned', icon:'at', tone:'needs', title:'Incident 0412 follow-ups', repo:'northwind/infra#74', author:'Priya Raman', age:'9d', stale:true},
+      {reason:'Review requested', icon:'eye', tone:'needs', title:'Remove deprecated v1 auth endpoints', repo:'northwind/api-gateway#2102', author:'Priya Raman', age:'12d', stale:true}
+    ].map(r => Object.assign({bg:'transparent'}, r, {ageColor: r.stale ? 'var(--attn-fg)' : 'var(--muted)', age: r.stale ? r.age + ' ⏱' : r.age}));
+    return {
+      tokens: [{k:'org', v:'northwind'}, {k:'age', v:'>2d'}],
+      chips: [chip({label:'Org', val:'northwind', on:true}), chip({label:'Repo', val:''}), chip({label:'Label', val:''}), chip({label:'Author', val:''}), chip({label:'Reason', val:''}), chip({label:'Age', val:'> 2 days', on:true}), chip({label:'Stale', val:''})],
+      saved, results
+    };
+  }
+}
+</script>
+</body>
+</html>

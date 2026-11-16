@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Octoloco — Interaction notes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 100%; min-height: 1400px; box-sizing: border-box; padding: 40px 48px; background: #F7F7F5; color: #1A1C1F; font-family: Inter, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 6px"><h1 style="margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.02em">Interaction notes</h1><span style="color: #5D626B">All state is local (SQLite). Nothing here writes to GitHub.</span></div>
+
+<section aria-label="Item lifecycle" style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E4E0; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 650">Item lifecycle</h2>
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #F2EEE4; color: #6A5629; font-weight: 600">Waiting</span>
+<span style="font-size: 12px; color: #5D626B">— ball moves to you →</span>
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me</span>
+<span style="font-size: 12px; color: #5D626B">— e →</span>
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid #D3D3CD; color: #42464E; font-weight: 600">Done</span>
+<span style="font-size: 12px; color: #5D626B">— relevant new activity →</span>
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px dashed #4F46E5; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me · back</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me</span>
+<span style="font-size: 12px; color: #5D626B">— s →</span>
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid #D3D3CD; color: #42464E; font-weight: 600">Snoozed</span>
+<span style="font-size: 12px; color: #5D626B">— time reached, or human activity aimed at you →</span>
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px dashed #4F46E5; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me · back</span>
+<span style="font-size: 12px; color: #5D626B">· Pinned is orthogonal: a pin keeps the PR visible in any state.</span>
+</div>
+</section>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
+<sc-for list="{{cards}}" as="c" hint-placeholder-count="4">
+<section style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E4E0; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px"><kbd style="min-width: 26px; height: 26px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; border-radius: 6px; border: 1px solid #D3D3CD; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #42464E">{{c.key}}</kbd><h2 style="margin: 0; font-size: 15px; font-weight: 650">{{c.title}}</h2></div>
+<ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: #42464E; font-size: 13px; line-height: 1.5">
+<sc-for list="{{c.steps}}" as="s" hint-placeholder-count="5"><li>{{s}}</li></sc-for>
+</ol>
+</section>
+</sc-for>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
+<section style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E4E0; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 650">Keyboard map</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px">
+<sc-for list="{{keys}}" as="k" hint-placeholder-count="14"><div style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #42464E"><kbd style="min-width: 44px; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; border: 1px solid #D3D3CD; background: #FFFFFF; text-align: center">{{k.k}}</kbd>{{k.l}}</div></sc-for>
+</div>
+<span style="font-size: 12px; color: #5D626B">Keys are scoped to the focused region; inputs swallow single-letter keys. ? shows this sheet in-app.</span>
+</section>
+<section style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E4E0; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 650">List performance &amp; narrow windows</h2>
+<ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; color: #42464E; font-size: 13px; line-height: 1.5">
+<sc-for list="{{list}}" as="s" hint-placeholder-count="7"><li>{{s}}</li></sc-for>
+</ul>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1400}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cards = [
+      {key:'e', title:'Done', steps:[
+        'Row collapses in 120 ms (height + fade); focus moves to the next row, never back to the top. The big count ticks down.',
+        'Toast: “Done · web-app#5512 — comes back on new activity” with Undo (⌘Z). 6 s, paused on hover.',
+        'Stored locally as done_at + last_seen_event_id. Nothing is sent to GitHub.',
+        'x selects several rows; e applies to all with one toast (“5 done”).',
+        'Clearing the last item fades in the inbox-zero state once: ring draws, check settles (240 ms). No confetti.'
+      ]},
+      {key:'s', title:'Snooze', steps:[
+        's opens a popover anchored to the row: 1 hour, 4 hours, Tomorrow 09:00, Next week, Custom. Digits 1–5 pick; ↵ takes the highlighted (last used).',
+        'Row leaves like Done; toast “Snoozed until Tue 09:00” with Undo.',
+        'When the time comes it returns to the top of Needs me with “back · snooze ended”.',
+        'Wakes early on human activity aimed at you: re-review request, reply in your thread, mention, review on your PR.',
+        'Bot activity never wakes a snooze. Snoozed list lives in the sidebar with times.'
+      ]},
+      {key:'↺', title:'Resurface (Done → back)', steps:[
+        'Each sync replays events after done_at against relevance rules: new commits on a PR you reviewed, replies in your threads, re-review, mention, review or CI flip on your PR, new conflict.',
+        'Bots count only for CI status (toggle in Settings) and never when muted.',
+        'Item returns to Needs me with a dashed “back · new activity” tag and the new primary reason.',
+        'Opening it lands on “Changed since you last looked” and a divider in the timeline; the tag clears when opened or done again.',
+        'Irrelevant activity (others’ threads, labels, pushes to PRs you never reviewed) updates Done silently.'
+      ]},
+      {key:'w', title:'Worktree flow', steps:[
+        'Pre-check: is the repo mapped to a local clone? If not, w is disabled with a reason and offers Locate clone / copy gh repo clone.',
+        'Confirm popover pre-fills <root>/<repo>/pr-<n>-<slug>; ↵ accepts, path is editable, “then open in” is remembered.',
+        'Progress streams real git steps; Esc cancels and removes a half-created folder.',
+        'Result: ↵ opens the editor, ⇧T the terminal; the row and detail show a worktree badge.',
+        'Path exists → reuse + fast-forward, or choose another. Cleanup is only ever suggested (merged/closed), always confirmed, warns on uncommitted or unpushed work.'
+      ]}
+    ];
+    const keys = [
+      {k:'j / k', l:'next / previous row'}, {k:'↵', l:'open in detail pane'}, {k:'e', l:'done'}, {k:'s', l:'snooze'},
+      {k:'p', l:'pin / unpin'}, {k:'o', l:'open in browser'}, {k:'w', l:'open in worktree'}, {k:'x', l:'select for bulk'},
+      {k:'/', l:'search'}, {k:'⌘K', l:'command palette'}, {k:'g i', l:'go to inbox'}, {k:'g w', l:'go to waiting'},
+      {k:'g 1–9', l:'switch workspace'}, {k:'⌘Z', l:'undo last done / snooze'}, {k:'[ ]', l:'previous / next detail tab'}, {k:'esc', l:'close pane / popover'}
+    ];
+    const list = [
+      'Virtualized with fixed row heights (52 px, 44 px compact) and 8 rows overscan; 1,000 rows stay at 60 fps.',
+      'Reads come from SQLite only; sync writes in the background and diffs rows in place, so nothing reflows under the cursor.',
+      'Selection is keyed by PR id and survives syncs. New arrivals above the viewport show a quiet “3 new above ↑” pill instead of shifting the list.',
+      '≥ 1280 px: full sidebar. Opening detail switches the sidebar to the 52 px icon rail.',
+      '1100–1280 px: list 360 px, reviewers panel moves under the header as a chip row.',
+      '< 1100 px (down to ~900): detail replaces the list (esc goes back); reason filter row scrolls sideways; row meta drops review, then size, keeping chip, CI and age.',
+      'Reduced motion: all transitions become opacity only.'
+    ];
+    return { cards, keys, list };
+  }
+}
+</script>
+</body>
+</html>

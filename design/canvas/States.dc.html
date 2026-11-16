@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Octoloco — Status and error states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="--bg: #F7F7F5; --surface: #FFFFFF; --rail: #F0F0ED; --border: #E4E4E0; --border2: #D3D3CD; --text: #1A1C1F; --text2: #42464E; --muted: #5D626B; --needs: #4F46E5; --needs-bg: #ECEBFF; --needs-fg: #3A33B5; --fail-bg: #FDEBE9; --fail-fg: #A1221A; --attn-bg: #FFEDE0; --attn-fg: #9A3D0A; --ok-bg: #E2F2E8; --ok-fg: #1B6942; --wait-bg: #F2EEE4; --wait-fg: #6A5629; --neutral-bg: #EDEDEA; --neutral-fg: #42464E; --primary: #4F46E5; --on-primary: #FFFFFF; --kbd: #FFFFFF; width: 100%; min-height: 900px; box-sizing: border-box; padding: 32px; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
+<symbol id="e-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"></path><path d="M4 3v5h5"></path><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"></path><path d="M20 21v-5h-5"></path></symbol>
+<symbol id="e-offline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8.8a15 15 0 0 1 4.2-2.6M9.8 5.2A15 15 0 0 1 22 8.8M5 12.5a10 10 0 0 1 4-2.2M15 10.8a10 10 0 0 1 4 1.7M8.5 16a5 5 0 0 1 7 0"></path><path d="M12 20h.01"></path><path d="M3 3l18 18"></path></symbol>
+<symbol id="e-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"></path><path d="M12 18l4-5"></path></symbol>
+<symbol id="e-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9M17 6l3 3"></path></symbol>
+<symbol id="e-cc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.7 2.7L16 9.5"></path></symbol>
+<symbol id="e-pend" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"></path></symbol>
+<symbol id="e-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"></path><path d="M12 10v5M12 18h.01"></path></symbol>
+<symbol id="e-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><circle cx="18" cy="7" r="2.5"></circle><path d="M6 7.5v9"></path><path d="M18 9.5c0 4.5-6 3.5-11 7"></path></symbol>
+<symbol id="e-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"></path></symbol>
+<symbol id="e-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></symbol>
+<symbol id="e-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"></path><path d="M20 4l-9 9"></path><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"></path></symbol>
+<symbol id="e-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></symbol>
+<symbol id="e-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></symbol>
+</defs></svg>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 28px">
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 650">Title-bar sync indicator</h2>
+<p style="margin: 0; font-size: 12.5px; color: var(--muted)">Always visible, never modal. The cache stays usable in every state.</p>
+<sc-for list="{{bars}}" as="b" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 14px; border-radius: 10px; background: var(--rail); border: 1px solid var(--border)">
+<span style="width: 92px; font-size: 11.5px; font-weight: 600; color: var(--muted)">{{b.state}}</span>
+<span style="margin-left: auto; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 13px; background: var(--{{b.tone}}-bg); color: var(--{{b.tone}}-fg); font-size: 12px; font-weight: 500"><svg width="13" height="13" aria-hidden="true"><use href="#e-{{b.icon}}"></use></svg>{{b.label}}</span>
+</div>
+</sc-for>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 650">Banners under the title bar</h2>
+<p style="margin: 0; font-size: 12.5px; color: var(--muted)">Only when the state blocks something. Dismissible except for auth.</p>
+<sc-for list="{{banners}}" as="b" hint-placeholder-count="4">
+<div role="status" style="display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 10px 14px; box-sizing: border-box; border-radius: 10px; background: var(--{{b.tone}}-bg); flex-wrap: wrap">
+<span style="display: inline-flex; color: var(--{{b.tone}}-fg)"><svg width="17" height="17" aria-hidden="true"><use href="#e-{{b.icon}}"></use></svg></span>
+<span style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 2px"><b style="font-weight: 600; color: var(--text)">{{b.title}}</b><span style="font-size: 12px; color: var(--text2)">{{b.body}}</span></span>
+<sc-if value="{{b.hasCmd}}" hint-placeholder-val="{{ false }}"><span style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 10px; border-radius: 7px; background: var(--surface); font-family: 'JetBrains Mono', monospace; font-size: 11.5px">{{b.cmd}}<button aria-label="Copy command" style="width: 22px; height: 22px; border: 0; background: transparent; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="12" height="12" aria-hidden="true"><use href="#e-copy"></use></svg></button></span></sc-if>
+<button style="height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border2); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 500">{{b.action}}</button>
+</div>
+</sc-for>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 650">Repo not cloned</h2>
+<p style="margin: 0; font-size: 12.5px; color: var(--muted)">Worktree action is disabled, not hidden, and explains why.</p>
+<div style="position: relative; height: 270px">
+<div style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px; border-radius: 8px; background: #EEEFFC; box-shadow: inset 0 0 0 1px var(--needs)">
+<span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 7px; border-radius: 6px; background: var(--needs-bg); color: var(--needs-fg); font-size: 12px; font-weight: 600">Review requested</span>
+<span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Invoice PDF renderer swap</span>
+<button aria-label="Open in worktree (unavailable)" aria-disabled="true" style="height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px; border: 1px dashed var(--border2); background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: not-allowed"><svg width="14" height="14" aria-hidden="true"><use href="#e-tree"></use></svg><kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-decoration: line-through">w</kbd></button>
+</div>
+<div role="dialog" aria-label="Repo not cloned" style="position: absolute; top: 60px; right: 0; width: 340px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 16px 40px rgba(16,18,22,0.16); padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<span style="font-weight: 650"><span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px">northwind/billing</span> isn't cloned locally</span>
+<span style="font-size: 12.5px; color: var(--text2)">Worktrees need a local clone. Point Octoloco at one, or clone it yourself:</span>
+<span style="display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 7px; background: var(--bg); font-family: 'JetBrains Mono', monospace; font-size: 11.5px">gh repo clone northwind/billing ~/code/northwind/billing<button aria-label="Copy command" style="margin-left: auto; width: 22px; height: 22px; border: 0; background: transparent; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="12" height="12" aria-hidden="true"><use href="#e-copy"></use></svg></button></span>
+<div style="display: flex; gap: 8px"><button style="height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 12.5px; font-weight: 600"><svg width="14" height="14" aria-hidden="true"><use href="#e-folder"></use></svg>Locate clone…</button><button style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); font: inherit; font-size: 12.5px">Re-scan folders</button></div>
+</div>
+</div>
+</section>
+
+<section style="display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 650">Partial sync failure &amp; empty results</h2>
+<p style="margin: 0; font-size: 12.5px; color: var(--muted)">Scoped to what failed; everything else keeps working.</p>
+<div style="border-radius: 10px; border: 1px solid var(--border); background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px"><span style="display: inline-flex; color: var(--attn-fg)"><svg width="16" height="16" aria-hidden="true"><use href="#e-warn"></use></svg></span><b style="font-weight: 600">lumen-labs didn't sync</b><span style="margin-left: auto; font-size: 12px; color: var(--muted)">last good: 13:40</span></div>
+<span style="font-size: 12.5px; color: var(--text2)">GitHub returned 403: this org requires SAML single sign-on for your token. Showing cached data for its 18 repos.</span>
+<div style="display: flex; gap: 8px"><button style="height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border2); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 500">Authorize SSO in browser<svg width="12" height="12" aria-hidden="true"><use href="#e-ext"></use></svg></button><button style="height: 30px; padding: 0 12px; border-radius: 7px; border: 0; background: transparent; color: var(--text2); font: inherit; font-size: 12.5px">Retry</button></div>
+</div>
+<div style="border-radius: 10px; border: 1px dashed var(--border2); padding: 22px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center">
+<span style="width: 36px; height: 36px; border-radius: 50%; background: var(--neutral-bg); color: var(--muted); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#e-search"></use></svg></span>
+<b style="font-weight: 600">No pull requests match</b>
+<span style="font-size: 12.5px; color: var(--muted)"><span style="font-family: 'JetBrains Mono', monospace">label:security age:&gt;30d</span> in Platform team</span>
+<button style="height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border2); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px">Clear filters</button>
+</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const bars = [
+      {state:'Idle', tone:'neutral', icon:'cc', label:'Synced 38s ago'},
+      {state:'Syncing', tone:'needs', icon:'sync', label:'Syncing 12 / 55 repos'},
+      {state:'Offline', tone:'wait', icon:'offline', label:'Offline · cached 14:02'},
+      {state:'Rate-limited', tone:'attn', icon:'gauge', label:'Paused · 0 left · resets 14:52'},
+      {state:'Not signed in', tone:'fail', icon:'key', label:'gh not authenticated'}
+    ];
+    const banners = [
+      {tone:'wait', icon:'offline', title:'You’re offline', body:'Showing data cached at 14:02. Done, snooze and pin still work and sync when you’re back.', action:'Retry now'},
+      {tone:'attn', icon:'gauge', title:'GitHub rate limit reached', body:'0 of 5,000 requests left. Sync resumes automatically at 14:52 (in 18 min).', action:'Details'},
+      {tone:'fail', icon:'key', title:'GitHub CLI isn’t signed in', body:'Sync is stopped until gh has a valid token. Your cached inbox is still here.', action:'Re-check', cmd:'gh auth login'},
+      {tone:'needs', icon:'sync', title:'First sync in progress · 62%', body:'The inbox fills in as repos finish. You can start triaging now.', action:'Hide'}
+    ].map(b => Object.assign({cmd:''}, b, {hasCmd: !!b.cmd}));
+    return { bars, banners };
+  }
+}
+</script>
+</body>
+</html>

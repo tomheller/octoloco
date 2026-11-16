@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Octoloco — Tray popover</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="--bg: {{t.bg}}; --surface: {{t.surface}}; --hover: {{t.hover}}; --sel: {{t.sel}}; --border: {{t.border}}; --border2: {{t.border2}}; --text: {{t.text}}; --text2: {{t.text2}}; --muted: {{t.muted}}; --needs: {{t.needs}}; --needs-bg: {{t.needsBg}}; --needs-fg: {{t.needsFg}}; --fail-bg: {{t.failBg}}; --fail-fg: {{t.failFg}}; --attn-bg: {{t.attnBg}}; --attn-fg: {{t.attnFg}}; --ok-bg: {{t.okBg}}; --ok-fg: {{t.okFg}}; --bot-bg: {{t.botBg}}; --bot-fg: {{t.botFg}}; --kbd: {{t.kbd}}; --primary: {{t.primary}}; --on-primary: {{t.onPrimary}}; width: 400px; height: 640px; box-sizing: border-box; position: relative; overflow: hidden; background: {{t.desk}}; color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
+<symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+<symbol id="i-rereview" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"></path><path d="M3 21v-5h5"></path></symbol>
+<symbol id="i-commit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"></circle><path d="M2 12h6.5M15.5 12H22"></path></symbol>
+<symbol id="i-reply" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></symbol>
+<symbol id="i-at" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"></path></symbol>
+<symbol id="i-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"></path><path d="M4 3v5h5"></path><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"></path><path d="M20 21v-5h-5"></path></symbol>
+<symbol id="i-snooze" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></symbol>
+<symbol id="i-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M8.2 12.3l2.6 2.6 5-5.2"></path></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"></rect><path d="M12 4v4"></path><circle cx="12" cy="3.5" r="1"></circle><path d="M9 13v2M15 13v2"></path></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"></path></symbol>
+<symbol id="i-xc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M15 9l-6 6M9 9l6 6"></path></symbol>
+</defs></svg>
+
+<div style="height: 28px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 14px; background: {{t.bar}}; font-size: 12px; color: var(--text2)">
+<span style="display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 5px; background: {{t.barOn}}; color: var(--text); font-weight: 600"><svg width="14" height="14" aria-hidden="true"><use href="#i-mark"></use></svg>9</span>
+<span style="font-variant-numeric: tabular-nums">Mon 16 Nov 14:20</span>
+</div>
+
+<div role="dialog" aria-label="Octoloco quick view" style="position: absolute; top: 36px; right: 12px; width: 360px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: {{t.shadow}}; overflow: hidden">
+<div style="display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 12px">
+<div style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 28px; line-height: 1; font-weight: 650; letter-spacing: -0.02em">9</span><span style="font-size: 13px; color: var(--text2)">need you</span></div>
+<span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted)"><svg width="12" height="12" aria-hidden="true"><use href="#i-sync"></use></svg>38s ago</span>
+</div>
+<div style="height: 1px; background: var(--border)"></div>
+<div style="padding: 6px">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+<a href="#" style="display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border-radius: 8px; background: {{r.bg}}; color: var(--text); text-decoration: none">
+<span title="{{r.reason}}" style="flex: 0 0 26px; width: 26px; height: 26px; border-radius: 6px; background: var(--{{r.tone}}-bg); color: var(--{{r.tone}}-fg); display: inline-flex; align-items: center; justify-content: center"><svg width="15" height="15" aria-hidden="true"><use href="#i-{{r.icon}}"></use></svg></span>
+<span style="min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 12px; font-weight: 600; color: var(--{{r.tone}}-fg)">{{r.reason}}</span>
+<span style="font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted)">{{r.repo}} · {{r.age}}</span>
+</span>
+</a>
+</sc-for>
+</div>
+<div style="padding: 2px 16px 10px; font-size: 12px; color: var(--muted)">+ 4 more in the inbox</div>
+<div style="height: 1px; background: var(--border)"></div>
+<div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px">
+<a href="#" style="flex: 1; height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; background: var(--primary); color: var(--on-primary); text-decoration: none; font-size: 12.5px; font-weight: 600">Open inbox<kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; opacity: 0.85">⌘⇧O</kbd></a>
+<button aria-label="Snooze notifications for 1 hour" title="Pause notifications 1h" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); cursor: pointer"><svg width="15" height="15" aria-hidden="true"><use href="#i-snooze"></use></svg></button>
+<button aria-label="Sync now" title="Sync now" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); cursor: pointer"><svg width="15" height="15" aria-hidden="true"><use href="#i-sync"></use></svg></button>
+<button aria-label="Settings" title="Settings" style="width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); cursor: pointer"><svg width="15" height="15" aria-hidden="true"><use href="#i-gear"></use></svg></button>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":400,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const t = dark
+      ? {desk:'#2A2E35',bar:'#1A1C20',barOn:'#33373E',bg:'#121417',surface:'#1B1E22',hover:'#22262B',sel:'#22244A',border:'#2C3036',border2:'#353A41',text:'#E8EAED',text2:'#BCC1C8',muted:'#959CA6',needs:'#9EA0FF',needsBg:'#25264B',needsFg:'#C9CAFF',failBg:'#3B1815',failFg:'#FF9C92',attnBg:'#3A2312',attnFg:'#FFB68A',okBg:'#132A1E',okFg:'#7DD6A3',botBg:'#2A2238',botFg:'#CBB3F7',kbd:'#22262B',primary:'#9EA0FF',onPrimary:'#11122A',shadow:'0 20px 50px rgba(0,0,0,.55)'}
+      : {desk:'#D9DCE1',bar:'#ECEDEF',barOn:'#D3D5DA',bg:'#F7F7F5',surface:'#FFFFFF',hover:'#F2F2EF',sel:'#F2F2FD',border:'#E4E4E0',border2:'#D3D3CD',text:'#1A1C1F',text2:'#42464E',muted:'#5D626B',needs:'#4F46E5',needsBg:'#ECEBFF',needsFg:'#3A33B5',failBg:'#FDEBE9',failFg:'#A1221A',attnBg:'#FFEDE0',attnFg:'#9A3D0A',okBg:'#E2F2E8',okFg:'#1B6942',botBg:'#EFE9F8',botFg:'#5B3D96',kbd:'#FFFFFF',primary:'#4F46E5',onPrimary:'#FFFFFF',shadow:'0 18px 44px rgba(16,18,22,.22)'};
+    const rows = [
+      {reason:'Review requested', icon:'eye', tone:'needs', title:'Rate-limit token bucket per tenant', repo:'api-gateway#2184', age:'2h', bg:'var(--sel)'},
+      {reason:'Re-review requested', icon:'rereview', tone:'needs', title:'Tile cache: evict by LRU weight', repo:'render-core#931', age:'35m'},
+      {reason:'New commits', icon:'commit', tone:'needs', title:'Migrate settings page to the new form kit', repo:'web-app#5520', age:'1d'},
+      {reason:'New replies', icon:'reply', tone:'needs', title:'Rendering pipeline overview (docs)', repo:'docs#212', age:'3h'},
+      {reason:'CI failing', icon:'xc', tone:'fail', title:'Drop legacy feature flags from checkout', repo:'web-app#5531', age:'5h'}
+    ].map(r => Object.assign({bg:'transparent'}, r));
+    return { t, rows };
+  }
+}
+</script>
+</body>
+</html>

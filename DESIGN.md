@@ -1,0 +1,182 @@
+# Octoloco — Design
+
+Local-first desktop app (Tauri + Svelte) that gets one developer to inbox zero on GitHub pull requests.
+Calm, fast, keyboard-driven. **Read-only against GitHub**: the only actions are *open in browser* and
+local git actions (worktree, open in editor/terminal). All triage state (done, snooze, pin, last-seen)
+lives in the local SQLite cache — see `docs/schema.sql` and `docs/sync-design.md`.
+
+- Live canvas (hi-fi screens): https://claude.ai/artifact/P1RQ56KixNfMcxsiHe6PPd
+- Screen definitions: `design/canvas/*.dc.html` (+ `design/canvas/canvas.json` for layout)
+- Tokens: `design/tokens.css` — import once, theme with `data-theme` on `<html>`
+
+The `.dc.html` files are reference markup, not production code. Each is a self-contained HTML page
+(inline styles + a small `renderVals()` data block); read them for exact structure, spacing and copy.
+
+---
+
+## 1. Core model
+
+Every open PR is in exactly one bucket:
+
+| Bucket | Meaning | Default UI |
+|---|---|---|
+| **Needs me** | Ball is in my court | Expanded, sorted by priority |
+| **Waiting** | Ball is with others | Collapsed summary row |
+| **Done** | I cleared it | Collapsed "Done recently"; resurfaces automatically |
+
+**Pinned** is orthogonal (a pin keeps a PR visible in any bucket). **Snoozed** hides a Needs-me item until a time.
+
+### Primary reason (exactly one chip per Needs-me row)
+
+Priority order, highest first. Tone → token pair `--{tone}-bg / --{tone}-fg`.
+
+| Reason | Icon | Tone | Applies when |
+|---|---|---|---|
+| Review requested (incl. via my team) | eye | needs | I or my team is a requested reviewer, I haven't reviewed |
+| Re-review requested | rereview | needs | Re-requested after my review |
+| New commits since my review | commit | needs | Pushes after my last review |
+| New replies in my threads | reply | needs | Replies in threads I started/participated |
+| Mentioned | at | needs | @me / @my-team since last seen |
+| Changes requested | changes | attn | My PR, a reviewer requested changes |
+| CI failing | xc | fail | My PR, required checks failing |
+| Merge conflict | conflict | fail | My PR, not mergeable |
+| Unresolved threads | thread | attn | My PR, open threads awaiting me |
+| Ready to merge | cc | ok | My PR, approved + green + mergeable |
+| Behind base | behind | neutral | My PR, behind base branch |
+
+Waiting reasons (sand `wait` tone, small): Awaiting reviewers (eye), Awaiting author (user), CI pending (pend), Draft (draft).
+
+### Lifecycle
+
+```
+Waiting ──ball moves to me──▶ Needs me ──e──▶ Done ──relevant new activity──▶ Needs me · back
+Needs me ──s──▶ Snoozed ──time reached OR human activity aimed at me──▶ Needs me · back
+```
+
+---
+
+## 2. Screens (canvas artboards)
+
+| # | Screen | File(s) |
+|---|---|---|
+| 1 | Inbox (light / dark+toast / inbox zero) | `Main`, `InboxDark`, `InboxZero` |
+| 2 | PR detail split view (light / dark) + tabs | `Detail`, `DetailDark`, `DetailTabs` |
+| 3 | Worktree flow + Worktrees manager | `Worktree`, `WorktreeManager` |
+| 4 | Command palette | `Palette` |
+| 5 | Search + saved filters | `Search` |
+| 6 | Workspaces & repos | `Workspaces` |
+| 7 | Settings | `Settings` |
+| 8 | First-run onboarding | `Onboarding` |
+| 9 | Status / error states | `States` |
+| 10 | Tray / menu-bar popover | `Tray` |
+| – | Component sheet (light + dark) | `Components` |
+| – | Token sheet | `Tokens` |
+| – | Interaction notes | `Interactions` |
+
+`Main` and `Detail` take a `dark` prop; `Main` also takes `zero` and `toast`. The dark/zero artboards import them.
+
+### Inbox anatomy
+Title bar (44px: search `/`, Commands `⌘K`, sync status, API meter, account) · sidebar 232px
+(Inbox count, Pinned, Snoozed, Waiting, Done, Orgs, Workspaces, Saved filters, Worktrees, Settings, gh status) ·
+header with big **"N left"** + today's progress · reason filter chips · sections Needs me / Pinned / Waiting (collapsed) /
+Done recently (collapsed) · keyboard hint footer.
+
+**Row** (52px, grid `172px | 1fr | auto`): reason chip (loudest) · avatar · title + `repo#num · author · via` ·
+right meta `new-activity (human/bot) | CI glyph | review decision | +add −del | age`.
+Selected row: `--sel` background + 1px inset `--needs` ring; meta swaps for action buttons
+(Done e, Snooze s, Pin p, Open o, Worktree w). Resurfaced rows carry a dashed `back · new activity` tag.
+
+### PR detail
+Split view: 52px icon rail + 400px compact list + detail. Header (breadcrumb, branch → base, title,
+reason chip, checks, my review state, diff size, actions). **"Changed since you last looked"** card
+(new commits, replies, re-request, bot updates; *Mark seen*). Tabs: Overview · Activity · Review threads ·
+Checks · Files changed (list only). Timeline has a "New since you last looked" divider; bot events are compact
+single lines (collapsible). Right panel 272px: reviewers (user/team/bot + state), Local (clone, worktree), labels, branch.
+
+---
+
+## 3. Visual rules
+
+- **Never color-only.** Every status has a distinct glyph shape; color reinforces.
+  CI: ✓ circle (pass) · ⊗ circle (fail) · half-filled circle (running) · dash (none).
+  PR state: open / dashed circle draft / merged / closed.
+- **Human vs bot.** Human = round initials avatar. Team = outlined square with users icon.
+  Bot = filled `--bot-bg` square with bot icon + `BOT` tag, `--bot-fg` name. Bot color is never used for humans.
+- **One loud thing per row** — the reason chip. Everything else is muted meta.
+- **One primary button per view** (`--primary`).
+- **Inbox zero** is quiet: concentric hairline rings + check, "Inbox zero", next-up links (snoozed returning, waiting). No confetti.
+- Light and dark are equal citizens; dark uses lighter tints for fg and deep low-chroma bgs. Text ≥ 4.5:1 everywhere.
+- Fonts: Inter (UI), JetBrains Mono (repo#num, SHAs, paths, sizes, kbd) with tabular numerals.
+- Icons: 24-grid stroke icons, 1.8px stroke, round caps (Lucide-compatible shapes). Sizes 13–17px.
+
+## 4. Tokens (summary — full list in `design/tokens.css`)
+
+| Semantic | Light bg / fg | Dark bg / fg |
+|---|---|---|
+| needs-me | `#ECEBFF` / `#3A33B5` | `#25264B` / `#C9CAFF` |
+| attn (changes) | `#FFEDE0` / `#9A3D0A` | `#3A2312` / `#FFB68A` |
+| failure | `#FDEBE9` / `#A1221A` | `#3B1815` / `#FF9C92` |
+| success | `#E2F2E8` / `#1B6942` | `#132A1E` / `#7DD6A3` |
+| pending / waiting | `#F2EEE4` / `#6A5629` | `#29251C` / `#D9C89F` |
+| done / neutral | `#EDEDEA` / `#42464E` | `#23272B` / `#C4C9D0` |
+| bot | `#EFE9F8` / `#5B3D96` | `#2A2238` / `#CBB3F7` |
+
+Type: count 46/650 · title 21/650 · heading 15/650 · row 13.5/500 · body 13/400 · chip 12/600 · label 11/600 caps · mono 11.5.
+Spacing 4px base (2, 4, 6, 8, 12, 16, 20, 24, 28, 40). Radii 4 / 6 / 8 / 10 / 12 / 14 / pill.
+Sizes: row 52 (compact 44), title bar 44, sidebar 232, icon rail 52, split list 400, detail min 560.
+
+## 5. Components (Svelte, no UI framework)
+
+Plain Svelte components styled with the CSS variables above. Suggested set:
+
+| Component | Props (sketch) |
+|---|---|
+| `ReasonChip` | `reason: Reason` → derives `icon`, `tone`, `label` from one map |
+| `StatusGlyph` | `kind: 'ci' \| 'review' \| 'pr'`, `state` |
+| `PrRow` | `pr`, `selected`, `compact`, `on:done/snooze/pin/open/worktree` |
+| `Avatar` | `actor: {kind:'user'\|'team'\|'bot', login, initials}` |
+| `ReviewerChip` | `actor`, `state` |
+| `TimelineItem` | `event`, `isNew`; bots render compact |
+| `FilterChip` | `label`, `value?`, `active`, `removable` |
+| `Toast` | `message`, `undo?: () => void`, `icon` |
+| `Popover` | anchor element, `placement`; used by Snooze, Worktree, Locate clone |
+| `Kbd` | `keys` |
+
+Keep a single `REASONS` map (label, icon, tone, priority) shared by chip, filter chips, sort and tray.
+
+## 6. Interaction notes
+
+**Done (e)** — row collapses (120ms height+fade); focus moves to the *next* row; count ticks down. Toast
+"Done · repo#n — comes back on new activity" with Undo (⌘Z), 6s, paused on hover. Store `done_at` +
+`last_seen_event_id`. `x` multi-selects; `e` applies to all with one toast.
+
+**Snooze (s)** — popover anchored to row: 1h, 4h, Tomorrow 09:00, Next week, Custom (keys 1–5; ↵ = last used).
+Returns at time to top of Needs me with "back · snooze ended". Wakes early only on *human* activity aimed at me.
+Bots never wake a snooze.
+
+**Resurface** — each sync replays events after `done_at` against relevance rules (new commits on a PR I reviewed,
+replies in my threads, re-review, mention, review/CI flip/new conflict on my PR). Bot activity counts (CI status by
+default; configurable), muted bots never count. Item returns with dashed "back · new activity"; opening it lands on
+"Changed since you last looked". Irrelevant activity updates Done silently.
+
+**Worktree (w)** — pre-check clone mapping (unmapped → disabled with reason + *Locate clone…* / copy
+`gh repo clone …`). Confirm popover pre-fills `<root>/<repo>/pr-<n>-<slug>` (root default `~/worktrees`), editable,
+"fetch origin first", "then open in" remembered. Progress streams real git steps; Esc cancels and removes a
+half-created folder. Result: ↵ editor, ⇧T terminal, reveal. Existing path → reuse + fast-forward or choose another.
+Cleanup is only *suggested* (merged/closed), always confirmed, warns on uncommitted/unpushed work, keeps branches
+unless explicitly ticked.
+
+**Keyboard** — j/k move · ↵ open · e done · s snooze · p pin · o browser · w worktree · x select · / search ·
+⌘K palette · g i inbox · g w waiting · g 1–9 workspace · [ ] detail tabs · ⌘Z undo · esc close · ? cheat sheet.
+Single-letter keys are scoped to the focused region and ignored inside inputs.
+
+**List** — virtualized, fixed row heights, overscan 8. Reads from SQLite only; sync diffs in place.
+Selection keyed by PR id, survives syncs; new items above viewport show a "N new above ↑" pill instead of shifting.
+
+**Responsive** — ≥1280: full sidebar; detail open → icon rail. 1100–1280: list 360px, reviewers panel becomes a
+chip row under the header. <1100 (min ~900): detail replaces list (esc back), filter row scrolls horizontally, row
+meta drops review then size (keeps chip, CI, age). Reduced motion → opacity-only transitions.
+
+**Status states** — title-bar pill: Synced · Syncing n/N · Offline (cached hh:mm) · Rate-limited (resets hh:mm) ·
+gh not authenticated. Banners only when something is blocked; the cache always stays usable. Per-org sync failures
+(e.g. SAML SSO 403) are scoped to that org with "Authorize SSO in browser".

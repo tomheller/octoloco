@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Octoloco — Workspaces and repos</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="--bg: #F7F7F5; --surface: #FFFFFF; --rail: #F0F0ED; --sel: #EEEFFC; --border: #E4E4E0; --border2: #D3D3CD; --text: #1A1C1F; --text2: #42464E; --muted: #5D626B; --needs: #4F46E5; --needs-bg: #ECEBFF; --needs-fg: #3A33B5; --ok-fg: #1B6942; --attn-fg: #9A3D0A; --attn-bg: #FFEDE0; --primary: #4F46E5; --on-primary: #FFFFFF; --off: #C9C9C3; width: 100%; height: 900px; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
+<symbol id="k-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"></path><path d="M3 13l9 5 9-5"></path></symbol>
+<symbol id="k-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"></path><path d="M3 13h5l1.5 3h5L16 13h5"></path></symbol>
+<symbol id="k-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><circle cx="18" cy="7" r="2.5"></circle><path d="M6 7.5v9"></path><path d="M18 9.5c0 4.5-6 3.5-11 7"></path></symbol>
+<symbol id="k-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"></path></symbol>
+<symbol id="k-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></symbol>
+<symbol id="k-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></symbol>
+<symbol id="k-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.5 21a2 2 0 0 0 3 0"></path></symbol>
+<symbol id="k-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-9.3-5M6 8c0 7-3 9-3 9h13"></path><path d="M10.5 21a2 2 0 0 0 3 0"></path><path d="M3 3l18 18"></path></symbol>
+<symbol id="k-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"></path></symbol>
+<symbol id="k-cc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.7 2.7L16 9.5"></path></symbol>
+<symbol id="k-todo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 3"><circle cx="12" cy="12" r="9"></circle></symbol>
+<symbol id="k-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M8.2 12.3l2.6 2.6 5-5.2"></path></symbol>
+</defs></svg>
+<header style="height: 44px; flex: 0 0 44px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--rail); border-bottom: 1px solid var(--border)"><span style="width: 22px; height: 22px; border-radius: 6px; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center"><svg width="16" height="16" aria-hidden="true"><use href="#k-mark"></use></svg></span><span style="font-weight: 650; font-size: 14px">Octoloco</span></header>
+<div style="flex: 1 1 auto; min-height: 0; display: flex">
+<nav aria-label="Primary" style="flex: 0 0 52px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; background: var(--rail); border-right: 1px solid var(--border)">
+<a href="#" aria-label="Inbox" style="width: 36px; height: 36px; border-radius: 8px; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#k-inbox"></use></svg></a>
+<a href="#" aria-label="Workspaces" aria-current="page" style="width: 36px; height: 36px; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); color: var(--text); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#k-layers"></use></svg></a>
+<a href="#" aria-label="Worktrees" style="margin-top: auto; width: 36px; height: 36px; border-radius: 8px; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#k-tree"></use></svg></a>
+<a href="#" aria-label="Settings" style="width: 36px; height: 36px; border-radius: 8px; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#k-gear"></use></svg></a>
+</nav>
+<aside aria-label="Workspaces" style="flex: 0 0 240px; padding: 20px 10px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--border)">
+<div style="padding: 0 10px 10px; font-size: 18px; font-weight: 650; letter-spacing: -0.01em">Workspaces</div>
+<sc-for list="{{ws}}" as="w" hint-placeholder-count="4">
+<a href="#" style="display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; background: {{w.bg}}; box-shadow: {{w.ring}}; color: var(--text); text-decoration: none"><span style="display: flex; align-items: center; gap: 8px; font-weight: 500"><svg width="15" height="15" aria-hidden="true"><use href="#k-layers"></use></svg>{{w.name}}<kbd style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--muted)">{{w.key}}</kbd></span><span style="padding-left: 23px; font-size: 11.5px; color: var(--muted)">{{w.meta}}</span></a>
+</sc-for>
+<button style="margin-top: 6px; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; border: 1px dashed var(--border2); background: transparent; color: var(--text2); font: inherit; font-size: 12.5px"><svg width="14" height="14" aria-hidden="true"><use href="#k-plus"></use></svg>New workspace</button>
+</aside>
+<main style="flex: 1 1 auto; min-width: 0; padding: 22px 32px; display: flex; flex-direction: column; gap: 18px; overflow: hidden">
+<div style="display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+<div style="display: flex; flex-direction: column; gap: 4px"><h1 style="margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em">Platform team</h1><span style="font-size: 12.5px; color: var(--muted)">7 repos included · 1 muted · 4 need you</span></div>
+<span style="margin-left: auto; font-size: 12px; color: var(--muted)">Changes save instantly</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted)">Orgs in this workspace</div>
+<div style="display: flex; gap: 10px; flex-wrap: wrap">
+<sc-for list="{{orgs}}" as="o" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface)"><span style="width: 22px; height: 22px; border-radius: 5px; background: {{o.c}}; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">{{o.i}}</span><span style="font-weight: 500">{{o.name}}</span><span style="font-size: 12px; color: var(--muted)">{{o.n}}</span>
+<button role="switch" aria-checked="{{o.on}}" aria-label="Include {{o.name}}" style="margin-left: 8px; width: 34px; height: 20px; padding: 2px; border-radius: 10px; border: 0; background: {{o.track}}; display: inline-flex; justify-content: {{o.justify}}; cursor: pointer"><span style="width: 16px; height: 16px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.25)"></span></button></div>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+<label style="flex: 0 1 320px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); color: var(--muted)"><svg width="14" height="14" aria-hidden="true"><use href="#k-search"></use></svg><input placeholder="Filter 31 repos" aria-label="Filter repos" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: var(--text)"></label>
+<div role="group" aria-label="Show" style="display: flex; padding: 2px; border-radius: 8px; background: var(--rail)"><button style="height: 28px; padding: 0 10px; border-radius: 6px; border: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--border); font: inherit; font-size: 12px; font-weight: 600; color: var(--text)">Included · 7</button><button style="height: 28px; padding: 0 10px; border: 0; background: transparent; font: inherit; font-size: 12px; color: var(--text2)">All · 31</button><button style="height: 28px; padding: 0 10px; border: 0; background: transparent; font: inherit; font-size: 12px; color: var(--text2)">Not cloned · 4</button></div>
+</div>
+<div role="table" aria-label="Repositories" style="border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden">
+<div role="row" style="display: grid; grid-template-columns: 28px minmax(0, 1.2fr) 70px 70px minmax(0, 1.6fr) 120px; align-items: center; gap: 12px; height: 34px; padding: 0 14px; border-bottom: 1px solid var(--border); font-size: 11.5px; font-weight: 600; color: var(--muted)"><span></span><span>Repository</span><span>Open PRs</span><span>Need you</span><span>Local clone</span><span style="text-align: right">Notifications</span></div>
+<sc-for list="{{repos}}" as="r" hint-placeholder-count="8">
+<div role="row" style="display: grid; grid-template-columns: 28px minmax(0, 1.2fr) 70px 70px minmax(0, 1.6fr) 120px; align-items: center; gap: 12px; height: 46px; padding: 0 14px; border-bottom: 1px solid var(--border); opacity: {{r.op}}">
+<input type="checkbox" checked="{{r.inc}}" aria-label="Include {{r.name}}" style="margin: 0; accent-color: var(--needs)">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: var(--muted)">northwind/</span>{{r.name}}</span>
+<span style="font-variant-numeric: tabular-nums; color: var(--text2)">{{r.open}}</span>
+<span style="font-variant-numeric: tabular-nums; font-weight: 600; color: {{r.needColor}}">{{r.need}}</span>
+<span style="display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: {{r.cloneColor}}"><svg width="14" height="14" aria-hidden="true"><use href="#k-{{r.cloneIcon}}"></use></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.clone}}</span><sc-if value="{{r.locate}}" hint-placeholder-val="{{ false }}"><a href="#" style="flex: 0 0 auto; margin-left: 4px; color: var(--needs-fg); text-decoration: none; font-weight: 500">Locate…</a></sc-if></span>
+<span style="display: flex; justify-content: flex-end"><button aria-pressed="{{r.muted}}" style="height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: {{r.muteColor}}; font: inherit; font-size: 12px; cursor: pointer"><svg width="13" height="13" aria-hidden="true"><use href="#k-{{r.muteIcon}}"></use></svg>{{r.muteLabel}}</button></span>
+</div>
+</sc-for>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const ws = [
+      {name:'All orgs', meta:'55 repos · default', key:'g 1'},
+      {name:'Platform team', meta:'7 repos · northwind', key:'g 2', on:true},
+      {name:'Rendering', meta:'4 repos · lumen-labs', key:'g 3'},
+      {name:'Personal', meta:'6 repos · tomh', key:'g 4'}
+    ].map(w => Object.assign({}, w, {bg: w.on ? 'var(--surface)' : 'transparent', ring: w.on ? '0 0 0 1px var(--border)' : 'none'}));
+    const orgs = [
+      {name:'northwind', n:'31 repos', i:'N', c:'#DCE7F7', on:true},
+      {name:'lumen-labs', n:'18 repos', i:'L', c:'#EEDDF3', on:false},
+      {name:'tomh', n:'6 repos', i:'T', c:'#DDF0E3', on:false}
+    ].map(o => Object.assign({}, o, {track: o.on ? 'var(--needs)' : 'var(--off)', justify: o.on ? 'flex-end' : 'flex-start'}));
+    const repos = [
+      {name:'api-gateway', open:'14', need:'3', clone:'~/code/northwind/api-gateway'},
+      {name:'web-app', open:'22', need:'1', clone:'~/code/northwind/web-app'},
+      {name:'infra', open:'5', need:'0', clone:'~/code/northwind/infra'},
+      {name:'auth-service', open:'6', need:'0', clone:'~/code/northwind/auth-service'},
+      {name:'billing', open:'3', need:'0', clone:'Not cloned', locate:true},
+      {name:'design-tokens', open:'2', need:'0', clone:'~/work/northwind/design-tokens'},
+      {name:'status-page', open:'1', need:'0', clone:'Not cloned', locate:true},
+      {name:'legacy-admin', open:'9', need:'—', clone:'~/code/northwind/legacy-admin', muted:true}
+    ].map(r => Object.assign({}, r, {
+      inc: true, locate: !!r.locate, muted: !!r.muted, op: r.muted ? '0.6' : '1',
+      needColor: r.need !== '0' && r.need !== '—' ? 'var(--needs-fg)' : 'var(--muted)',
+      cloneIcon: r.locate ? 'todo' : 'cc', cloneColor: r.locate ? 'var(--muted)' : 'var(--text2)',
+      muteIcon: r.muted ? 'mute' : 'bell', muteLabel: r.muted ? 'Muted' : 'On', muteColor: r.muted ? 'var(--attn-fg)' : 'var(--text2)'
+    }));
+    return { ws, orgs, repos };
+  }
+}
+</script>
+</body>
+</html>

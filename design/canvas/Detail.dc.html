@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Octoloco — PR detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="--bg: {{t.bg}}; --surface: {{t.surface}}; --rail: {{t.rail}}; --hover: {{t.hover}}; --sel: {{t.sel}}; --border: {{t.border}}; --border2: {{t.border2}}; --text: {{t.text}}; --text2: {{t.text2}}; --muted: {{t.muted}}; --needs: {{t.needs}}; --needs-bg: {{t.needsBg}}; --needs-fg: {{t.needsFg}}; --fail-bg: {{t.failBg}}; --fail-fg: {{t.failFg}}; --attn-bg: {{t.attnBg}}; --attn-fg: {{t.attnFg}}; --ok-bg: {{t.okBg}}; --ok-fg: {{t.okFg}}; --wait-bg: {{t.waitBg}}; --wait-fg: {{t.waitFg}}; --neutral-bg: {{t.neutralBg}}; --neutral-fg: {{t.neutralFg}}; --bot-bg: {{t.botBg}}; --bot-fg: {{t.botFg}}; --shadow: {{t.shadow}}; --kbd: {{t.kbd}}; --primary: {{t.primary}}; --on-primary: {{t.onPrimary}}; width: 100%; height: 900px; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
+<symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+<symbol id="i-rereview" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"></path><path d="M3 21v-5h5"></path></symbol>
+<symbol id="i-commit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"></circle><path d="M2 12h6.5M15.5 12H22"></path></symbol>
+<symbol id="i-reply" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></symbol>
+<symbol id="i-at" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"></path></symbol>
+<symbol id="i-changes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><path d="M14 3v6h6"></path><path d="M9 15h6"></path></symbol>
+<symbol id="i-xc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M15 9l-6 6M9 9l6 6"></path></symbol>
+<symbol id="i-cc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.7 2.7L16 9.5"></path></symbol>
+<symbol id="i-pend" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"></path></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></symbol>
+<symbol id="i-snooze" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16v6"></path><path d="M8.5 3h7l-1 6 4 4v3h-13v-3l4-4z"></path></symbol>
+<symbol id="i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"></path><path d="M20 4l-9 9"></path><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"></path></symbol>
+<symbol id="i-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><circle cx="18" cy="7" r="2.5"></circle><path d="M6 7.5v9"></path><path d="M18 9.5c0 4.5-6 3.5-11 7"></path></symbol>
+<symbol id="i-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"></path></symbol>
+<symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9l3 3-3 3M12 15h5"></path></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"></rect><path d="M12 4v4"></path><circle cx="12" cy="3.5" r="1"></circle><path d="M9 13v2M15 13v2"></path></symbol>
+<symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 13.5a6.5 6.5 0 0 1 3.5 6.5"></path></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"></path><path d="M3 13h5l1.5 3h5L16 13h5"></path></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"></path><path d="M3 13l9 5 9-5"></path></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6 7.5V19l-4 2v-8.5z"></path></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"></path></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></symbol>
+<symbol id="i-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"></path><path d="M4 3v5h5"></path><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"></path><path d="M20 21v-5h-5"></path></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"></path></symbol>
+<symbol id="i-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M8.2 12.3l2.6 2.6 5-5.2"></path></symbol>
+<symbol id="i-pr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"></circle><circle cx="6" cy="18" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="M6 8.5v7"></path><path d="M18 15.5V9a3 3 0 0 0-3-3h-4"></path><path d="M13 3.5L10.5 6 13 8.5"></path></symbol>
+<symbol id="i-arrowl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"></path></symbol>
+<symbol id="i-cmd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6a3 3 0 1 1 3 3H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3z"></path></symbol>
+</defs></svg>
+
+<header style="height: 44px; flex: 0 0 44px; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: var(--rail); border-bottom: 1px solid var(--border)">
+<span style="width: 22px; height: 22px; border-radius: 6px; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center"><svg width="16" height="16" aria-hidden="true"><use href="#i-mark"></use></svg></span>
+<label style="flex: 0 1 420px; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); color: var(--muted)"><svg width="15" height="15" aria-hidden="true"><use href="#i-search"></use></svg><input type="search" placeholder="Search pull requests, repos, people" aria-label="Search pull requests" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; color: var(--text)"><kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border2); background: var(--kbd); color: var(--text2)">/</kbd></label>
+<div style="margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted)"><svg width="13" height="13" aria-hidden="true"><use href="#i-sync"></use></svg>Synced 38s ago</div>
+</header>
+
+<div style="flex: 1 1 auto; min-height: 0; display: flex">
+<nav aria-label="Primary" style="flex: 0 0 52px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0; background: var(--rail); border-right: 1px solid var(--border)">
+<a href="#" aria-label="Inbox, 9" style="position: relative; width: 36px; height: 36px; border-radius: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); color: var(--text); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#i-inbox"></use></svg><span style="position: absolute; top: -3px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--primary); color: var(--on-primary); font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">9</span></a>
+<a href="#" aria-label="Pinned" style="width: 36px; height: 36px; border-radius: 8px; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#i-pin"></use></svg></a>
+<a href="#" aria-label="Snoozed" style="width: 36px; height: 36px; border-radius: 8px; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#i-snooze"></use></svg></a>
+<a href="#" aria-label="Workspaces" style="width: 36px; height: 36px; border-radius: 8px; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#i-layers"></use></svg></a>
+<a href="#" aria-label="Saved filters" style="width: 36px; height: 36px; border-radius: 8px; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#i-filter"></use></svg></a>
+<a href="#" aria-label="Worktrees" style="margin-top: auto; width: 36px; height: 36px; border-radius: 8px; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#i-tree"></use></svg></a>
+<a href="#" aria-label="Settings" style="width: 36px; height: 36px; border-radius: 8px; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="17" height="17" aria-hidden="true"><use href="#i-gear"></use></svg></a>
+</nav>
+
+<section aria-label="Inbox list" style="flex: 0 0 400px; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bg); min-width: 0">
+<div style="display: flex; align-items: baseline; gap: 8px; padding: 16px 18px 10px"><span style="font-size: 22px; font-weight: 650; letter-spacing: -0.02em">9</span><span style="color: var(--text2)">left</span><span style="margin-left: auto; font-size: 12px; color: var(--muted)">Needs me</span></div>
+<div style="padding: 0 8px; display: flex; flex-direction: column; gap: 2px; overflow: hidden">
+<sc-for list="{{list}}" as="r" hint-placeholder-count="9">
+<div style="display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 8px; background: {{r.bg}}; box-shadow: {{r.ring}}">
+<span title="{{r.reason}}" aria-label="{{r.reason}}" style="width: 26px; height: 26px; border-radius: 6px; background: var(--{{r.tone}}-bg); color: var(--{{r.tone}}-fg); display: inline-flex; align-items: center; justify-content: center"><svg width="15" height="15" aria-hidden="true"><use href="#i-{{r.icon}}"></use></svg></span>
+<span style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 13px; font-weight: {{r.weight}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span><span style="font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px">{{r.repo}}</span> · {{r.reason}}</span></span>
+<span style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 11px; color: var(--muted)"><span style="font-family: 'JetBrains Mono', monospace">{{r.age}}</span><span style="font-weight: 600; color: {{r.newColor}}">{{r.newText}}</span></span>
+</div>
+</sc-for>
+</div>
+</section>
+
+<section aria-label="Pull request detail" style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; background: var(--surface)">
+<div style="padding: 18px 28px 0; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap">
+<svg width="14" height="14" aria-hidden="true"><use href="#i-pr"></use></svg><span>lumen-labs / render-core</span><span style="font-family: 'JetBrains Mono', monospace; color: var(--text2)">#931</span><span aria-hidden="true">·</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; padding: 1px 6px; border-radius: 4px; background: var(--neutral-bg); color: var(--neutral-fg)">jw/lru-weight</span><svg width="12" height="12" aria-hidden="true"><use href="#i-arrowl"></use></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; padding: 1px 6px; border-radius: 4px; background: var(--neutral-bg); color: var(--neutral-fg)">main</span><span aria-hidden="true">·</span><span>opened 3d ago by Jonas Weber</span>
+</div>
+<h1 style="margin: 0; font-size: 21px; line-height: 1.3; font-weight: 650; letter-spacing: -0.015em">Tile cache: evict by LRU weight instead of count</h1>
+<div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
+<span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 6px; background: var(--needs-bg); color: var(--needs-fg); font-size: 12.5px; font-weight: 600"><svg width="14" height="14" aria-hidden="true"><use href="#i-rereview"></use></svg>Re-review requested</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--border); color: var(--wait-fg); font-size: 12px"><svg width="14" height="14" aria-hidden="true"><use href="#i-pend"></use></svg>3 of 12 checks running</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--border); color: var(--attn-fg); font-size: 12px"><svg width="14" height="14" aria-hidden="true"><use href="#i-changes"></use></svg>You requested changes · outdated</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--border); font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--text2)"><span style="color: var(--ok-fg)">+96</span><span style="color: var(--fail-fg)">−41</span>· 6 files</span>
+</div>
+<div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 0 2px">
+<a href="#" style="height: 32px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border-radius: 8px; background: var(--primary); color: var(--on-primary); text-decoration: none; font-size: 12.5px; font-weight: 600"><svg width="14" height="14" aria-hidden="true"><use href="#i-ext"></use></svg>Open in browser<kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; opacity: 0.8">o</kbd></a>
+<sc-for list="{{acts}}" as="a" hint-placeholder-count="3">
+<button style="height: 32px; display: inline-flex; align-items: center; gap: 7px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); font: inherit; font-size: 12.5px; cursor: pointer"><svg width="14" height="14" aria-hidden="true"><use href="#i-{{a.icon}}"></use></svg>{{a.label}}<kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--muted)">{{a.key}}</kbd></button>
+</sc-for>
+<span style="width: 1px; height: 20px; background: var(--border); margin: 0 6px"></span>
+<sc-for list="{{triage}}" as="a" hint-placeholder-count="3">
+<button aria-label="{{a.label}}" title="{{a.label}}" style="height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); font: inherit; font-size: 12.5px; cursor: pointer"><svg width="14" height="14" aria-hidden="true"><use href="#i-{{a.icon}}"></use></svg>{{a.short}}<kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--muted)">{{a.key}}</kbd></button>
+</sc-for>
+</div>
+</div>
+
+<div style="flex: 1 1 auto; min-height: 0; display: flex; gap: 0; margin-top: 14px; border-top: 1px solid var(--border)">
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow: hidden">
+<div style="margin: 16px 28px 0; padding: 14px 16px; border-radius: 10px; background: var(--needs-bg); color: var(--needs-fg); display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600">Changed since you last looked<span style="font-weight: 500; opacity: 0.85">· Sat 14:02, 2 days ago</span><button style="margin-left: auto; height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid currentColor; background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer">Mark seen</button></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; font-size: 12.5px; color: var(--text)">
+<sc-for list="{{changes}}" as="c" hint-placeholder-count="4">
+<span style="display: flex; align-items: center; gap: 8px; min-width: 0"><span style="flex: 0 0 auto; display: inline-flex; color: {{c.color}}"><svg width="14" height="14" aria-hidden="true"><use href="#i-{{c.icon}}"></use></svg></span><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.text}}</span></span>
+</sc-for>
+</div>
+</div>
+
+<div role="tablist" aria-label="Detail sections" style="display: flex; gap: 2px; padding: 14px 28px 0; border-bottom: 1px solid var(--border)">
+<sc-for list="{{tabs}}" as="tb" hint-placeholder-count="5">
+<button role="tab" aria-selected="{{tb.on}}" style="height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-bottom: 2px solid {{tb.line}}; margin-bottom: -1px; background: transparent; color: {{tb.color}}; font: inherit; font-size: 13px; font-weight: {{tb.weight}}; cursor: pointer">{{tb.label}}<span style="font-size: 11.5px; color: var(--muted)">{{tb.n}}</span><sc-if value="{{tb.dot}}" hint-placeholder-val="{{ false }}"><span aria-label="has new" style="width: 6px; height: 6px; border-radius: 50%; background: var(--needs)"></span></sc-if></button>
+</sc-for>
+<label style="margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted)"><input type="checkbox" checked style="margin: 0; accent-color: var(--needs)">Collapse bot activity</label>
+</div>
+
+<ol style="list-style: none; margin: 0; padding: 16px 28px; display: flex; flex-direction: column; gap: 0; overflow: hidden">
+<sc-for list="{{timeline}}" as="e" hint-placeholder-count="8">
+<sc-if value="{{e.divider}}" hint-placeholder-val="{{ false }}">
+<li style="display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 11.5px; font-weight: 600; color: var(--needs-fg)"><span style="flex: 0 0 26px; height: 1px; background: var(--needs)"></span>New since you last looked<span style="flex: 1; height: 1px; background: var(--needs)"></span></li>
+</sc-if>
+<sc-if value="{{e.human}}" hint-placeholder-val="{{ true }}">
+<li style="display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; padding: 8px 0; opacity: {{e.op}}">
+<span style="width: 26px; height: 26px; border-radius: 50%; background: {{e.av}}; color: var(--text); font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center">{{e.ini}}</span>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; gap: 6px; font-size: 13px; flex-wrap: wrap"><b style="font-weight: 600">{{e.who}}</b><span style="display: inline-flex; color: var(--muted)"><svg width="13" height="13" aria-hidden="true"><use href="#i-{{e.icon}}"></use></svg></span><span style="color: var(--text2)">{{e.what}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted)">{{e.where}}</span><span style="margin-left: auto; font-size: 11.5px; color: var(--muted)">{{e.age}}</span></div>
+<sc-if value="{{e.hasBody}}" hint-placeholder-val="{{ false }}"><div style="padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-size: 12.5px; line-height: 1.5; color: var(--text2); white-space: pre-line">{{e.body}}</div></sc-if>
+<sc-if value="{{e.hasCommits}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg)">
+<sc-for list="{{e.commits}}" as="cm" hint-placeholder-count="3"><div style="display: flex; gap: 10px; font-size: 12.5px; color: var(--text2)"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted)">{{cm.sha}}</span>{{cm.msg}}</div></sc-for>
+</div></sc-if>
+</div>
+</li>
+</sc-if>
+<sc-if value="{{e.bot}}" hint-placeholder-val="{{ false }}">
+<li style="display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; padding: 5px 0; opacity: {{e.op}}">
+<span style="width: 26px; height: 22px; display: inline-flex; align-items: center; justify-content: center"><span style="width: 20px; height: 20px; border-radius: 5px; background: var(--bot-bg); color: var(--bot-fg); display: inline-flex; align-items: center; justify-content: center"><svg width="13" height="13" aria-hidden="true"><use href="#i-bot"></use></svg></span></span>
+<div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0"><span style="font-weight: 600; color: var(--bot-fg)">{{e.who}}</span><span style="font-size: 10.5px; font-weight: 600; padding: 0 4px; border-radius: 3px; border: 1px solid var(--border2)">BOT</span><span style="display: inline-flex; color: var(--{{e.tone}}-fg)"><svg width="13" height="13" aria-hidden="true"><use href="#i-{{e.icon}}"></use></svg></span><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{e.what}}</span><span style="margin-left: auto; font-size: 11.5px">{{e.age}}</span></div>
+</li>
+</sc-if>
+</sc-for>
+</ol>
+</div>
+
+<aside aria-label="Reviewers and context" style="flex: 0 0 272px; border-left: 1px solid var(--border); padding: 18px 18px; display: flex; flex-direction: column; gap: 20px; overflow: hidden; background: var(--surface)">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted)">Reviewers</div>
+<sc-for list="{{reviewers}}" as="rv" hint-placeholder-count="5">
+<div style="display: flex; align-items: center; gap: 9px; min-width: 0">
+<sc-if value="{{rv.isUser}}" hint-placeholder-val="{{ true }}"><span style="flex: 0 0 22px; width: 22px; height: 22px; border-radius: 50%; background: {{rv.av}}; color: var(--text); font-size: 9.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center">{{rv.ini}}</span></sc-if>
+<sc-if value="{{rv.isTeam}}" hint-placeholder-val="{{ false }}"><span title="Team" style="flex: 0 0 22px; width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--border2); color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="13" height="13" aria-hidden="true"><use href="#i-users"></use></svg></span></sc-if>
+<sc-if value="{{rv.isBot}}" hint-placeholder-val="{{ false }}"><span title="Bot" style="flex: 0 0 22px; width: 22px; height: 22px; border-radius: 5px; background: var(--bot-bg); color: var(--bot-fg); display: inline-flex; align-items: center; justify-content: center"><svg width="13" height="13" aria-hidden="true"><use href="#i-bot"></use></svg></span></sc-if>
+<span style="min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{rv.name}}</span><span style="font-size: 11.5px; color: var(--muted)">{{rv.note}}</span></span>
+<span title="{{rv.state}}" style="margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--{{rv.tone}}-fg); white-space: nowrap"><svg width="14" height="14" aria-hidden="true"><use href="#i-{{rv.icon}}"></use></svg>{{rv.state}}</span>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted)">Local</div>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text2)"><span style="color: var(--ok-fg); display: inline-flex"><svg width="14" height="14" aria-hidden="true"><use href="#i-cc"></use></svg></span>Clone found</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted); padding-left: 22px">~/code/lumen-labs/render-core</div>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text2)"><span style="color: var(--muted); display: inline-flex"><svg width="14" height="14" aria-hidden="true"><use href="#i-tree"></use></svg></span>No worktree yet<a href="#" style="margin-left: auto; color: var(--needs-fg); font-weight: 500; text-decoration: none">Create · w</a></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted)">Labels</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap"><span style="height: 22px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 11px; border: 1px solid var(--border2); font-size: 11.5px; color: var(--text2)">performance</span><span style="height: 22px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 11px; border: 1px solid var(--border2); font-size: 11.5px; color: var(--text2)">cache</span></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text2)">
+<div style="font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted)">Branch</div>
+<span>Up to date with main · mergeable</span>
+<span>Closes <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px">#902</span></span>
+</div>
+</aside>
+</div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  th(dark) {
+    return dark ? {bg:'#121417',surface:'#181B1F',rail:'#0E1012',hover:'#1D2125',sel:'#20233F',border:'#262A2F',border2:'#353A41',text:'#E8EAED',text2:'#BCC1C8',muted:'#959CA6',needs:'#9EA0FF',needsBg:'#25264B',needsFg:'#C9CAFF',failBg:'#3B1815',failFg:'#FF9C92',attnBg:'#3A2312',attnFg:'#FFB68A',okBg:'#132A1E',okFg:'#7DD6A3',waitBg:'#29251C',waitFg:'#D9C89F',neutralBg:'#23272B',neutralFg:'#C4C9D0',botBg:'#2A2238',botFg:'#CBB3F7',shadow:'0 1px 2px rgba(0,0,0,.4), 0 16px 40px rgba(0,0,0,.5)',kbd:'#22262B',primary:'#9EA0FF',onPrimary:'#11122A'}
+      : {bg:'#F7F7F5',surface:'#FFFFFF',rail:'#F0F0ED',hover:'#F2F2EF',sel:'#EEEFFC',border:'#E4E4E0',border2:'#D3D3CD',text:'#1A1C1F',text2:'#42464E',muted:'#5D626B',needs:'#4F46E5',needsBg:'#ECEBFF',needsFg:'#3A33B5',failBg:'#FDEBE9',failFg:'#A1221A',attnBg:'#FFEDE0',attnFg:'#9A3D0A',okBg:'#E2F2E8',okFg:'#1B6942',waitBg:'#F2EEE4',waitFg:'#6A5629',neutralBg:'#EDEDEA',neutralFg:'#42464E',botBg:'#EFE9F8',botFg:'#5B3D96',shadow:'0 1px 2px rgba(16,18,22,.06), 0 12px 32px rgba(16,18,22,.12)',kbd:'#FFFFFF',primary:'#4F46E5',onPrimary:'#FFFFFF'};
+  }
+  renderVals() {
+    const dark = this.props.dark ?? false;
+    const t = this.th(dark);
+    const AV = dark ? ['#2B3B55','#4A3122','#22412E','#40284A','#45391A','#1F3F44'] : ['#DCE7F7','#F6E0D2','#DDF0E3','#EEDDF3','#F4EAC8','#D6EEF0'];
+    const list = [
+      {reason:'Review requested', icon:'eye', tone:'needs', title:'Rate-limit token bucket per tenant', repo:'api-gateway#2184', age:'2h', newText:'new'},
+      {reason:'Re-review requested', icon:'rereview', tone:'needs', title:'Tile cache: evict by LRU weight instead of count', repo:'render-core#931', age:'35m', newText:'seen', sel:true},
+      {reason:'New commits', icon:'commit', tone:'needs', title:'Migrate settings page to the new form kit', repo:'web-app#5520', age:'1d', newText:'3 commits'},
+      {reason:'New replies', icon:'reply', tone:'needs', title:'Rendering pipeline overview (docs)', repo:'docs#212', age:'3h', newText:'2 replies'},
+      {reason:'Mentioned', icon:'at', tone:'needs', title:'Retry budget for upstream timeouts', repo:'api-gateway#2179', age:'6h', newText:'@you'},
+      {reason:'Review requested', icon:'eye', tone:'needs', title:'chore(deps): bump vite from 5.4 to 6.2', repo:'web-app#5534', age:'4h', newText:'bot', bot:true},
+      {reason:'CI failing', icon:'xc', tone:'fail', title:'Drop legacy feature flags from checkout', repo:'web-app#5531', age:'5h', newText:'ci', bot:true},
+      {reason:'Changes requested', icon:'changes', tone:'attn', title:'Terraform: split staging VPC per region', repo:'infra#77', age:'1d', newText:'2 new'},
+      {reason:'Ready to merge', icon:'cc', tone:'ok', title:'Shader warm-up on first load', repo:'render-core#925', age:'2d', newText:''}
+    ].map(r => Object.assign({}, r, {
+      bg: r.sel ? 'var(--sel)' : 'transparent', ring: r.sel ? 'inset 0 0 0 1px var(--needs)' : 'none',
+      weight: r.sel || r.newText === 'seen' ? '600' : '500',
+      newColor: r.bot ? 'var(--bot-fg)' : (r.newText === 'seen' ? 'var(--muted)' : 'var(--needs-fg)')
+    }));
+    const changes = [
+      {icon:'commit', text:'3 new commits by Jonas Weber', color:'var(--needs-fg)'},
+      {icon:'reply', text:'2 replies in your threads (lru.rs:118, :204)', color:'var(--needs-fg)'},
+      {icon:'rereview', text:'Jonas re-requested your review', color:'var(--needs-fg)'},
+      {icon:'bot', text:'2 bot updates · checks re-running', color:'var(--bot-fg)'}
+    ];
+    const tabs = [
+      {label:'Overview', n:''}, {label:'Activity', n:'14', on:true, dot:true}, {label:'Review threads', n:'3 open', dot:true}, {label:'Checks', n:'12'}, {label:'Files changed', n:'6'}
+    ].map(x => Object.assign({}, x, {on: !!x.on, dot: !!x.dot, line: x.on ? 'var(--text)' : 'transparent', color: x.on ? 'var(--text)' : 'var(--text2)', weight: x.on ? '600' : '500'}));
+    const H = (o) => Object.assign({human:true, bot:false, divider:false, hasBody:!!o.body, hasCommits:!!o.commits, op:'1', where:''}, o);
+    const B = (o) => Object.assign({human:false, bot:true, divider:false, op:'1', tone:'neutral'}, o);
+    const timeline = [
+      H({who:'You', ini:'TH', av:AV[5], icon:'changes', what:'requested changes', age:'Sat 14:02', op:'0.62', body:'The weight function double-counts pinned tiles — they should never be eviction candidates.'}),
+      B({who:'github-actions', icon:'cc', tone:'ok', what:'All 12 checks passed', age:'Sat 14:10', op:'0.62'}),
+      {divider:true, human:false, bot:false},
+      H({who:'Jonas Weber', ini:'JW', av:AV[1], icon:'commit', what:'pushed 3 commits', age:'4h', commits:[{sha:'a41c9e2', msg:'Weight eviction by byte size'}, {sha:'7be0d11', msg:'Exclude pinned tiles from weight'}, {sha:'c03f5aa', msg:'Add eviction benchmark'}]}),
+      H({who:'Jonas Weber', ini:'JW', av:AV[1], icon:'reply', what:'replied in your thread', where:'src/cache/lru.rs:118', age:'3h', body:'Good catch — pinned tiles are filtered before scoring now (7be0d11).'}),
+      H({who:'Mei Lin', ini:'ML', av:AV[3], icon:'reply', what:'replied in your thread', where:'lru.rs:204', age:'2h'}),
+      H({who:'Jonas Weber', ini:'JW', av:AV[1], icon:'rereview', what:'re-requested your review', age:'40m'}),
+      B({who:'codecov', icon:'reply', what:'Coverage 84.1% (+0.6%)', age:'38m'}),
+      B({who:'github-actions', icon:'pend', tone:'wait', what:'3 of 12 checks running', age:'35m'})
+    ];
+    const reviewers = [
+      {kind:'user', name:'You', ini:'TH', av:AV[5], note:'re-requested · 40m', state:'Changes', icon:'changes', tone:'attn'},
+      {kind:'user', name:'Mei Lin', ini:'ML', av:AV[3], note:'', state:'Commented', icon:'reply', tone:'neutral'},
+      {kind:'team', name:'@lumen-labs/rendering', note:'via Kai Brandt', state:'Approved', icon:'cc', tone:'ok'},
+      {kind:'bot', name:'codecov', note:'bot', state:'Commented', icon:'reply', tone:'neutral'},
+      {kind:'bot', name:'github-actions', note:'bot', state:'Running', icon:'pend', tone:'wait'}
+    ].map(r => Object.assign({}, r, {isUser: r.kind === 'user', isTeam: r.kind === 'team', isBot: r.kind === 'bot', av: r.av || AV[0], ini: r.ini || ''}));
+    return {
+      t, list, changes, tabs, timeline, reviewers,
+      acts: [{icon:'tree', label:'Worktree', key:'w'}, {icon:'code', label:'Editor', key:'⇧E'}, {icon:'term', label:'Terminal', key:'⇧T'}],
+      triage: [{icon:'check', short:'Done', key:'e', label:'Mark done (e)'}, {icon:'snooze', short:'Snooze', key:'s', label:'Snooze (s)'}, {icon:'pin', short:'Pin', key:'p', label:'Pin (p)'}]
+    };
+  }
+}
+</script>
+</body>
+</html>

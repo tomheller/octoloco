@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Octoloco — First run</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>body{margin:0}</style>
+</helmet>
+<div style="--bg: #F7F7F5; --surface: #FFFFFF; --border: #E4E4E0; --border2: #D3D3CD; --text: #1A1C1F; --text2: #42464E; --muted: #5D626B; --needs: #4F46E5; --needs-bg: #ECEBFF; --needs-fg: #3A33B5; --ok-fg: #1B6942; --ok-bg: #E2F2E8; --attn-bg: #FFEDE0; --attn-fg: #9A3D0A; --wait-fg: #6A5629; --primary: #4F46E5; --on-primary: #FFFFFF; width: 100%; min-height: 900px; box-sizing: border-box; padding: 48px 32px; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; align-items: center; gap: 32px">
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
+<symbol id="o-cc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.7 2.7L16 9.5"></path></symbol>
+<symbol id="o-pend" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"></path></symbol>
+<symbol id="o-todo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"></circle></symbol>
+<symbol id="o-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"></path><path d="M12 10v5M12 18h.01"></path></symbol>
+<symbol id="o-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"></path></symbol>
+<symbol id="o-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></symbol>
+<symbol id="o-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"></path></symbol>
+<symbol id="o-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M8.2 12.3l2.6 2.6 5-5.2"></path></symbol>
+<symbol id="o-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></symbol>
+</defs></svg>
+
+<div style="display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+<span style="width: 40px; height: 40px; border-radius: 11px; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center"><svg width="26" height="26" aria-hidden="true"><use href="#o-mark"></use></svg></span>
+<h1 style="margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.02em">Welcome to Octoloco</h1>
+<p style="margin: 0; font-size: 14px; color: var(--text2)">Four quick steps. Everything stays on this machine — Octoloco only reads from GitHub.</p>
+</div>
+
+<ol aria-label="Setup steps" style="list-style: none; margin: 0; padding: 0; display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: stretch">
+
+<li style="width: 316px; box-sizing: border-box; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ok-fg)"><svg width="15" height="15" aria-hidden="true"><use href="#o-cc"></use></svg>Step 1 · done</div>
+<h2 style="margin: 0; font-size: 16px; font-weight: 650">Connect the GitHub CLI</h2>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+<li style="display: flex; gap: 8px; align-items: flex-start"><span style="color: var(--ok-fg); display: inline-flex"><svg width="15" height="15" aria-hidden="true"><use href="#o-cc"></use></svg></span><span style="display: flex; flex-direction: column; gap: 2px"><span>gh 2.62.0 found</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted)">/opt/homebrew/bin/gh</span></span></li>
+<li style="display: flex; gap: 8px; align-items: flex-start"><span style="color: var(--ok-fg); display: inline-flex"><svg width="15" height="15" aria-hidden="true"><use href="#o-cc"></use></svg></span><span>Signed in as <b style="font-weight: 600">tomh</b> on github.com</span></li>
+<li style="display: flex; gap: 8px; align-items: flex-start"><span style="color: var(--ok-fg); display: inline-flex"><svg width="15" height="15" aria-hidden="true"><use href="#o-cc"></use></svg></span><span>Scopes: <span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px">repo, read:org</span></span></li>
+</ul>
+<div style="padding: 12px; border-radius: 10px; background: var(--attn-bg); display: flex; flex-direction: column; gap: 8px">
+<span style="display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--attn-fg)"><svg width="14" height="14" aria-hidden="true"><use href="#o-warn"></use></svg>If not signed in</span>
+<span style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: var(--surface); font-family: 'JetBrains Mono', monospace; font-size: 11.5px">gh auth login<button aria-label="Copy command" style="margin-left: auto; width: 24px; height: 24px; border: 0; background: transparent; color: var(--text2); display: inline-flex; align-items: center; justify-content: center"><svg width="13" height="13" aria-hidden="true"><use href="#o-copy"></use></svg></button></span>
+<span style="font-size: 12px; color: var(--text2)">Run it in a terminal, then Re-check.</span>
+</div>
+<div style="margin-top: auto; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted)"><svg width="13" height="13" aria-hidden="true"><use href="#o-lock"></use></svg>Uses your gh token. Read-only.</div>
+</li>
+
+<li style="width: 316px; box-sizing: border-box; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ok-fg)"><svg width="15" height="15" aria-hidden="true"><use href="#o-cc"></use></svg>Step 2 · done</div>
+<h2 style="margin: 0; font-size: 16px; font-weight: 650">Pick your orgs</h2>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{orgs}}" as="o" hint-placeholder-count="4">
+<label style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; border-radius: 8px; border: 1px solid {{o.bd}}; background: {{o.bg}}"><input type="checkbox" checked="{{o.on}}" style="margin: 0; accent-color: var(--needs)"><span style="width: 22px; height: 22px; border-radius: 5px; background: {{o.c}}; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">{{o.i}}</span><span style="display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 500">{{o.name}}</span><span style="font-size: 11.5px; color: var(--muted)">{{o.meta}}</span></span></label>
+</sc-for>
+</div>
+<span style="font-size: 12px; color: var(--muted)">You can mute single repos later in Workspaces.</span>
+</li>
+
+<li style="width: 316px; box-sizing: border-box; border-radius: 14px; background: var(--surface); border: 1.5px solid var(--needs); box-shadow: 0 0 0 4px var(--needs-bg); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--needs-fg)"><svg width="15" height="15" aria-hidden="true"><use href="#o-pend"></use></svg>Step 3 · current</div>
+<h2 style="margin: 0; font-size: 16px; font-weight: 650">Where are your clones?</h2>
+<p style="margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text2)">Octoloco scans these folders for git remotes and maps them to repos. Needed for checkout and worktrees.</p>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 8px; background: var(--bg)"><svg width="15" height="15" aria-hidden="true"><use href="#o-folder"></use></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">~/code</span><span style="margin-left: auto; font-size: 11.5px; color: var(--ok-fg)">38 repos</span></div>
+<div style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 8px; background: var(--bg)"><svg width="15" height="15" aria-hidden="true"><use href="#o-folder"></use></svg><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">~/work/lumen</span><span style="margin-left: auto; font-size: 11.5px; color: var(--ok-fg)">5 repos</span></div>
+<button style="height: 34px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 8px; border: 1px dashed var(--border2); background: transparent; color: var(--text2); font: inherit; font-size: 12.5px"><svg width="14" height="14" aria-hidden="true"><use href="#o-plus"></use></svg>Add folder…</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; font-size: 12px">
+<span style="display: flex; align-items: center; gap: 6px; color: var(--text2)"><span style="color: var(--ok-fg); display: inline-flex"><svg width="14" height="14" aria-hidden="true"><use href="#o-cc"></use></svg></span>43 of 55 repos matched</span>
+<span style="display: flex; align-items: center; gap: 6px; color: var(--text2)"><span style="color: var(--muted); display: inline-flex"><svg width="14" height="14" aria-hidden="true"><use href="#o-todo"></use></svg></span>12 not cloned — worktrees off for those</span>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text2)">Worktree root<input value="~/worktrees" style="height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border2); font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text); background: var(--surface)"></label>
+<div style="margin-top: auto; display: flex; justify-content: space-between; gap: 8px"><button style="height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); font: inherit; font-size: 12.5px">Skip for now</button><button style="height: 34px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--primary); color: var(--on-primary); font: inherit; font-size: 12.5px; font-weight: 600">Continue ↵</button></div>
+</li>
+
+<li style="width: 316px; box-sizing: border-box; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted)"><svg width="15" height="15" aria-hidden="true"><use href="#o-todo"></use></svg>Step 4 · next</div>
+<h2 style="margin: 0; font-size: 16px; font-weight: 650">First sync</h2>
+<div style="display: flex; flex-direction: column; gap: 6px"><span style="display: flex; justify-content: space-between; font-size: 12px; color: var(--text2)"><span>Caching open pull requests</span><b style="font-weight: 600; font-variant-numeric: tabular-nums">62%</b></span><span role="progressbar" aria-valuenow="62" aria-valuemin="0" aria-valuemax="100" style="display: block; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden"><span style="display: block; width: 62%; height: 100%; background: var(--needs)"></span></span></div>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{sync}}" as="s" hint-placeholder-count="3">
+<li style="display: flex; align-items: center; gap: 8px"><span style="display: inline-flex; color: {{s.c}}"><svg width="15" height="15" aria-hidden="true"><use href="#o-{{s.icon}}"></use></svg></span>{{s.name}}<span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted)">{{s.n}}</span></li>
+</sc-for>
+</ul>
+<div style="padding: 10px 12px; border-radius: 8px; background: var(--bg); font-size: 12px; line-height: 1.5; color: var(--text2)">214 open PRs cached so far · API 4,610 / 5,000 left. You can start now — the inbox fills in as data arrives.</div>
+<button style="margin-top: auto; height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text2); font: inherit; font-size: 12.5px; font-weight: 600">Open inbox</button>
+</li>
+</ol>
+<div style="display: flex; gap: 8px" aria-hidden="true"><span style="width: 24px; height: 6px; border-radius: 3px; background: var(--ok-fg)"></span><span style="width: 24px; height: 6px; border-radius: 3px; background: var(--ok-fg)"></span><span style="width: 24px; height: 6px; border-radius: 3px; background: var(--needs)"></span><span style="width: 24px; height: 6px; border-radius: 3px; background: var(--border2)"></span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const orgs = [
+      {name:'northwind', meta:'31 repos · member', i:'N', c:'#DCE7F7', on:true},
+      {name:'lumen-labs', meta:'18 repos · member', i:'L', c:'#EEDDF3', on:true},
+      {name:'tomh', meta:'6 repos · personal', i:'T', c:'#DDF0E3', on:true},
+      {name:'acme-oss', meta:'112 repos · little activity from you', i:'A', c:'#F4EAC8', on:false}
+    ].map(o => Object.assign({}, o, {bd: o.on ? 'var(--needs)' : 'var(--border)', bg: o.on ? 'var(--needs-bg)' : 'var(--surface)'}));
+    const sync = [
+      {name:'northwind', n:'31/31', icon:'cc', c:'var(--ok-fg)'},
+      {name:'lumen-labs', n:'11/18', icon:'pend', c:'var(--needs)'},
+      {name:'tomh', n:'queued', icon:'todo', c:'var(--muted)'}
+    ];
+    return { orgs, sync };
+  }
+}
+</script>
+</body>
+</html>

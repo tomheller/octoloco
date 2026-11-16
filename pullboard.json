@@ -1,0 +1,109 @@
+{
+  "gate": "scripts/gate.sh",
+  "spec": "SPEC.md",
+  "practice": "DOCTRINE.md",
+  "worktrees": "inside",
+  "verify": {
+    "policy": "any",
+    "family": "off"
+  },
+  "modelTiers": [
+    {
+      "contains": "haiku",
+      "route": "light"
+    },
+    {
+      "contains": "luna",
+      "route": "light"
+    },
+    {
+      "contains": "sonnet",
+      "route": "strong"
+    },
+    {
+      "contains": "sol",
+      "route": "strong"
+    },
+    {
+      "contains": "terra",
+      "route": "strong"
+    },
+    {
+      "contains": "codex",
+      "route": "strong"
+    },
+    {
+      "contains": "opus",
+      "route": "strong"
+    }
+  ],
+  "agents": {
+    "names": "suffix"
+  },
+  "lease": "2h",
+  "lanes": {
+    "review": {
+      "owns": [],
+      "starts": "any time: verifiers check submitted work and own no folders"
+    },
+    "app": {
+      "owns": [
+        "src-tauri/src/lib.rs",
+        "src-tauri/src/main.rs",
+        "src-tauri/src/commands/",
+        "src-tauri/src/events.rs",
+        "src-tauri/tauri.conf.json",
+        "src-tauri/Cargo.toml",
+        "package.json",
+        ".github/",
+        "scripts/"
+      ]
+    },
+    "data": {
+      "owns": [
+        "src-tauri/src/db/",
+        "src-tauri/src/settings.rs",
+        "src-tauri/migrations/"
+      ]
+    },
+    "gh": {
+      "owns": [
+        "src-tauri/src/gh/",
+        "src-tauri/tests/fixtures/"
+      ]
+    },
+    "sync": {
+      "owns": [
+        "src-tauri/src/sync/"
+      ]
+    },
+    "inbox": {
+      "owns": [
+        "src-tauri/src/inbox/"
+      ]
+    },
+    "git": {
+      "owns": [
+        "src-tauri/src/git/"
+      ]
+    },
+    "web": {
+      "owns": [
+        "src/"
+      ]
+    }
+  },
+  "shared": [],
+  "commits": {
+    "requireIds": [
+      "feat",
+      "fix"
+    ]
+  },
+  "checks": {
+    "provesNothing": "hold"
+  },
+  "landing": {
+    "publish": "separate"
+  }
+}
