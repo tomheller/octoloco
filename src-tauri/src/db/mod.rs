@@ -1,1 +1,119 @@
-//! Placeholder module; owned by the db lane.
+//! SQLite layer: connection setup, migrations, and typed access helpers.
+//!
+//! One writer connection behind a mutex plus a small read pool. The UI reads
+//! from SQLite only; sync writes remote tables and never touches local state.
+
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use r2d2::Pool;
+use r2d2_sqlite::SqliteConnectionManager;
+use rusqlite::Connection;
+use rusqlite_migration::{M, Migrations};
+
+#[cfg(test)]
+mod local_state_tests;
+#[cfg(test)]
+mod migrations_tests;
+
+/// Typed errors for the database layer.
+#[derive(Debug, thiserror::Error)]
+pub enum DbError {
+    #[error("sqlite error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("migration error: {0}")]
+    Migration(#[from] rusqlite_migration::Error),
+    #[error("pool error: {0}")]
+    Pool(#[from] r2d2::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("writer lock poisoned")]
+    Poisoned,
+}
+
+pub type DbResult<T> = Result<T, DbError>;
+
+const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+
+/// All migrations in order. Migration 0001 is `docs/schema.sql` minus its PRAGMAs.
+pub fn migrations() -> Migrations<'static> {
+    Migrations::new(vec![M::up(include_str!("../../migrations/0001_init.sql"))])
+}
+
+/// Applies pragmas that must be set on every connection.
+pub fn configure(conn: &Connection) -> DbResult<()> {
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.pragma_update(None, "foreign_keys", true)?;
+    Ok(())
+}
+
+/// Brings a connection to the latest schema. Safe to call repeatedly.
+pub fn migrate(conn: &mut Connection) -> DbResult<()> {
+    migrations().to_latest(conn)?;
+    Ok(())
+}
+
+/// Writer connection plus a read pool over the same file.
+pub struct Db {
+    writer: Mutex<Connection>,
+    readers: Pool<SqliteConnectionManager>,
+}
+
+impl Db {
+    /// Opens (creating if needed) the DB at `path`, enables WAL, and migrates.
+    pub fn open(path: &Path) -> DbResult<Self> {
+        let mut writer = Connection::open(path)?;
+        writer.pragma_update(None, "journal_mode", "WAL")?;
+        configure(&writer)?;
+        migrate(&mut writer)?;
+        let manager = SqliteConnectionManager::file(path).with_init(|c| {
+            c.busy_timeout(BUSY_TIMEOUT)?;
+            c.pragma_update(None, "foreign_keys", true)
+        });
+        let readers = Pool::builder().max_size(4).build(manager)?;
+        Ok(Self {
+            writer: Mutex::new(writer),
+            readers,
+        })
+    }
+
+    /// Runs `f` on the single writer connection.
+    pub fn write<T>(&self, f: impl FnOnce(&mut Connection) -> DbResult<T>) -> DbResult<T> {
+        let mut guard = self.writer.lock().map_err(|_| DbError::Poisoned)?;
+        f(&mut guard)
+    }
+
+    /// Runs `f` on a pooled read connection.
+    pub fn read<T>(&self, f: impl FnOnce(&Connection) -> DbResult<T>) -> DbResult<T> {
+        let conn = self.readers.get()?;
+        f(&conn)
+    }
+}
+
+/// Opens a migrated in-memory DB (for tests and tooling).
+pub fn open_in_memory() -> DbResult<Connection> {
+    let mut conn = Connection::open_in_memory()?;
+    configure(&conn)?;
+    migrate(&mut conn)?;
+    Ok(conn)
+}
+
+/// Sets the viewing user that `v_inbox` compares event actors against.
+pub fn set_me(conn: &Connection, login: &str) -> DbResult<()> {
+    conn.execute(
+        "INSERT INTO me (id, login) VALUES (1, ?1)
+         ON CONFLICT(id) DO UPDATE SET login = excluded.login",
+        [login],
+    )?;
+    Ok(())
+}
+
+/// Node ids visible in the inbox for `me`, ordered by id. Binds `me` for the
+/// caller so no one reads a stale value.
+pub fn inbox_ids(conn: &Connection, me: &str) -> DbResult<Vec<String>> {
+    set_me(conn, me)?;
+    let mut stmt = conn.prepare("SELECT node_id FROM v_inbox ORDER BY node_id")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+}
