@@ -1,6 +1,10 @@
 //! Spawns `gh` with an argument array (R2): never a shell, never a string.
 
 use super::{allowlist, error::GhError};
+use std::{
+    collections::HashMap,
+    ffi::{OsStr, OsString},
+};
 use tokio::process::Command;
 
 /// The only host gh may talk to (single github.com account in v1).
@@ -33,15 +37,19 @@ pub const FORCED_ENV: &[(&str, &str)] = &[
     ("GH_NO_UPDATE_NOTIFIER", "1"),
 ];
 
-/// Applies the environment policy to a command. Takes no process state, so
-/// tests can inject whatever "parent" environment they like on the command.
-fn apply_env(cmd: &mut Command) {
-    for name in SCRUBBED_ENV {
-        cmd.env_remove(name);
-    }
+/// The environment policy as a pure function of an explicit parent
+/// environment: scrubbed names are dropped, plain-output values forced,
+/// everything else (the user's own auth, config, proxy, PATH) passes
+/// through. Tests inject the parent map; production passes the real one.
+pub fn child_env(parent: HashMap<OsString, OsString>) -> HashMap<OsString, OsString> {
+    let mut env: HashMap<OsString, OsString> = parent
+        .into_iter()
+        .filter(|(k, _)| !SCRUBBED_ENV.iter().any(|n| k == OsStr::new(n)))
+        .collect();
     for (k, v) in FORCED_ENV {
-        cmd.env(k, v);
+        env.insert(OsString::from(k), OsString::from(v));
     }
+    env
 }
 
 /// Pins the host unconditionally: `--hostname github.com` goes right after
@@ -64,10 +72,10 @@ fn pin(args: &[String]) -> Vec<String> {
     out
 }
 
-fn scrubbed(program: &str, args: &[String]) -> Command {
+fn scrubbed(program: &str, args: &[String], parent: HashMap<OsString, OsString>) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args).kill_on_drop(true);
-    apply_env(&mut cmd);
+    cmd.env_clear().envs(child_env(parent));
     cmd
 }
 
@@ -75,7 +83,7 @@ fn scrubbed(program: &str, args: &[String]) -> Command {
 /// and the environment policy applied (values are never read or logged).
 pub fn build(args: &[String]) -> Result<Command, GhError> {
     allowlist::check(args)?;
-    Ok(scrubbed("gh", &pin(args)))
+    Ok(scrubbed("gh", &pin(args), std::env::vars_os().collect()))
 }
 
 /// Run gh and return stdout. Stderr is mapped to errors, never logged.
@@ -255,34 +263,52 @@ mod tests {
         }
     }
 
+    fn inject(pairs: &[(&str, &str)]) -> HashMap<OsString, OsString> {
+        pairs
+            .iter()
+            .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+            .collect()
+    }
+
     #[test]
-    fn env_policy_on_built_command() {
-        let cmd = build(&v(&["api", "user"])).expect("allowed");
-        let envs: Vec<_> = cmd.as_std().get_envs().collect();
-        for name in SCRUBBED_ENV {
-            assert!(
-                envs.iter().any(|(k, v)| *k == *name && v.is_none()),
-                "{name} not removed"
-            );
+    fn child_env_policy_table() {
+        let mut parent = vec![
+            ("GH_TOKEN", "FAKE"),
+            ("GITHUB_TOKEN", "FAKE2"),
+            ("GH_CONFIG_DIR", "/x"),
+            ("XDG_CONFIG_HOME", "/y"),
+            ("HOME", "/h"),
+            ("PATH", "/usr/bin"),
+            ("HTTPS_PROXY", "http://p"),
+            ("PAGER", "less"),
+            ("NO_COLOR", "0"),
+            ("GH_PAGER", "less"),
+        ];
+        for n in SCRUBBED_ENV {
+            parent.push((n, "evil.example"));
         }
-        for (k, val) in FORCED_ENV {
-            assert!(
-                envs.iter()
-                    .any(|(n, v)| *n == *k && v.is_some_and(|x| x == *val)),
-                "{k}"
-            );
+        let got = child_env(inject(&parent));
+        let find = |k: &str| got.get(OsStr::new(k)).and_then(|v| v.to_str());
+        for n in SCRUBBED_ENV {
+            assert!(find(n).is_none(), "{n} not removed");
         }
-        for keep in [
-            "GH_TOKEN",
-            "GITHUB_TOKEN",
-            "GH_CONFIG_DIR",
-            "XDG_CONFIG_HOME",
-            "HOME",
-            "PATH",
+        for (k, v) in FORCED_ENV {
+            assert_eq!(find(k), Some(*v), "{k}");
+        }
+        for (k, v) in [
+            ("GH_TOKEN", "FAKE"),
+            ("GITHUB_TOKEN", "FAKE2"),
+            ("GH_CONFIG_DIR", "/x"),
+            ("XDG_CONFIG_HOME", "/y"),
+            ("HOME", "/h"),
+            ("PATH", "/usr/bin"),
+            ("HTTPS_PROXY", "http://p"),
+            ("PAGER", "less"),
         ] {
-            assert!(!envs.iter().any(|(k, _)| *k == keep), "{keep} touched");
+            assert_eq!(find(k), Some(v), "{k} must pass through");
         }
-        assert_eq!(envs.len(), SCRUBBED_ENV.len() + FORCED_ENV.len());
+        // Nothing else appears or disappears.
+        assert_eq!(got.len(), 8 + FORCED_ENV.len());
         // Independent expectations: dropping any name fails here.
         for req in [
             "GH_HOST",
@@ -306,22 +332,46 @@ mod tests {
         }
     }
 
-    /// A real child with an injected parent environment (set on the command
-    /// itself, never process-wide): overrides are removed, plain-output
-    /// variables forced, the user's own auth and config pass through.
+    /// The command that build() makes carries the policy (the real parent
+    /// environment is only read, never changed).
+    #[test]
+    fn built_command_applies_policy() {
+        let cmd = build(&v(&["api", "user"])).expect("allowed");
+        let envs: Vec<_> = cmd.as_std().get_envs().collect();
+        for name in SCRUBBED_ENV {
+            assert!(
+                !envs.iter().any(|(k, v)| *k == *name && v.is_some()),
+                "{name} set"
+            );
+        }
+        for (k, val) in FORCED_ENV {
+            assert!(
+                envs.iter()
+                    .any(|(n, v)| *n == *k && v.is_some_and(|x| x == *val)),
+                "{k}"
+            );
+        }
+    }
+
+    /// A real child with an injected parent environment: overrides are
+    /// removed, plain-output variables forced, the user's own auth passes.
     #[tokio::test]
     async fn injected_parent_env_is_filtered() {
-        let mut cmd = Command::new("env");
-        cmd.env_clear();
+        let mut parent = vec![
+            ("NO_COLOR", "0"),
+            ("GH_PAGER", "less"),
+            ("PAGER", "less"),
+            ("GH_TOKEN", "FAKE"),
+            ("GH_CONFIG_DIR", "/x"),
+            ("PATH", "/usr/bin:/bin"),
+        ];
         for n in SCRUBBED_ENV {
-            cmd.env(n, "evil.example");
+            parent.push((n, "evil.example"));
         }
-        cmd.env("NO_COLOR", "0").env("GH_PAGER", "less");
-        cmd.env("GH_TOKEN", "FAKE")
-            .env("GH_CONFIG_DIR", "/x")
-            .env("PATH", "/usr/bin:/bin");
-        apply_env(&mut cmd);
-        let out = cmd.output().await.expect("env runs");
+        let out = scrubbed("env", &[], inject(&parent))
+            .output()
+            .await
+            .expect("env runs");
         let text = String::from_utf8_lossy(&out.stdout).to_string();
         let find = |k: &str| text.lines().find_map(|l| l.strip_prefix(&format!("{k}=")));
         for n in SCRUBBED_ENV {
@@ -331,6 +381,22 @@ mod tests {
         assert_eq!(find("GH_PAGER"), Some("cat"));
         assert_eq!(find("GH_TOKEN"), Some("FAKE"));
         assert_eq!(find("GH_CONFIG_DIR"), Some("/x"));
+        // Exactly the injected, unscrubbed variables plus the forced ones:
+        // nothing from the real process environment leaks in.
+        let mut names: Vec<&str> = text.lines().filter_map(|l| l.split('=').next()).collect();
+        names.sort_unstable();
+        let mut want = vec![
+            "GH_CONFIG_DIR",
+            "GH_PAGER",
+            "GH_TOKEN",
+            "NO_COLOR",
+            "PAGER",
+            "PATH",
+        ];
+        want.extend(FORCED_ENV.iter().map(|(k, _)| *k));
+        want.sort_unstable();
+        want.dedup();
+        assert_eq!(names, want);
     }
 
     #[test]
