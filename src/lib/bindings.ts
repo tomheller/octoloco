@@ -7,11 +7,43 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 export const commands = {
 	/**  Echoes a greeting back with the app version. */
 	ping: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Pong>("ping", { name }, options),
+	/**  Returns the gh status (installed, auth, user, scopes, rate limits). */
+	checkGh: (options?: InvokeOptions) => __TAURI_INVOKE<GhStatus_Serialize>("check_gh", undefined, options),
 };
 
 /* Types */
+/**  Why `check_gh` failed. Codes only: never raw stderr, tokens or env. */
+export type CheckGhError = "GhMissing" | "NotAuthenticated" | "RateLimited" | "Network" | "GraphQl" | "Parse" | "Forbidden";
+
+export type GhStatus = GhStatus_Serialize | GhStatus_Deserialize;
+
+export type GhStatus_Deserialize = {
+	installed: boolean,
+	authenticated: boolean,
+	user?: string | null,
+	scopes: string[],
+	has_read_org: boolean,
+	rate_limits: RateSample[],
+};
+
+export type GhStatus_Serialize = {
+	installed: boolean,
+	authenticated: boolean,
+	user: string | null,
+	scopes: string[],
+	has_read_org: boolean,
+	rate_limits: RateSample[],
+};
+
 /**  Reply to the `ping` round-trip used to prove the typed IPC wiring. */
 export type Pong = {
 	message: string,
 	app_version: string,
+};
+
+export type RateSample = {
+	resource: string,
+	remaining: number,
+	limit: number,
+	reset: number,
 };
