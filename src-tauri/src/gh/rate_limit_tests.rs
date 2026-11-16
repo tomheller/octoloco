@@ -152,3 +152,118 @@ fn scopes_table() {
         assert_eq!(parse_scopes(text), want, "{text}");
     }
 }
+
+/// Fixture client that fails exactly one operation, so a swallowed error
+/// in any single arm of `check_gh` cannot be masked by another call.
+struct FailOne {
+    op: &'static str,
+    err: Mk,
+    inner: FixtureGhClient,
+}
+impl FailOne {
+    fn gate(&self, op: &str) -> Result<(), GhError> {
+        if self.op == op {
+            Err((self.err)())
+        } else {
+            Ok(())
+        }
+    }
+}
+impl GhClient for FailOne {
+    async fn auth_status(&self) -> Result<String, GhError> {
+        self.gate("auth_status")?;
+        self.inner.auth_status().await
+    }
+    async fn viewer(&self) -> Result<Value, GhError> {
+        self.gate("viewer")?;
+        self.inner.viewer().await
+    }
+    async fn graphql(&self, q: &str, v: &[(&str, &str)]) -> Result<Value, GhError> {
+        self.gate("graphql")?;
+        self.inner.graphql(q, v).await
+    }
+    async fn rate_limit(&self) -> Result<Value, GhError> {
+        self.gate("rate_limit")?;
+        self.inner.rate_limit().await
+    }
+    async fn my_teams(&self) -> Result<Value, GhError> {
+        self.gate("my_teams")?;
+        self.inner.my_teams().await
+    }
+}
+
+#[tokio::test]
+async fn single_failing_call_returns_its_typed_error() {
+    let errs: [Mk; 4] = [
+        || GhError::Network("n".into()),
+        || GhError::RateLimited { reset: 9 },
+        || GhError::GraphQl(vec!["g".into()]),
+        || GhError::Parse("p".into()),
+    ];
+    for mk in errs {
+        for op in ["auth_status", "viewer", "rate_limit"] {
+            let c = FailOne {
+                op,
+                err: mk,
+                inner: fixture(),
+            };
+            assert_eq!(check_gh(&c).await.unwrap_err(), mk(), "check_gh {op}");
+        }
+        let c = FailOne {
+            op: "my_teams",
+            err: mk,
+            inner: fixture(),
+        };
+        let mut k = MemCache::default();
+        assert_eq!(refresh_my_teams(&c, &mut k).await.unwrap_err(), mk());
+        assert!(k.teams.is_empty());
+        let c = FailOne {
+            op: "rate_limit",
+            err: mk,
+            inner: fixture(),
+        };
+        assert_eq!(sample_rate_limits(&c, &mut k).await.unwrap_err(), mk());
+        assert!(k.samples.is_empty());
+    }
+    // Missing/unauthenticated gh is only a status on auth_status; elsewhere it is an error.
+    for op in ["viewer", "rate_limit"] {
+        let c = FailOne {
+            op,
+            err: || GhError::NotAuthenticated,
+            inner: fixture(),
+        };
+        assert_eq!(
+            check_gh(&c).await.unwrap_err(),
+            GhError::NotAuthenticated,
+            "{op}"
+        );
+    }
+}
+
+/// No `Token scopes:` line means scopes are unknown: reported as empty and
+/// read:org as NOT granted (we never assume a permission we cannot see).
+#[tokio::test]
+async fn read_org_flag_follows_scopes() {
+    let cases = [
+        (
+            "  - Token scopes: 'read:org', 'repo'",
+            vec!["read:org", "repo"],
+            true,
+        ),
+        ("  - Token scopes: 'repo'", vec!["repo"], false),
+        (
+            "  - Token scopes: 'repo', 'read:org'",
+            vec!["repo", "read:org"],
+            true,
+        ),
+        ("  - Token scopes: 'admin:org'", vec!["admin:org"], false),
+        ("  - Active account: true", vec![], false),
+    ];
+    for (text, scopes, want) in cases {
+        let mut c = fixture();
+        c.files.insert("auth_status".into(), text.into());
+        let st = check_gh(&c).await.unwrap();
+        assert_eq!(st.scopes, scopes, "{text}");
+        assert_eq!(st.has_read_org, want, "{text}");
+    }
+}
