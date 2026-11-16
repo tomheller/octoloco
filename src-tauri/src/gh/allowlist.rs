@@ -88,6 +88,10 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
             "-X" | "--method" if !value.eq_ignore_ascii_case("GET") => {
                 return deny("non-GET gh api method");
             }
+            "-H" | "--header" => check_header(value)?,
+            "--hostname" if value.contains('%') || !instance_ok(value) => {
+                return deny("host is not GitHub");
+            }
             "-f" | "--raw-field" => raw.push(value),
             "-F" | "--field" => typed.push(value),
             _ => {}
@@ -96,6 +100,7 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
     let Some(ep) = endpoint else {
         return deny("gh api without an endpoint");
     };
+    check_endpoint(ep)?;
     if ep.trim_start_matches('/') != "graphql" {
         if !raw.is_empty() || !typed.is_empty() {
             return deny("-f/-F fields imply POST");
@@ -103,6 +108,69 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
         return Ok(());
     }
     check_graphql(&raw, &typed)
+}
+
+/// Method-override and credential headers could change the verb or leak auth.
+fn check_header(h: &str) -> Result<(), GhError> {
+    let name = h
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if name.contains("method") || name == "authorization" {
+        return deny("method-override or authorization header");
+    }
+    Ok(())
+}
+
+/// A strict DNS name: only [a-z0-9.-], no empty label (so no leading,
+/// trailing or doubled dot) and no label starting or ending with '-'.
+fn strict_dns(h: &str) -> bool {
+    !h.is_empty()
+        && h.split('.').all(|l| {
+            !l.is_empty()
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        })
+}
+
+/// Only exactly github.com or api.github.com (single account in v1).
+/// The host is lower-cased first; anything that is not a strict DNS name
+/// (`?`, `#`, `;`, `@`, `:`, `%`, spaces ...) is refused before comparing.
+fn host_ok(h: &str) -> bool {
+    let h = h.to_ascii_lowercase();
+    strict_dns(&h) && matches!(h.as_str(), "github.com" | "api.github.com")
+}
+
+/// `--hostname` names the GitHub *instance*: gh prepends `api.` to it, so
+/// only exactly github.com (any case) is allowed; api.github.com would
+/// become api.api.github.com.
+fn instance_ok(h: &str) -> bool {
+    let h = h.to_ascii_lowercase();
+    strict_dns(&h) && h == "github.com"
+}
+
+fn check_endpoint(ep: &str) -> Result<(), GhError> {
+    let lower = ep.to_ascii_lowercase();
+    // Structural rule: no percent-encoding at all (any encoding of `_method`
+    // decodes server-side), and never the literal `_method` in any case.
+    if lower.contains('%') || lower.contains("_method") {
+        return deny("percent-encoding or _method in endpoint");
+    }
+    // Only https URLs (scheme compared on the lower-cased string, so
+    // HTTP:// and Http:// are caught too): never send a token over plain http.
+    if let Some(rest) = lower.strip_prefix("https://") {
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if !host_ok(host) {
+            return deny("host is not GitHub");
+        }
+    } else if lower.contains("://") {
+        return deny("only https URLs are allowed");
+    }
+    Ok(())
 }
 
 /// GraphQL is POST on the wire but read-only here: one inline query, no files.
@@ -167,6 +235,86 @@ mod tests {
             ("api -iXPOST repos/a/b/issues", false),
             ("api -iX POST repos/a/b/issues", false),
             ("api -XGET user", false),
+            // overrides and hosts
+            ("api -H X-HTTP-Method-Override:POST user", false),
+            ("api --header x-http-method:DELETE user", false),
+            ("api -H X-Method-Override:PUT user", false),
+            ("api --header=x-method-override:PATCH user", false),
+            ("api -H Authorization:token user", false),
+            ("api user?_method=POST", false),
+            ("api user?a=1&_METHOD=DELETE", false),
+            ("api user?%5Fmethod=POST", false),
+            ("api user?%5fMETHOD=POST", false),
+            ("api user?_m%65thod=POST", false),
+            ("api user?%5F%6Dethod=POST", false),
+            ("api user?%5F%6D%65%74%68%6F%64=POST", false),
+            ("api user?%255Fmethod=POST", false),
+            ("api user?a=1;_method=POST", false),
+            ("api user?a=1+_method=POST", false),
+            ("api user#_method=POST", false),
+            ("api https://api.github.com/user?%5Fmethod=POST", false),
+            ("api graphql?%5Fmethod=POST -f query=query{a}", false),
+            ("api --hostname github%2Ecom user", false),
+            ("api user/teams?per_page=100", true),
+            ("api http://api.github.com/user", false),
+            ("api HTTP://api.github.com/user", false),
+            ("api Http://api.github.com/user", false),
+            ("api HTTPS://API.GITHUB.COM/user", true),
+            ("api https://evil.com/user", false),
+            ("api https://github.com@evil.com/user", false),
+            ("api https://api.github.com.evil.com/user", false),
+            ("api ftp://github.com/user", false),
+            ("api --hostname evil.com user", false),
+            ("api --hostname=evil.com user", false),
+            ("api https://api.github.com/user", true),
+            ("api --hostname github.com user", true),
+            ("api --hostname acme.ghe.com user", false),
+            ("api --hostname api.github.com user", false),
+            ("api --hostname=api.github.com user", false),
+            ("api --hostname Api.GitHub.Com user", false),
+            ("api --hostname=API.GITHUB.COM user", false),
+            ("api user --hostname api.github.com", false),
+            ("api user --hostname=api.github.com", false),
+            ("api user --hostname Api.GitHub.Com", false),
+            ("api --hostname gist.github.com user", false),
+            ("api --hostname uploads.github.com user", false),
+            ("api --hostname x.github.com user", false),
+            ("api user --hostname github.com", true),
+            ("api user --hostname=GITHUB.COM", true),
+            ("api --hostname GITHUB.COM user", true),
+            ("api --hostname=GitHub.com user", true),
+            ("api --hostname foo.github.com user", false),
+            ("api --hostname evil.example?.github.com user", false),
+            ("api --hostname=evil.example?.github.com user", false),
+            ("api --hostname evil.example#.github.com user", false),
+            ("api --hostname=evil.example#.github.com user", false),
+            ("api --hostname evil.example;.github.com user", false),
+            ("api --hostname=evil.example;.github.com user", false),
+            ("api --hostname ?x.ghe.com user", false),
+            ("api --hostname=?x.ghe.com user", false),
+            ("api --hostname .github.com user", false),
+            ("api --hostname=.github.com user", false),
+            ("api --hostname github.com. user", false),
+            ("api --hostname github.com:443 user", false),
+            ("api --hostname evilgithub.com user", false),
+            ("api --hostname=evilgithub.com user", false),
+            ("api --hostname evil.ghe.com user", false),
+            ("api --hostname github.com.evil.example user", false),
+            ("api --hostname=github.com.evil.example user", false),
+            ("api https://evil.example?.github.com/user", false),
+            ("api https://evil.example#.github.com/user", false),
+            ("api https://evil.example;.github.com/user", false),
+            ("api https://evilgithub.com/user", false),
+            ("api https://evil.ghe.com/user", false),
+            ("api https://evil.example@api.github.com/user", false),
+            ("api https://api.github.com:443/user", false),
+            ("api https://.github.com/user", false),
+            ("api https://foo.github.com/user", false),
+            ("api https://github.com?x=1", true),
+            ("api https://api.github.com#frag", true),
+            ("api https://api.github.com;x/user", false),
+            ("api https://github.com/user", true),
+            ("api -H Accept:application/json user", true),
             // fields and bodies on REST
             ("api repos/a/b/issues -f title=x", false),
             ("api repos/a/b/issues -F title=x", false),
