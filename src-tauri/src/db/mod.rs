@@ -16,6 +16,7 @@ use rusqlite_migration::{M, Migrations};
 mod local_state_tests;
 #[cfg(test)]
 mod migrations_tests;
+pub mod writers;
 
 /// Typed errors for the database layer.
 #[derive(Debug, thiserror::Error)]
