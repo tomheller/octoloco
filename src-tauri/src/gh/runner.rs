@@ -44,22 +44,21 @@ fn apply_env(cmd: &mut Command) {
     }
 }
 
-/// Pins the host: every `api` and `auth status` call carries
-/// `--hostname github.com` (inserted unless the caller already gave one,
-/// which the allow-list has checked).
+/// Pins the host unconditionally: `--hostname github.com` goes right after
+/// `api` and right after `auth status`, with no detection of caller flags
+/// (a `--hostname` token may be the value of another flag). gh keeps the
+/// last real `--hostname`, and the allow-list forces any caller-given one to
+/// be exactly github.com, so a duplicate is harmless.
 fn pin(args: &[String]) -> Vec<String> {
+    let host = ["--hostname".to_string(), PINNED_HOST.to_string()];
     let mut out = args.to_vec();
-    if out
-        .iter()
-        .any(|a| a == "--hostname" || a.starts_with("--hostname="))
-    {
-        return out;
-    }
     match out.first().map(String::as_str) {
         Some("api") => {
-            out.splice(1..1, ["--hostname".to_string(), PINNED_HOST.to_string()]);
+            out.splice(1..1, host);
         }
-        Some("auth") => out.extend(["--hostname".to_string(), PINNED_HOST.to_string()]),
+        Some("auth") => {
+            out.splice(2..2, host);
+        }
         _ => {}
     }
     out
@@ -161,11 +160,24 @@ mod tests {
             ),
             (
                 &["api", "user", "--hostname", "github.com"],
-                &["api", "user", "--hostname", "github.com"],
+                &[
+                    "api",
+                    "--hostname",
+                    "github.com",
+                    "user",
+                    "--hostname",
+                    "github.com",
+                ],
             ),
             (
                 &["api", "--hostname=GITHUB.COM", "user"],
-                &["api", "--hostname=GITHUB.COM", "user"],
+                &[
+                    "api",
+                    "--hostname",
+                    "github.com",
+                    "--hostname=GITHUB.COM",
+                    "user",
+                ],
             ),
             (
                 &["api", "graphql", "-f", "query=query{a}"],
@@ -182,6 +194,32 @@ mod tests {
         for (input, want) in cases {
             assert_eq!(built_args(input), *want, "{input:?}");
         }
+    }
+
+    /// Every shape the allow-list accepts in its own table must build
+    /// pinned: host flag first, caller's arguments untouched after it.
+    #[test]
+    fn every_accepted_shape_builds_pinned() {
+        let mut n = 0;
+        for (cmd, ok) in allowlist::tests::CASES {
+            if !*ok {
+                continue;
+            }
+            n += 1;
+            let input: Vec<&str> = cmd.split_whitespace().collect();
+            let got = built_args(&input);
+            let (head, rest) = if input[0] == "api" {
+                (vec!["api", "--hostname", "github.com"], &input[1..])
+            } else {
+                (
+                    vec!["auth", "status", "--hostname", "github.com"],
+                    &input[2..],
+                )
+            };
+            assert_eq!(got[..head.len()], head[..], "{cmd}");
+            assert_eq!(got[head.len()..], rest[..], "{cmd}");
+        }
+        assert!(n > 30, "table unexpectedly small: {n}");
     }
 
     #[test]
