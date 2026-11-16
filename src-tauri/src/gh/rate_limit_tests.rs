@@ -450,3 +450,96 @@ async fn unterminated_scope_quote_is_not_read_org() {
         assert_eq!(st.has_read_org, want, "{text}");
     }
 }
+
+/// A server whose every team page is full, forever.
+struct AlwaysFull {
+    calls: std::cell::Cell<u32>,
+}
+impl GhClient for AlwaysFull {
+    async fn auth_status(&self) -> Result<String, GhError> {
+        Err(GhError::GhMissing)
+    }
+    async fn viewer(&self) -> Result<Value, GhError> {
+        Err(GhError::GhMissing)
+    }
+    async fn graphql(&self, _: &str, _: &[(&str, &str)]) -> Result<Value, GhError> {
+        Err(GhError::GhMissing)
+    }
+    async fn rate_limit(&self) -> Result<Value, GhError> {
+        Err(GhError::GhMissing)
+    }
+    async fn my_teams(&self, page: u32) -> Result<Value, GhError> {
+        self.calls.set(self.calls.get() + 1);
+        let n = crate::gh::client::TEAMS_PAGE_SIZE;
+        parse_value(&team_page(page as usize * n, n))
+    }
+}
+
+fn parse_value(s: &str) -> Result<Value, GhError> {
+    serde_json::from_str(s).map_err(|e| GhError::Parse(e.to_string()))
+}
+
+#[tokio::test]
+async fn team_page_cap_stops_an_endless_server() {
+    let c = AlwaysFull {
+        calls: std::cell::Cell::new(0),
+    };
+    let old = vec![MyTeam {
+        org_login: "old".into(),
+        team_slug: "keep".into(),
+    }];
+    let mut k = MemCache {
+        teams: old.clone(),
+        samples: Vec::new(),
+    };
+    assert!(is_parse(refresh_my_teams(&c, &mut k).await));
+    assert_eq!(c.calls.get(), crate::gh::check::MAX_TEAM_PAGES);
+    assert_eq!(crate::gh::check::MAX_TEAM_PAGES, 50);
+    assert_eq!(k.teams, old, "cache must be untouched past the cap");
+}
+
+#[tokio::test]
+async fn names_are_trimmed_and_control_chars_rejected() {
+    let bad = [
+        r#"[{"slug":"   ","organization":{"login":"o"}}]"#,
+        r#"[{"slug":"a","organization":{"login":"\t\n"}}]"#,
+        r#"[{"slug":"a\u0000b","organization":{"login":"o"}}]"#,
+        r#"[{"slug":"a","organization":{"login":"o\u001b[0m"}}]"#,
+        r#"[{"slug":"a\nb","organization":{"login":"o"}}]"#,
+    ];
+    for body in bad {
+        let mut k = MemCache::default();
+        assert!(
+            is_parse(refresh_my_teams(&with_file("my_teams", body), &mut k).await),
+            "{body}"
+        );
+        assert!(k.teams.is_empty(), "{body}");
+    }
+    for body in [
+        r#"{"login":"   "}"#,
+        r#"{"login":"a\u0007"}"#,
+        r#"{"login":" "}"#,
+    ] {
+        assert!(
+            is_parse(check_gh(&with_file("viewer", body)).await),
+            "{body}"
+        );
+    }
+    // Surrounding whitespace is trimmed, not kept.
+    let mut k = MemCache::default();
+    let body = r#"[{"slug":" core ","organization":{"login":" example-org\n"}}]"#;
+    let t = refresh_my_teams(&with_file("my_teams", body), &mut k)
+        .await
+        .unwrap();
+    assert_eq!(
+        t,
+        [MyTeam {
+            org_login: "example-org".into(),
+            team_slug: "core".into()
+        }]
+    );
+    let st = check_gh(&with_file("viewer", r#"{"login":" octocat "}"#))
+        .await
+        .unwrap();
+    assert_eq!(st.user.as_deref(), Some("octocat"));
+}

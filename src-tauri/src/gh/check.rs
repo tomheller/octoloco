@@ -41,7 +41,7 @@ pub trait GhCache {
 }
 
 /// Safety cap on team pagination (50 x 100 teams).
-const MAX_TEAM_PAGES: u32 = 50;
+pub(crate) const MAX_TEAM_PAGES: u32 = 50;
 
 fn parse_err(what: &str) -> GhError {
     GhError::Parse(format!("missing {what}"))
@@ -90,16 +90,25 @@ pub fn parse_rate_limits(v: &Value) -> Result<Vec<RateSample>, GhError> {
         .collect()
 }
 
+/// Trims a name, then rejects empty results and control characters.
+fn clean_name(s: &str) -> Option<String> {
+    let t = s.trim();
+    (!t.is_empty() && !t.chars().any(char::is_control)).then(|| t.to_string())
+}
+
 pub fn parse_teams(v: &Value) -> Result<Vec<MyTeam>, GhError> {
     let arr = v.as_array().ok_or_else(|| parse_err("team array"))?;
     arr.iter()
         .map(|t| {
-            let slug = t.get("slug").and_then(Value::as_str);
-            let org = t.pointer("/organization/login").and_then(Value::as_str);
+            let slug = t.get("slug").and_then(Value::as_str).and_then(clean_name);
+            let org = t
+                .pointer("/organization/login")
+                .and_then(Value::as_str)
+                .and_then(clean_name);
             match (org, slug) {
-                (Some(o), Some(s)) if !o.is_empty() && !s.is_empty() => Ok(MyTeam {
-                    org_login: o.into(),
-                    team_slug: s.into(),
+                (Some(o), Some(s)) => Ok(MyTeam {
+                    org_login: o,
+                    team_slug: s,
                 }),
                 _ => Err(parse_err("team slug or org")),
             }
@@ -137,8 +146,8 @@ pub async fn check_gh<C: GhClient>(c: &C) -> Result<GhStatus, GhError> {
     let login = viewer
         .get("login")
         .and_then(Value::as_str)
-        .filter(|l| !l.is_empty());
-    st.user = Some(login.ok_or_else(|| parse_err("viewer login"))?.to_string());
+        .and_then(clean_name);
+    st.user = Some(login.ok_or_else(|| parse_err("viewer login"))?);
     st.rate_limits = parse_rate_limits(&c.rate_limit().await?)?;
     Ok(st)
 }
