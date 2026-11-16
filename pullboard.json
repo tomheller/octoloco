@@ -56,7 +56,27 @@
         "src-tauri/Cargo.toml",
         "package.json",
         ".github/",
-        "scripts/"
+        "scripts/",
+        "index.html",
+        "vite.config.ts",
+        "svelte.config.js",
+        "tsconfig.json",
+        "pnpm-lock.yaml",
+        ".gitignore",
+        "src-tauri/Cargo.lock",
+        "src-tauri/build.rs",
+        "src-tauri/capabilities/",
+        "src-tauri/icons/",
+        "src-tauri/.gitignore",
+        "src/App.svelte",
+        "src/main.ts",
+        "src/lib/bindings.ts",
+        "src-tauri/src/db/mod.rs",
+        "src-tauri/src/gh/mod.rs",
+        "src-tauri/src/sync/mod.rs",
+        "src-tauri/src/inbox/mod.rs",
+        "src-tauri/src/git/mod.rs",
+        "src-tauri/src/settings.rs"
       ]
     },
     "data": {
