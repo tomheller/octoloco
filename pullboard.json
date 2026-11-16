@@ -68,15 +68,7 @@
         "src-tauri/capabilities/",
         "src-tauri/icons/",
         "src-tauri/.gitignore",
-        "src/App.svelte",
-        "src/main.ts",
-        "src/lib/bindings.ts",
-        "src-tauri/src/db/mod.rs",
-        "src-tauri/src/gh/mod.rs",
-        "src-tauri/src/sync/mod.rs",
-        "src-tauri/src/inbox/mod.rs",
-        "src-tauri/src/git/mod.rs",
-        "src-tauri/src/settings.rs"
+        "src/lib/bindings.ts"
       ]
     },
     "data": {
