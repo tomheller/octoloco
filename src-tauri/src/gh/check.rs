@@ -1,7 +1,10 @@
 //! Auth/scopes check, rate-limit samples and team parsing. Plain async
 //! functions over `GhClient`; the app lane exposes them later (item #11).
 
-use super::{client::GhClient, error::GhError};
+use super::{
+    client::{GhClient, TEAMS_PAGE_SIZE},
+    error::GhError,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
@@ -37,6 +40,9 @@ pub trait GhCache {
     fn log_rate_limits(&mut self, samples: &[RateSample]);
 }
 
+/// Safety cap on team pagination (50 x 100 teams).
+const MAX_TEAM_PAGES: u32 = 50;
+
 fn parse_err(what: &str) -> GhError {
     GhError::Parse(format!("missing {what}"))
 }
@@ -47,9 +53,17 @@ pub fn parse_scopes(auth_status: &str) -> Vec<String> {
     let Some(line) = auth_status.lines().find(|l| l.contains("Token scopes:")) else {
         return Vec::new();
     };
-    line.split('\'')
+    // An unterminated quote (odd number of quotes) drops the dangling
+    // segment, so a truncated `'read:org` never counts as read:org.
+    let mut parts: Vec<&str> = line.split('\'').collect();
+    if parts.len().is_multiple_of(2) {
+        parts.pop();
+    }
+    parts
+        .into_iter()
         .skip(1)
         .step_by(2)
+        .filter(|x| !x.is_empty())
         .map(String::from)
         .collect()
 }
@@ -83,7 +97,7 @@ pub fn parse_teams(v: &Value) -> Result<Vec<MyTeam>, GhError> {
             let slug = t.get("slug").and_then(Value::as_str);
             let org = t.pointer("/organization/login").and_then(Value::as_str);
             match (org, slug) {
-                (Some(o), Some(s)) => Ok(MyTeam {
+                (Some(o), Some(s)) if !o.is_empty() && !s.is_empty() => Ok(MyTeam {
                     org_login: o.into(),
                     team_slug: s.into(),
                 }),
@@ -120,7 +134,10 @@ pub async fn check_gh<C: GhClient>(c: &C) -> Result<GhStatus, GhError> {
     }
     st.has_read_org = st.scopes.iter().any(|s| s == "read:org");
     let viewer = c.viewer().await?;
-    let login = viewer.get("login").and_then(Value::as_str);
+    let login = viewer
+        .get("login")
+        .and_then(Value::as_str)
+        .filter(|l| !l.is_empty());
     st.user = Some(login.ok_or_else(|| parse_err("viewer login"))?.to_string());
     st.rate_limits = parse_rate_limits(&c.rate_limit().await?)?;
     Ok(st)
@@ -131,9 +148,18 @@ pub async fn refresh_my_teams<C: GhClient, K: GhCache>(
     c: &C,
     k: &mut K,
 ) -> Result<Vec<MyTeam>, GhError> {
-    let teams = parse_teams(&c.my_teams().await?)?;
-    k.replace_my_teams(&teams);
-    Ok(teams)
+    // Fetch every page first; nothing is cached unless all pages parse.
+    let mut teams = Vec::new();
+    for page in 1..=MAX_TEAM_PAGES {
+        let batch = parse_teams(&c.my_teams(page).await?)?;
+        let full = batch.len() >= TEAMS_PAGE_SIZE;
+        teams.extend(batch);
+        if !full {
+            k.replace_my_teams(&teams);
+            return Ok(teams);
+        }
+    }
+    Err(GhError::Parse("too many team pages".into()))
 }
 
 /// Sample rate limits and hand them to the cache.

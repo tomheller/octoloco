@@ -50,7 +50,7 @@ impl GhClient for Failing {
     async fn rate_limit(&self) -> Result<Value, GhError> {
         Err((self.0)())
     }
-    async fn my_teams(&self) -> Result<Value, GhError> {
+    async fn my_teams(&self, _page: u32) -> Result<Value, GhError> {
         Err((self.0)())
     }
 }
@@ -186,9 +186,9 @@ impl GhClient for FailOne {
         self.gate("rate_limit")?;
         self.inner.rate_limit().await
     }
-    async fn my_teams(&self) -> Result<Value, GhError> {
+    async fn my_teams(&self, page: u32) -> Result<Value, GhError> {
         self.gate("my_teams")?;
-        self.inner.my_teams().await
+        self.inner.my_teams(page).await
     }
 }
 
@@ -359,4 +359,94 @@ async fn wrong_shape_viewer_is_parse() {
     }
     let st = check_gh(&fixture()).await.unwrap();
     assert_eq!(st.user.as_deref(), Some("octocat"));
+}
+
+fn team_page(from: usize, n: usize) -> String {
+    let items: Vec<Value> = (from..from + n)
+        .map(|i| json!({"slug": format!("team-{i}"), "organization": {"login": "example-org"}}))
+        .collect();
+    serde_json::to_string(&items).unwrap()
+}
+
+#[tokio::test]
+async fn teams_are_fetched_across_pages() {
+    use crate::gh::client::TEAMS_PAGE_SIZE as N;
+    let mut c = fixture();
+    c.files.insert("my_teams".into(), team_page(0, N));
+    c.files.insert("my_teams_2".into(), team_page(N, 5));
+    let mut k = MemCache::default();
+    let teams = refresh_my_teams(&c, &mut k).await.unwrap();
+    assert_eq!(teams.len(), N + 5);
+    assert_eq!(k.teams, teams);
+    assert_eq!(teams[N].team_slug, format!("team-{N}"));
+    // A missing second page is an error and nothing is cached.
+    let mut c = fixture();
+    c.files.insert("my_teams".into(), team_page(0, N));
+    let mut k = MemCache::default();
+    assert!(is_parse(refresh_my_teams(&c, &mut k).await));
+    assert!(k.teams.is_empty());
+    // A bad second page leaves the cache untouched.
+    let mut c = fixture();
+    c.files.insert("my_teams".into(), team_page(0, N));
+    c.files
+        .insert("my_teams_2".into(), r#"[{"slug":"x"}]"#.into());
+    let old = vec![MyTeam {
+        org_login: "old".into(),
+        team_slug: "keep".into(),
+    }];
+    let mut k = MemCache {
+        teams: old.clone(),
+        samples: Vec::new(),
+    };
+    assert!(is_parse(refresh_my_teams(&c, &mut k).await));
+    assert_eq!(k.teams, old);
+}
+
+#[tokio::test]
+async fn empty_names_are_parse_and_never_cached() {
+    let old = vec![MyTeam {
+        org_login: "old".into(),
+        team_slug: "keep".into(),
+    }];
+    let bodies = [
+        r#"[{"slug":"","organization":{"login":"o"}}]"#,
+        r#"[{"slug":"a","organization":{"login":""}}]"#,
+        r#"[{"slug":"ok","organization":{"login":"o"}},{"slug":"","organization":{"login":""}}]"#,
+    ];
+    for body in bodies {
+        let mut k = MemCache {
+            teams: old.clone(),
+            samples: Vec::new(),
+        };
+        assert!(
+            is_parse(refresh_my_teams(&with_file("my_teams", body), &mut k).await),
+            "{body}"
+        );
+        assert_eq!(k.teams, old, "{body}");
+    }
+    for body in [r#"{"login":""}"#] {
+        assert!(
+            is_parse(check_gh(&with_file("viewer", body)).await),
+            "{body}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn unterminated_scope_quote_is_not_read_org() {
+    let cases = [
+        ("  - Token scopes: 'repo', 'read:org", vec!["repo"], false),
+        ("  - Token scopes: 'read:org", vec![], false),
+        (
+            "  - Token scopes: 'repo', 'read:org'",
+            vec!["repo", "read:org"],
+            true,
+        ),
+    ];
+    for (text, scopes, want) in cases {
+        let c = with_file("auth_status", text);
+        let st = check_gh(&c).await.unwrap();
+        assert_eq!(st.scopes, scopes, "{text}");
+        assert_eq!(st.has_read_org, want, "{text}");
+    }
 }
