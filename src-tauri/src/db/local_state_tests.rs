@@ -134,20 +134,71 @@ fn done_pr_resurfaces_by_me_and_muted_bots_table() {
         },
     ];
     for c in cases {
-        let conn = open_in_memory().unwrap();
+        let mut conn = open_in_memory().unwrap();
         seed(&conn);
         set_muted(&conn, c.muted);
         add_event(&conn, "E1", c.actor, c.is_bot);
-        let ids = inbox_ids(&conn, c.me).unwrap();
+        let ids = inbox_ids_on_writer(&mut conn, c.me).unwrap();
         assert_eq!(ids.contains(&"PR1".to_string()), c.visible, "{}", c.name);
     }
 }
 
 #[test]
 fn me_is_rebound_per_call() {
+    let mut conn = open_in_memory().unwrap();
+    seed(&conn);
+    add_event(&conn, "E1", "bob", 0);
+    assert_eq!(inbox_ids_on_writer(&mut conn, "alice").unwrap().len(), 1);
+    assert!(inbox_ids_on_writer(&mut conn, "bob").unwrap().is_empty());
+}
+
+#[test]
+fn no_me_row_means_nothing_resurfaces() {
     let conn = open_in_memory().unwrap();
     seed(&conn);
     add_event(&conn, "E1", "bob", 0);
-    assert_eq!(inbox_ids(&conn, "alice").unwrap().len(), 1);
-    assert!(inbox_ids(&conn, "bob").unwrap().is_empty());
+    let n: i64 = conn
+        .query_row("SELECT count(*) FROM v_inbox", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn empty_me_is_refused() {
+    let mut conn = open_in_memory().unwrap();
+    seed(&conn);
+    for me in ["", "  "] {
+        assert!(matches!(
+            inbox_ids_on_writer(&mut conn, me),
+            Err(DbError::MissingMe)
+        ));
+    }
+}
+
+#[test]
+fn db_inbox_ids_never_writes_me_on_a_reader() {
+    let dir = std::env::temp_dir().join(format!("octoloco-me-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = Db::open(&dir.join("t.db")).unwrap();
+    db.write(|c| {
+        seed(c);
+        add_event(c, "E1", "bob", 0);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(db.inbox_ids("alice").unwrap(), vec!["PR1".to_string()]);
+    assert!(db.inbox_ids("bob").unwrap().is_empty());
+    // A reader connection is read-only for me: it sees the writer's last row
+    // but inbox_ids itself never wrote through it (writes would fail on conflict-free path).
+    let me: String = db
+        .read(|c| Ok(c.query_row("SELECT login FROM me", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(me, "bob");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn migration_comment_no_longer_claims_schema_sql() {
+    let src = include_str!("mod.rs");
+    assert!(!src.contains("minus its PRAGMAs"));
 }
