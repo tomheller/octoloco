@@ -267,3 +267,67 @@ async fn read_org_flag_follows_scopes() {
         assert_eq!(st.has_read_org, want, "{text}");
     }
 }
+
+fn with_file(key: &str, body: &str) -> FixtureGhClient {
+    let mut c = fixture();
+    c.files.insert(key.into(), body.into());
+    c
+}
+
+fn is_parse<T: std::fmt::Debug>(r: Result<T, GhError>) -> bool {
+    matches!(r, Err(GhError::Parse(_)))
+}
+
+/// Valid JSON in the wrong shape must be Err(Parse), never a defaulted Ok,
+/// and a failed teams refresh must leave the cache untouched.
+#[tokio::test]
+async fn wrong_shape_teams_is_parse_and_keeps_cache() {
+    let bodies = [
+        r#"[{"slug":"a"}]"#,
+        r#"[{"organization":{"login":"o"}}]"#,
+        "null",
+        r#""teams""#,
+        r#"{"slug":"a"}"#,
+        "[1]",
+        r#"[{"slug":1,"organization":{"login":"o"}}]"#,
+    ];
+    let old = vec![MyTeam {
+        org_login: "old".into(),
+        team_slug: "keep".into(),
+    }];
+    for body in bodies {
+        let mut k = MemCache {
+            teams: old.clone(),
+            samples: Vec::new(),
+        };
+        let r = refresh_my_teams(&with_file("my_teams", body), &mut k).await;
+        assert!(is_parse(r), "{body}");
+        assert_eq!(k.teams, old, "cache wiped by {body}");
+    }
+}
+
+#[tokio::test]
+async fn wrong_shape_rate_limit_is_parse_everywhere() {
+    let r = |res: &str| format!(r#"{{"resources":{res}}}"#);
+    let bodies = [
+        "{}".to_string(),
+        "null".into(),
+        r#""x""#.into(),
+        "[]".into(),
+        r#"{"resources":null}"#.into(),
+        r(
+            r#"{"core":{"limit":5000,"remaining":-1,"reset":1},"graphql":{"limit":5,"remaining":1,"reset":1},"search":{"limit":5,"remaining":1,"reset":1}}"#,
+        ),
+        r(r#"{"core":{"limit":5000,"remaining":1,"reset":1}}"#),
+    ];
+    for body in bodies {
+        let c = with_file("rate_limit", &body);
+        assert!(is_parse(check_gh(&c).await), "check_gh {body}");
+        let mut k = MemCache::default();
+        assert!(
+            is_parse(sample_rate_limits(&c, &mut k).await),
+            "sample {body}"
+        );
+        assert!(k.samples.is_empty(), "logged {body}");
+    }
+}
