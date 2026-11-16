@@ -29,12 +29,20 @@
       "route": "strong"
     },
     {
-      "contains": "codex",
+      "contains": "opus",
       "route": "strong"
     },
     {
-      "contains": "opus",
-      "route": "strong"
+      "contains": "codex",
+      "route": "mid"
+    },
+    {
+      "contains": "gemini",
+      "route": "light"
+    },
+    {
+      "contains": "agy",
+      "route": "light"
     }
   ],
   "agents": {
