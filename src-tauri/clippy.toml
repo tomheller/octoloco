@@ -1,0 +1,8 @@
+# Process-wide environment changes race with parallel tests and leak between
+# them, so no code (tests included) may mutate the environment. Pass an explicit
+# environment map instead. A lint catches every spelling, unlike a text search.
+disallowed-methods = [
+    { path = "std::env::set_var", reason = "mutates the process environment; pass an explicit environment instead" },
+    { path = "std::env::remove_var", reason = "mutates the process environment; pass an explicit environment instead" },
+    { path = "std::env::set_current_dir", reason = "mutates process-wide state; pass explicit paths instead" },
+]
