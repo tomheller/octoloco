@@ -28,6 +28,8 @@ pub enum DbError {
     Pool(#[from] r2d2::Error),
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("no me login given; the inbox cannot be computed")]
+    MissingMe,
     #[error("writer lock poisoned")]
     Poisoned,
 }
@@ -36,9 +38,12 @@ pub type DbResult<T> = Result<T, DbError>;
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
 
-/// All migrations in order. Migration 0001 is `docs/schema.sql` minus its PRAGMAs.
+/// All migrations in order. Pragmas live in connection setup, not in migrations.
 pub fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("../../migrations/0001_init.sql"))])
+    Migrations::new(vec![
+        M::up(include_str!("../../migrations/0001_init.sql")),
+        M::up(include_str!("../../migrations/0002_inbox_requires_me.sql")),
+    ])
 }
 
 /// Applies pragmas that must be set on every connection.
@@ -69,7 +74,8 @@ impl Db {
         migrate(&mut writer)?;
         let manager = SqliteConnectionManager::file(path).with_init(|c| {
             c.busy_timeout(BUSY_TIMEOUT)?;
-            c.pragma_update(None, "foreign_keys", true)
+            c.pragma_update(None, "foreign_keys", true)?;
+            c.pragma_update(None, "query_only", true) // readers can never write
         });
         let readers = Pool::builder().max_size(4).build(manager)?;
         Ok(Self {
@@ -100,7 +106,7 @@ pub fn open_in_memory() -> DbResult<Connection> {
 }
 
 /// Sets the viewing user that `v_inbox` compares event actors against.
-pub fn set_me(conn: &Connection, login: &str) -> DbResult<()> {
+fn set_me(conn: &Connection, login: &str) -> DbResult<()> {
     conn.execute(
         "INSERT INTO me (id, login) VALUES (1, ?1)
          ON CONFLICT(id) DO UPDATE SET login = excluded.login",
@@ -109,11 +115,27 @@ pub fn set_me(conn: &Connection, login: &str) -> DbResult<()> {
     Ok(())
 }
 
-/// Node ids visible in the inbox for `me`, ordered by id. Binds `me` for the
-/// caller so no one reads a stale value.
-pub fn inbox_ids(conn: &Connection, me: &str) -> DbResult<Vec<String>> {
-    set_me(conn, me)?;
-    let mut stmt = conn.prepare("SELECT node_id FROM v_inbox ORDER BY node_id")?;
-    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+/// Node ids visible in the inbox for `me`. Sets `me` and reads in one
+/// transaction on the given (writer) connection, so callers with different
+/// `me` values cannot interleave. Refuses an empty `me`.
+pub fn inbox_ids_on_writer(conn: &mut Connection, me: &str) -> DbResult<Vec<String>> {
+    if me.trim().is_empty() {
+        return Err(DbError::MissingMe);
+    }
+    let tx = conn.transaction()?;
+    set_me(&tx, me)?;
+    let ids = {
+        let mut stmt = tx.prepare("SELECT node_id FROM v_inbox ORDER BY node_id")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    tx.commit()?;
+    Ok(ids)
+}
+
+impl Db {
+    /// Inbox ids for `me`; the `me` row is only ever written on the writer connection.
+    pub fn inbox_ids(&self, me: &str) -> DbResult<Vec<String>> {
+        self.write(|c| inbox_ids_on_writer(c, me))
+    }
 }
