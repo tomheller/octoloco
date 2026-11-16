@@ -124,10 +124,25 @@ fn check_header(h: &str) -> Result<(), GhError> {
     Ok(())
 }
 
-/// Only github.com and GitHub Enterprise Cloud hosts (`*.ghe.com`).
+/// A strict DNS name: only [a-z0-9.-], no empty label (so no leading,
+/// trailing or doubled dot) and no label starting or ending with '-'.
+fn strict_dns(h: &str) -> bool {
+    !h.is_empty()
+        && h.split('.').all(|l| {
+            !l.is_empty()
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        })
+}
+
+/// Only exactly github.com or api.github.com (single account in v1).
+/// The host is lower-cased first; anything that is not a strict DNS name
+/// (`?`, `#`, `;`, `@`, `:`, `%`, spaces ...) is refused before comparing.
 fn host_ok(h: &str) -> bool {
     let h = h.to_ascii_lowercase();
-    h == "github.com" || h.ends_with(".github.com") || h.ends_with(".ghe.com")
+    strict_dns(&h) && matches!(h.as_str(), "github.com" | "api.github.com")
 }
 
 fn check_endpoint(ep: &str) -> Result<(), GhError> {
@@ -245,7 +260,41 @@ mod tests {
             ("api --hostname=evil.com user", false),
             ("api https://api.github.com/user", true),
             ("api --hostname github.com user", true),
-            ("api --hostname acme.ghe.com user", true),
+            ("api --hostname acme.ghe.com user", false),
+            ("api --hostname api.github.com user", true),
+            ("api --hostname GITHUB.COM user", true),
+            ("api --hostname=GitHub.com user", true),
+            ("api --hostname foo.github.com user", false),
+            ("api --hostname evil.example?.github.com user", false),
+            ("api --hostname=evil.example?.github.com user", false),
+            ("api --hostname evil.example#.github.com user", false),
+            ("api --hostname=evil.example#.github.com user", false),
+            ("api --hostname evil.example;.github.com user", false),
+            ("api --hostname=evil.example;.github.com user", false),
+            ("api --hostname ?x.ghe.com user", false),
+            ("api --hostname=?x.ghe.com user", false),
+            ("api --hostname .github.com user", false),
+            ("api --hostname=.github.com user", false),
+            ("api --hostname github.com. user", false),
+            ("api --hostname github.com:443 user", false),
+            ("api --hostname evilgithub.com user", false),
+            ("api --hostname=evilgithub.com user", false),
+            ("api --hostname evil.ghe.com user", false),
+            ("api --hostname github.com.evil.example user", false),
+            ("api --hostname=github.com.evil.example user", false),
+            ("api https://evil.example?.github.com/user", false),
+            ("api https://evil.example#.github.com/user", false),
+            ("api https://evil.example;.github.com/user", false),
+            ("api https://evilgithub.com/user", false),
+            ("api https://evil.ghe.com/user", false),
+            ("api https://evil.example@api.github.com/user", false),
+            ("api https://api.github.com:443/user", false),
+            ("api https://.github.com/user", false),
+            ("api https://foo.github.com/user", false),
+            ("api https://github.com?x=1", true),
+            ("api https://api.github.com#frag", true),
+            ("api https://api.github.com;x/user", false),
+            ("api https://github.com/user", true),
             ("api -H Accept:application/json user", true),
             // fields and bodies on REST
             ("api repos/a/b/issues -f title=x", false),
