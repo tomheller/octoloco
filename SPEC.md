@@ -16,10 +16,10 @@ Write each requirement as one row under its section, in this format. The fence k
 ## K · Constraints
 
 ## R · Hard rules
-- R1 [draft, must] The app never changes GitHub state: only allow-listed read operations run, and mutations or non-GET `gh api` calls are rejected. | gate: src-tauri/src/gh/allowlist.rs
-- R2 [draft, must] `gh` and `git` are spawned with argument arrays, never through a shell string. | gate: src-tauri/src/gh/runner.rs
-- R3 [draft, must] Tokens and credentials are never logged or read directly; all auth goes through `gh`.
-- R4 [draft, must] The UI renders from SQLite only; `gh`/network work happens in background tasks.
+- R1 [approved, must] The app never changes GitHub state: only allow-listed read operations run, and mutations or non-GET `gh api` calls are rejected. | gate: src-tauri/src/gh/allowlist.rs
+- R2 [approved, must] `gh` and `git` are spawned with argument arrays, never through a shell string. | gate: src-tauri/src/gh/runner.rs
+- R3 [approved, must] Tokens and credentials are never logged or read directly; all auth goes through `gh`. | gate: review
+- R4 [approved, must] The UI renders from SQLite only; `gh`/network work happens in background tasks. | gate: review
 
 ## D · Data
 - D1 [draft, must] Remote data and local state live in separate tables; a re-sync never alters pr_local_state. | gate: src-tauri/src/db/local_state_tests.rs
