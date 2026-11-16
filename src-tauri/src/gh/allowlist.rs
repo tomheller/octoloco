@@ -1,0 +1,225 @@
+//! Read-only allow-list for `gh` (Hard rule 1). Every invocation passes
+//! through `check` before anything is spawned. Only known-good shapes are
+//! accepted; everything else is rejected by default.
+
+use super::error::GhError;
+
+fn deny<T>(why: &str) -> Result<T, GhError> {
+    Err(GhError::Forbidden(why.to_string()))
+}
+
+/// Accepts exactly `gh auth status` and well-formed read-only `gh api` calls.
+pub fn check(args: &[String]) -> Result<(), GhError> {
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a.as_slice() {
+        ["auth", "status"] => Ok(()),
+        ["api", rest @ ..] => check_api(rest),
+        _ => deny("command is not on the allow-list"),
+    }
+}
+
+/// Flags that take a value we do not need to inspect.
+const VALUE_FLAGS: &[&str] = &[
+    "-H",
+    "--header",
+    "-q",
+    "--jq",
+    "-t",
+    "--template",
+    "-p",
+    "--preview",
+    "--hostname",
+    "--cache",
+];
+/// Flags that take no value.
+const BOOL_FLAGS: &[&str] = &[
+    "-i",
+    "--include",
+    "--paginate",
+    "--slurp",
+    "--silent",
+    "--verbose",
+];
+
+fn check_api(rest: &[&str]) -> Result<(), GhError> {
+    let mut endpoint: Option<&str> = None;
+    let mut raw: Vec<&str> = Vec::new();
+    let mut typed: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < rest.len() {
+        let tok = rest[i];
+        i += 1;
+        if !tok.starts_with('-') {
+            if endpoint.replace(tok).is_some() {
+                return deny("more than one gh api endpoint");
+            }
+            continue;
+        }
+        // Split `--flag=value`; short flags never carry an attached value.
+        let (name, inline) = match tok.split_once('=') {
+            Some((n, v)) if tok.starts_with("--") => (n, Some(v)),
+            _ => (tok, None),
+        };
+        if BOOL_FLAGS.contains(&name) {
+            if inline.is_some() {
+                return deny("unexpected value on a boolean flag");
+            }
+            continue;
+        }
+        if !(VALUE_FLAGS.contains(&name)
+            || matches!(
+                name,
+                "-X" | "--method" | "-f" | "--raw-field" | "-F" | "--field"
+            ))
+        {
+            return deny("unknown or combined gh api flag");
+        }
+        let value = match inline {
+            Some(v) => v,
+            None => {
+                let Some(v) = rest.get(i) else {
+                    return deny("flag is missing its value");
+                };
+                i += 1;
+                v
+            }
+        };
+        match name {
+            "-X" | "--method" if !value.eq_ignore_ascii_case("GET") => {
+                return deny("non-GET gh api method");
+            }
+            "-f" | "--raw-field" => raw.push(value),
+            "-F" | "--field" => typed.push(value),
+            _ => {}
+        }
+    }
+    let Some(ep) = endpoint else {
+        return deny("gh api without an endpoint");
+    };
+    if ep.trim_start_matches('/') != "graphql" {
+        if !raw.is_empty() || !typed.is_empty() {
+            return deny("-f/-F fields imply POST");
+        }
+        return Ok(());
+    }
+    check_graphql(&raw, &typed)
+}
+
+/// GraphQL is POST on the wire but read-only here: one inline query, no files.
+fn check_graphql(raw: &[&str], typed: &[&str]) -> Result<(), GhError> {
+    let key = |f: &str| f.split_once('=').map(|(k, _)| k.to_string());
+    let mut queries = Vec::new();
+    for f in raw.iter().chain(typed) {
+        let Some((k, v)) = f.split_once('=') else {
+            return deny("graphql field without a value");
+        };
+        if v.starts_with('@') {
+            return deny("graphql field reads a file");
+        }
+        if k == "query" {
+            queries.push(*f);
+        }
+    }
+    if typed.iter().any(|f| key(f).as_deref() == Some("query")) {
+        return deny("graphql query must be an inline -f field");
+    }
+    let [q] = queries.as_slice() else {
+        return deny("graphql needs exactly one inline query");
+    };
+    if q.to_ascii_lowercase().contains("mutation") {
+        return deny("graphql mutation");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn table() {
+        let cases: &[(&str, bool)] = &[
+            // accepted
+            ("auth status", true),
+            ("api user", true),
+            ("api rate_limit", true),
+            ("api user/teams", true),
+            ("api -X GET user", true),
+            ("api --method=gEt user", true),
+            ("api --method get user", true),
+            ("api -H Accept:x --jq .login user", true),
+            ("api --paginate -i user/teams", true),
+            ("api graphql -f query=query{viewer{login}}", true),
+            ("api graphql -F n=1 -f query=query{viewer{login}}", true),
+            // methods
+            ("api -X POST repos/a/b/issues", false),
+            ("api -xpost repos/a/b/issues", false),
+            ("api -XPOST repos/a/b/issues", false),
+            ("api -XDELETE repos/a/b", false),
+            ("api --method=POST repos/a/b", false),
+            ("api --method post repos/a/b", false),
+            ("api --method PATCH repos/a/b", false),
+            ("api --method=PUT repos/a/b", false),
+            ("api -iXPOST repos/a/b/issues", false),
+            ("api -iX POST repos/a/b/issues", false),
+            ("api -XGET user", false),
+            // fields and bodies on REST
+            ("api repos/a/b/issues -f title=x", false),
+            ("api repos/a/b/issues -F title=x", false),
+            ("api repos/a/b/issues --field title=x", false),
+            ("api repos/a/b/issues --raw-field title=x", false),
+            ("api repos/a/b/issues -ftitle=x", false),
+            ("api -H graphql repos/a/b/issues -f title=x", false),
+            ("api --jq graphql repos/a/b/issues -F title=x", false),
+            ("api user --input body.json", false),
+            ("api repos/a/b/issues --input=b.json", false),
+            ("api user --input", false),
+            ("api user --bogus", false),
+            ("api user -H", false),
+            ("api user other", false),
+            ("api", false),
+            // graphql
+            ("api graphql -f query=mutation{x}", false),
+            ("api graphql -f query=MuTaTiOn{x}", false),
+            ("api graphql -f query=#mutation query{a}", false),
+            ("api graphql -f query=fragment_on_X_mutation{a}", false),
+            ("api graphql -F query=@m.graphql", false),
+            ("api graphql -f query=@m.graphql", false),
+            ("api graphql -F query=query{a}", false),
+            ("api graphql -f query=query{a} -f n=@f", false),
+            ("api graphql -f n=1", false),
+            ("api graphql", false),
+            ("api graphql -f query=query{a} -f query=query{b}", false),
+            // commands
+            ("pr merge 1", false),
+            ("pr comment 1", false),
+            ("issue create", false),
+            ("repo delete a/b", false),
+            ("auth token", false),
+            ("auth login", false),
+            ("auth status --show-token", false),
+            ("auth status -t", false),
+            ("auth status; rm", false),
+            ("", false),
+        ];
+        for (cmd, ok) in cases {
+            assert_eq!(check(&v(cmd)).is_ok(), *ok, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn spaces_in_query_are_one_arg() {
+        let a: Vec<String> = ["api", "graphql", "-f", "query=query { viewer { login } }"]
+            .map(String::from)
+            .to_vec();
+        assert!(check(&a).is_ok());
+        let a: Vec<String> = ["api", "graphql", "-f", "query=# x\nmutation { a }"]
+            .map(String::from)
+            .to_vec();
+        assert!(check(&a).is_err());
+    }
+}

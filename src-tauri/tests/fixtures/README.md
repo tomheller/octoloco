@@ -1,0 +1,10 @@
+# gh fixtures
+
+Recorded `gh` JSON used by `FixtureGhClient`. Re-recording is a manual step.
+
+1. Run a read-only call, e.g. `gh api user > viewer.json` or `gh api rate_limit > rate_limit.json`.
+2. Sanitize before committing: replace logins, ids, emails, org and repo names
+   with placeholders (`octocat`, `example-org`), and drop private repo content.
+3. Never commit tokens, `gh auth status` output with token lines, or the gh
+   environment. Check with `git diff` before you commit.
+4. Only record calls the allow-list in `src/gh/allowlist.rs` permits.
