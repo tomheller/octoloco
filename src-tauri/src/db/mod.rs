@@ -74,7 +74,8 @@ impl Db {
         migrate(&mut writer)?;
         let manager = SqliteConnectionManager::file(path).with_init(|c| {
             c.busy_timeout(BUSY_TIMEOUT)?;
-            c.pragma_update(None, "foreign_keys", true)
+            c.pragma_update(None, "foreign_keys", true)?;
+            c.pragma_update(None, "query_only", true) // readers can never write
         });
         let readers = Pool::builder().max_size(4).build(manager)?;
         Ok(Self {
@@ -105,7 +106,7 @@ pub fn open_in_memory() -> DbResult<Connection> {
 }
 
 /// Sets the viewing user that `v_inbox` compares event actors against.
-pub fn set_me(conn: &Connection, login: &str) -> DbResult<()> {
+fn set_me(conn: &Connection, login: &str) -> DbResult<()> {
     conn.execute(
         "INSERT INTO me (id, login) VALUES (1, ?1)
          ON CONFLICT(id) DO UPDATE SET login = excluded.login",

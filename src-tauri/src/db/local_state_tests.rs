@@ -175,25 +175,88 @@ fn empty_me_is_refused() {
     }
 }
 
-#[test]
-fn db_inbox_ids_never_writes_me_on_a_reader() {
-    let dir = std::env::temp_dir().join(format!("octoloco-me-{}", std::process::id()));
+fn temp_db(tag: &str) -> (Db, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("octoloco-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let db = Db::open(&dir.join("t.db")).unwrap();
+    (db, dir)
+}
+
+/// PR1 resurfaces for alice (bob commented); PR2 resurfaces for bob (alice commented).
+fn seed_two(conn: &Connection) {
+    seed(conn);
+    conn.execute_batch(
+        "INSERT INTO pull_request (node_id, repo_id, number, title, url, state, created_at,
+             remote_updated_at, summary_fetched_at)
+           VALUES ('PR2', 1, 2, 't2', 'u', 'OPEN', 't', 't', 't');
+         INSERT INTO pr_derived (pr_id, my_role, bucket, reason, computed_at)
+           VALUES ('PR2', 'REVIEWER', 'NEEDS_ME', 'REVIEW_REQUESTED', 't');
+         INSERT INTO pr_local_state (pr_id, disposition, handled_until)
+           VALUES ('PR2', 'DONE', '2026-01-02T00:00:00Z');
+         INSERT INTO pr_event (id, pr_id, kind, actor_login, occurred_at)
+           VALUES ('E2', 'PR2', 'COMMENT', 'alice', '2026-02-01T00:00:00Z');",
+    )
+    .unwrap();
+    add_event(conn, "E1", "bob", 0);
+}
+
+#[test]
+fn writing_me_on_a_reader_fails_and_leaves_me_unchanged() {
+    let (db, dir) = temp_db("ro");
     db.write(|c| {
-        seed(c);
-        add_event(c, "E1", "bob", 0);
-        Ok(())
+        seed_two(c);
+        set_me(c, "carol")
     })
     .unwrap();
-    assert_eq!(db.inbox_ids("alice").unwrap(), vec!["PR1".to_string()]);
-    assert!(db.inbox_ids("bob").unwrap().is_empty());
-    // A reader connection is read-only for me: it sees the writer's last row
-    // but inbox_ids itself never wrote through it (writes would fail on conflict-free path).
+    let r = db.read(|c| set_me(c, "mallory"));
+    assert!(r.is_err(), "reader accepted a write");
     let me: String = db
         .read(|c| Ok(c.query_row("SELECT login FROM me", [], |r| r.get(0))?))
         .unwrap();
-    assert_eq!(me, "bob");
+    assert_eq!(me, "carol");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn inbox_ids_works_while_a_reader_is_open() {
+    let (db, dir) = temp_db("open");
+    db.write(|c| {
+        seed_two(c);
+        Ok(())
+    })
+    .unwrap();
+    db.read(|_reader| {
+        assert_eq!(db.inbox_ids("alice").unwrap(), vec!["PR1".to_string()]);
+        assert_eq!(db.inbox_ids("bob").unwrap(), vec!["PR2".to_string()]);
+        Ok(())
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn concurrent_callers_each_get_their_own_me() {
+    let (db, dir) = temp_db("race");
+    db.write(|c| {
+        seed_two(c);
+        Ok(())
+    })
+    .unwrap();
+    let db = std::sync::Arc::new(db);
+    let handles: Vec<_> = [("alice", "PR1"), ("bob", "PR2")]
+        .into_iter()
+        .map(|(me, want)| {
+            let db = std::sync::Arc::clone(&db);
+            std::thread::spawn(move || {
+                for _ in 0..200 {
+                    assert_eq!(db.inbox_ids(me).unwrap(), vec![want.to_string()], "{me}");
+                }
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
