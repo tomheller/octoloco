@@ -82,3 +82,9 @@ fn foreign_keys_are_enforced() {
     let r = conn.execute("INSERT INTO org (account_id, login) VALUES (999, 'x')", []);
     assert!(r.is_err());
 }
+
+#[test]
+fn latest_version_covers_all_migrations() {
+    let conn = open_in_memory().unwrap();
+    assert_eq!(version(&conn), 2);
+}
