@@ -88,6 +88,8 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
             "-X" | "--method" if !value.eq_ignore_ascii_case("GET") => {
                 return deny("non-GET gh api method");
             }
+            "-H" | "--header" => check_header(value)?,
+            "--hostname" if !host_ok(value) => return deny("host is not GitHub"),
             "-f" | "--raw-field" => raw.push(value),
             "-F" | "--field" => typed.push(value),
             _ => {}
@@ -96,6 +98,7 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
     let Some(ep) = endpoint else {
         return deny("gh api without an endpoint");
     };
+    check_endpoint(ep)?;
     if ep.trim_start_matches('/') != "graphql" {
         if !raw.is_empty() || !typed.is_empty() {
             return deny("-f/-F fields imply POST");
@@ -103,6 +106,45 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
         return Ok(());
     }
     check_graphql(&raw, &typed)
+}
+
+/// Method-override and credential headers could change the verb or leak auth.
+fn check_header(h: &str) -> Result<(), GhError> {
+    let name = h
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if name.contains("method") || name == "authorization" {
+        return deny("method-override or authorization header");
+    }
+    Ok(())
+}
+
+/// Only github.com and GitHub Enterprise Cloud hosts (`*.ghe.com`).
+fn host_ok(h: &str) -> bool {
+    let h = h.to_ascii_lowercase();
+    h == "github.com" || h.ends_with(".github.com") || h.ends_with(".ghe.com")
+}
+
+fn check_endpoint(ep: &str) -> Result<(), GhError> {
+    let lower = ep.to_ascii_lowercase();
+    if lower.contains("_method") || lower.contains("%5fmethod") {
+        return deny("_method override in endpoint");
+    }
+    if let Some(rest) = lower
+        .strip_prefix("https://")
+        .or(lower.strip_prefix("http://"))
+    {
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if !host_ok(host) {
+            return deny("host is not GitHub");
+        }
+    } else if lower.contains("://") {
+        return deny("unsupported URL scheme");
+    }
+    Ok(())
 }
 
 /// GraphQL is POST on the wire but read-only here: one inline query, no files.
@@ -167,6 +209,25 @@ mod tests {
             ("api -iXPOST repos/a/b/issues", false),
             ("api -iX POST repos/a/b/issues", false),
             ("api -XGET user", false),
+            // overrides and hosts
+            ("api -H X-HTTP-Method-Override:POST user", false),
+            ("api --header x-http-method:DELETE user", false),
+            ("api -H X-Method-Override:PUT user", false),
+            ("api --header=x-method-override:PATCH user", false),
+            ("api -H Authorization:token user", false),
+            ("api user?_method=POST", false),
+            ("api user?a=1&_METHOD=DELETE", false),
+            ("api user?%5Fmethod=POST", false),
+            ("api https://evil.com/user", false),
+            ("api https://github.com@evil.com/user", false),
+            ("api https://api.github.com.evil.com/user", false),
+            ("api ftp://github.com/user", false),
+            ("api --hostname evil.com user", false),
+            ("api --hostname=evil.com user", false),
+            ("api https://api.github.com/user", true),
+            ("api --hostname github.com user", true),
+            ("api --hostname acme.ghe.com user", true),
+            ("api -H Accept:application/json user", true),
             // fields and bodies on REST
             ("api repos/a/b/issues -f title=x", false),
             ("api repos/a/b/issues -F title=x", false),
