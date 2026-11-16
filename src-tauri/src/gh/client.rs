@@ -4,13 +4,17 @@ use super::{error::GhError, runner};
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// Teams requested per page (GitHub's maximum).
+pub const TEAMS_PAGE_SIZE: usize = 100;
+
 #[allow(async_fn_in_trait)]
 pub trait GhClient {
     async fn auth_status(&self) -> Result<String, GhError>;
     async fn viewer(&self) -> Result<Value, GhError>;
     async fn graphql(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError>;
     async fn rate_limit(&self) -> Result<Value, GhError>;
-    async fn my_teams(&self) -> Result<Value, GhError>;
+    /// One page (1-based) of `api user/teams`, `TEAMS_PAGE_SIZE` per page.
+    async fn my_teams(&self, page: u32) -> Result<Value, GhError>;
 }
 
 fn parse(s: &str) -> Result<Value, GhError> {
@@ -48,8 +52,9 @@ impl GhClient for RealGhClient {
     async fn rate_limit(&self) -> Result<Value, GhError> {
         parse(&runner::run(&args(&["api", "rate_limit"])).await?)
     }
-    async fn my_teams(&self) -> Result<Value, GhError> {
-        parse(&runner::run(&args(&["api", "user/teams"])).await?)
+    async fn my_teams(&self, page: u32) -> Result<Value, GhError> {
+        let endpoint = format!("user/teams?per_page={TEAMS_PAGE_SIZE}&page={page}");
+        parse(&runner::run(&args(&["api", &endpoint])).await?)
     }
 }
 
@@ -80,8 +85,14 @@ impl GhClient for FixtureGhClient {
     async fn rate_limit(&self) -> Result<Value, GhError> {
         parse(&self.get("rate_limit")?)
     }
-    async fn my_teams(&self) -> Result<Value, GhError> {
-        parse(&self.get("my_teams")?)
+    async fn my_teams(&self, page: u32) -> Result<Value, GhError> {
+        // Page 1 is "my_teams", later pages "my_teams_2", ...
+        let key = if page <= 1 {
+            "my_teams".to_string()
+        } else {
+            format!("my_teams_{page}")
+        };
+        parse(&self.get(&key)?)
     }
 }
 

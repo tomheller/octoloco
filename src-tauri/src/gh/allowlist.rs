@@ -256,6 +256,7 @@ mod tests {
             ("api graphql?%5Fmethod=POST -f query=query{a}", false),
             ("api --hostname github%2Ecom user", false),
             ("api user/teams?per_page=100", true),
+            ("api user/teams?per_page=100&page=2", true),
             ("api http://api.github.com/user", false),
             ("api HTTP://api.github.com/user", false),
             ("api Http://api.github.com/user", false),
