@@ -89,7 +89,7 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
                 return deny("non-GET gh api method");
             }
             "-H" | "--header" => check_header(value)?,
-            "--hostname" if value.contains('%') || !host_ok(value) => {
+            "--hostname" if value.contains('%') || !instance_ok(value) => {
                 return deny("host is not GitHub");
             }
             "-f" | "--raw-field" => raw.push(value),
@@ -143,6 +143,14 @@ fn strict_dns(h: &str) -> bool {
 fn host_ok(h: &str) -> bool {
     let h = h.to_ascii_lowercase();
     strict_dns(&h) && matches!(h.as_str(), "github.com" | "api.github.com")
+}
+
+/// `--hostname` names the GitHub *instance*: gh prepends `api.` to it, so
+/// only exactly github.com (any case) is allowed; api.github.com would
+/// become api.api.github.com.
+fn instance_ok(h: &str) -> bool {
+    let h = h.to_ascii_lowercase();
+    strict_dns(&h) && h == "github.com"
 }
 
 fn check_endpoint(ep: &str) -> Result<(), GhError> {
@@ -261,7 +269,18 @@ mod tests {
             ("api https://api.github.com/user", true),
             ("api --hostname github.com user", true),
             ("api --hostname acme.ghe.com user", false),
-            ("api --hostname api.github.com user", true),
+            ("api --hostname api.github.com user", false),
+            ("api --hostname=api.github.com user", false),
+            ("api --hostname Api.GitHub.Com user", false),
+            ("api --hostname=API.GITHUB.COM user", false),
+            ("api user --hostname api.github.com", false),
+            ("api user --hostname=api.github.com", false),
+            ("api user --hostname Api.GitHub.Com", false),
+            ("api --hostname gist.github.com user", false),
+            ("api --hostname uploads.github.com user", false),
+            ("api --hostname x.github.com user", false),
+            ("api user --hostname github.com", true),
+            ("api user --hostname=GITHUB.COM", true),
             ("api --hostname GITHUB.COM user", true),
             ("api --hostname=GitHub.com user", true),
             ("api --hostname foo.github.com user", false),
