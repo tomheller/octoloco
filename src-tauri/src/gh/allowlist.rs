@@ -2,7 +2,7 @@
 //! through `check` before anything is spawned. Only known-good shapes are
 //! accepted; everything else is rejected by default.
 
-use super::error::GhError;
+use super::{error::GhError, orgs};
 
 fn deny<T>(why: &str) -> Result<T, GhError> {
     Err(GhError::Forbidden(why.to_string()))
@@ -103,6 +103,9 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
         return deny("gh api without an endpoint");
     };
     check_endpoint(ep)?;
+    if targets_user_orgs(ep) {
+        return check_user_orgs(rest, ep);
+    }
     if ep.trim_start_matches('/') != "graphql" {
         if !raw.is_empty() || !typed.is_empty() {
             return deny("-f/-F fields imply POST");
@@ -110,6 +113,55 @@ fn check_api(rest: &[&str]) -> Result<(), GhError> {
         return Ok(());
     }
     check_graphql(&raw, &typed)
+}
+
+/// True when `ep` names the viewer's-orgs family in any spelling: any case,
+/// a full https URL, extra or `.`/`..` segments, `users/<x>/orgs`, a query
+/// or fragment. Such an endpoint must then be one exact pinned shape.
+fn targets_user_orgs(ep: &str) -> bool {
+    let lower = ep.to_ascii_lowercase();
+    let path = match lower.strip_prefix("https://") {
+        Some(rest) => rest.split_once('/').map_or("", |(_, p)| p),
+        None => lower.as_str(),
+    };
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let mut segs: Vec<&str> = Vec::new();
+    for seg in path.split(['/', '\\']) {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                segs.pop();
+            }
+            s => segs.push(s),
+        }
+    }
+    matches!(segs.first(), Some(&"user") | Some(&"users")) && segs.contains(&"orgs")
+}
+
+/// The viewer's orgs are read only as `user/orgs?per_page=100` or
+/// `user/orgs?per_page=100&page=N` (N in 1..=MAX_ORG_PAGES, digits, no
+/// leading zero), with no flag at all except the pinned
+/// `--hostname github.com` the runner inserts. gh sends such an endpoint
+/// verbatim as a GET to api.github.com (checked offline, gh 2.49.2).
+fn check_user_orgs(rest: &[&str], ep: &str) -> Result<(), GhError> {
+    let shape_ok = match rest {
+        [e] => *e == ep,
+        ["--hostname", h, e] => instance_ok(h) && *e == ep,
+        _ => false,
+    };
+    if !shape_ok {
+        return deny("user/orgs takes no flags");
+    }
+    if ep == orgs::ORGS_FIRST_PAGE {
+        return Ok(());
+    }
+    let page = ep
+        .strip_prefix(orgs::ORGS_FIRST_PAGE)
+        .and_then(|t| t.strip_prefix("&page="));
+    match page {
+        Some(n) if orgs::page_number_ok(n) => Ok(()),
+        _ => deny("user/orgs is not a pinned page shape"),
+    }
 }
 
 /// Method-override and credential headers could change the verb or leak auth.

@@ -7,6 +7,9 @@ pub mod discovery;
 #[cfg(test)]
 mod discovery_tests;
 pub mod error;
+pub mod orgs;
+#[cfg(test)]
+mod orgs_tests;
 #[cfg(test)]
 mod rate_limit_tests;
 pub mod runner;

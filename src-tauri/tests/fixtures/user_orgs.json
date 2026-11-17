@@ -1,0 +1,44 @@
+[
+  {
+    "login": "example-org",
+    "id": 90000001,
+    "node_id": "O_kgDOBVwJAQ",
+    "url": "https://api.github.com/orgs/example-org",
+    "repos_url": "https://api.github.com/orgs/example-org/repos",
+    "events_url": "https://api.github.com/orgs/example-org/events",
+    "hooks_url": "https://api.github.com/orgs/example-org/hooks",
+    "issues_url": "https://api.github.com/orgs/example-org/issues",
+    "members_url": "https://api.github.com/orgs/example-org/members{/member}",
+    "public_members_url": "https://api.github.com/orgs/example-org/public_members{/member}",
+    "avatar_url": "https://avatars.githubusercontent.com/u/90000001?v=4",
+    "description": "Example organization"
+  },
+  {
+    "login": "example-labs",
+    "id": 90000002,
+    "node_id": "O_kgDOBVwJAg",
+    "url": "https://api.github.com/orgs/example-labs",
+    "repos_url": "https://api.github.com/orgs/example-labs/repos",
+    "events_url": "https://api.github.com/orgs/example-labs/events",
+    "hooks_url": "https://api.github.com/orgs/example-labs/hooks",
+    "issues_url": "https://api.github.com/orgs/example-labs/issues",
+    "members_url": "https://api.github.com/orgs/example-labs/members{/member}",
+    "public_members_url": "https://api.github.com/orgs/example-labs/public_members{/member}",
+    "avatar_url": "https://avatars.githubusercontent.com/u/90000002?v=4",
+    "description": null
+  },
+  {
+    "login": "Widget-Co-2",
+    "id": 90000003,
+    "node_id": "O_kgDOBVwJAw",
+    "url": "https://api.github.com/orgs/Widget-Co-2",
+    "repos_url": "https://api.github.com/orgs/Widget-Co-2/repos",
+    "events_url": "https://api.github.com/orgs/Widget-Co-2/events",
+    "hooks_url": "https://api.github.com/orgs/Widget-Co-2/hooks",
+    "issues_url": "https://api.github.com/orgs/Widget-Co-2/issues",
+    "members_url": "https://api.github.com/orgs/Widget-Co-2/members{/member}",
+    "public_members_url": "https://api.github.com/orgs/Widget-Co-2/public_members{/member}",
+    "avatar_url": "https://avatars.githubusercontent.com/u/90000003?v=4",
+    "description": ""
+  }
+]
