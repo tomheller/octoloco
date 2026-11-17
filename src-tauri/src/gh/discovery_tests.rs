@@ -366,6 +366,8 @@ fn parses_recorded_page_into_typed_prs() {
     assert_eq!(
         *pr,
         DiscoveredPr {
+            node_id: "PR_kwDOJx2mQs6Fh3Ka".into(),
+            repo_node_id: "R_kgDOJx2mQs".into(),
             repo_owner: "example-org".into(),
             repo_name: "widgets".into(),
             number: 12,
@@ -667,4 +669,154 @@ async fn graphql_and_rate_errors_propagate_unchanged() {
         let c = Scripted::new(vec![(INV, None, Err(e.clone()))]);
         assert_eq!(discover_org(&c, "example-org").await, Err(e));
     }
+}
+
+// --- S6 clause 1 (#24): the query requests PR and repo node ids; DiscoveredPr carries them ---
+
+#[test]
+fn query_requests_pr_and_repository_node_ids() {
+    // `id` is the first PullRequest field and the repository selects its own id.
+    assert!(SEARCH_QUERY.contains("... on PullRequest { id number title"));
+    assert!(SEARCH_QUERY.contains("repository { id name owner { login } }"));
+    // Still one fixed, read-only, allow-listed template.
+    let args = graphql_args(SEARCH_QUERY, &[("q", INV)]);
+    allowlist::check(&args).expect("query with ids must stay allow-listed");
+}
+
+#[test]
+fn discovered_prs_carry_their_pr_and_repo_node_ids() {
+    let page = parse_page(&fixture("search_involves_1.json")).unwrap();
+    let ids: Vec<(&str, &str)> = page
+        .prs
+        .iter()
+        .map(|p| (p.node_id.as_str(), p.repo_node_id.as_str()))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("PR_kwDOJx2mQs6Fh3Ka", "R_kgDOJx2mQs"),
+            ("PR_kwDOKc9pLw6Ab1Tz", "R_kgDOKc9pLw"),
+        ]
+    );
+    // Ids come from the page, not from a default: change them and they follow.
+    let mut v = fixture("search_involves_1.json");
+    v["data"]["search"]["nodes"][0]["id"] = json!("PR_kwDOZZZZZZ6Zzzzz");
+    v["data"]["search"]["nodes"][0]["repository"]["id"] = json!("R_kgDOZZZZZZ");
+    let pr = &parse_page(&v).unwrap().prs[0];
+    assert_eq!(pr.node_id, "PR_kwDOZZZZZZ6Zzzzz");
+    assert_eq!(pr.repo_node_id, "R_kgDOZZZZZZ");
+}
+
+#[tokio::test]
+async fn discovery_carries_node_ids_across_pages_and_searches() {
+    let d = discover_org(&recorded_org(), "example-org").await.unwrap();
+    let ids = |v: &[DiscoveredPr]| {
+        v.iter()
+            .map(|p| (p.node_id.clone(), p.repo_node_id.clone()))
+            .collect::<Vec<_>>()
+    };
+    let s = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(
+        ids(&d.involves),
+        [
+            s("PR_kwDOJx2mQs6Fh3Ka", "R_kgDOJx2mQs"),
+            s("PR_kwDOKc9pLw6Ab1Tz", "R_kgDOKc9pLw"),
+            s("PR_kwDOJx2mQs6E0qWm", "R_kgDOJx2mQs"),
+        ]
+    );
+    // The same PR found by two searches has the same node id.
+    assert_eq!(
+        ids(&d.review_requested),
+        [s("PR_kwDOJx2mQs6Fh3Ka", "R_kgDOJx2mQs")]
+    );
+}
+
+// --- S6 clause 2 (#24): a missing, empty or non-string PR or repo node id is a typed Parse error ---
+
+#[test]
+fn missing_empty_or_non_string_node_ids_are_parse_errors() {
+    let bad_ids = [
+        ("empty", json!("")),
+        ("blank", json!("   ")),
+        ("null", Value::Null),
+        ("number", json!(42)),
+        ("object", json!({"id": "PR_x"})),
+        ("bool", json!(true)),
+    ];
+    for node in [0usize, 1] {
+        for (name, bad) in &bad_ids {
+            let pr = mutated(|v| v["data"]["search"]["nodes"][node]["id"] = bad.clone());
+            assert!(
+                matches!(parse_page(&pr), Err(GhError::Parse(_))),
+                "PR {node} id {name}"
+            );
+            let repo =
+                mutated(|v| v["data"]["search"]["nodes"][node]["repository"]["id"] = bad.clone());
+            assert!(
+                matches!(parse_page(&repo), Err(GhError::Parse(_))),
+                "repo {node} id {name}"
+            );
+        }
+        let no_pr = mutated(|v| {
+            v["data"]["search"]["nodes"][node]
+                .as_object_mut()
+                .unwrap()
+                .remove("id");
+        });
+        assert!(
+            matches!(parse_page(&no_pr), Err(GhError::Parse(_))),
+            "PR {node} id missing"
+        );
+        let no_repo = mutated(|v| {
+            v["data"]["search"]["nodes"][node]["repository"]
+                .as_object_mut()
+                .unwrap()
+                .remove("id");
+        });
+        assert!(
+            matches!(parse_page(&no_repo), Err(GhError::Parse(_))),
+            "repo {node} id missing"
+        );
+    }
+}
+
+#[tokio::test]
+async fn missing_node_id_on_a_later_page_fails_the_search() {
+    let mut p2 = fixture("search_involves_2.json");
+    p2["data"]["search"]["nodes"][0]["repository"]["id"] = json!("");
+    let c = Scripted::new(vec![
+        (INV, None, Ok(fixture("search_involves_1.json"))),
+        (INV, Some("Y3Vyc29yOjI="), Ok(p2)),
+    ]);
+    assert!(matches!(
+        search_all(&c, "example-org", SearchKind::Involves).await,
+        Err(GhError::Parse(_))
+    ));
+}
+
+// --- S6 clause 3 (#24): recorded fixtures include node ids and still parse ---
+
+#[test]
+fn every_recorded_pr_node_has_realistic_node_ids_and_parses() {
+    let mut prs = 0;
+    for f in [
+        "search_involves_1.json",
+        "search_involves_2.json",
+        "search_review_requested.json",
+        "search_author.json",
+    ] {
+        let raw = fixture(f);
+        let parsed = parse_page(&raw).unwrap_or_else(|e| panic!("{f}: {e:?}"));
+        let nodes = raw["data"]["search"]["nodes"].as_array().unwrap();
+        assert_eq!(nodes.len(), parsed.prs.len(), "{f}");
+        for (n, pr) in nodes.iter().zip(&parsed.prs) {
+            let id = n["id"].as_str().expect("recorded PR id");
+            let rid = n["repository"]["id"].as_str().expect("recorded repo id");
+            assert!(id.starts_with("PR_kwDO") && id.len() > 7, "{f}: {id}");
+            assert!(rid.starts_with("R_kgDO") && rid.len() > 6, "{f}: {rid}");
+            assert_eq!((pr.node_id.as_str(), pr.repo_node_id.as_str()), (id, rid));
+            prs += 1;
+        }
+    }
+    assert_eq!(prs, 4, "four recorded PR nodes across the fixtures");
 }

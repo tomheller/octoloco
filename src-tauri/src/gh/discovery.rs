@@ -14,13 +14,14 @@ pub const MAX_PAGES: usize = 1000 / PAGE_SIZE;
 
 /// The one GraphQL template discovery sends. Read-only `query`, two
 /// variables: `$q` (the search string) and `$after` (the page cursor).
+/// `id` and `repository { id }` are the GraphQL node ids the db keys on.
 pub const SEARCH_QUERY: &str = "query($q: String!, $after: String) { \
 search(type: ISSUE, first: 50, query: $q, after: $after) { \
 pageInfo { hasNextPage endCursor } \
 nodes { ... on PullRequest { \
-number title url state isDraft createdAt updatedAt \
+id number title url state isDraft createdAt updatedAt \
 author { login } \
-repository { name owner { login } } \
+repository { id name owner { login } } \
 labels(first: 50) { nodes { name color } } \
 reviewRequests(first: 50) { nodes { requestedReviewer { \
 __typename ... on User { login } ... on Bot { login } \
@@ -151,6 +152,10 @@ pub enum Reviewer {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoveredPr {
+    /// The PR's GraphQL node id (e.g. `PR_kwDO...`); never empty.
+    pub node_id: String,
+    /// The repository's GraphQL node id (e.g. `R_kgDO...`); never empty.
+    pub repo_node_id: String,
     pub repo_owner: String,
     pub repo_name: String,
     pub number: u64,
@@ -200,8 +205,18 @@ struct PageInfo {
 struct Login {
     login: String,
 }
+/// A GraphQL node id: must be present, a string, and non-empty.
+fn node_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let s = String::deserialize(d)?;
+    if s.trim().is_empty() {
+        return Err(serde::de::Error::custom("empty node id"));
+    }
+    Ok(s)
+}
 #[derive(Deserialize)]
 struct Repo {
+    #[serde(deserialize_with = "node_id")]
+    id: String,
     name: String,
     owner: Login,
 }
@@ -226,6 +241,8 @@ enum WireReviewer {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WirePr {
+    #[serde(deserialize_with = "node_id")]
+    id: String,
     number: u64,
     title: String,
     url: String,
@@ -257,6 +274,8 @@ impl From<WirePr> for DiscoveredPr {
             })
             .collect();
         DiscoveredPr {
+            node_id: w.id,
+            repo_node_id: w.repository.id,
             repo_owner: w.repository.owner.login,
             repo_name: w.repository.name,
             number: w.number,

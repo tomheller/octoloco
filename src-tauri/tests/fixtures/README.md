@@ -15,3 +15,10 @@ Recorded `gh` JSON used by `FixtureGhClient`. Re-recording is a manual step.
 -F q=<search string> [-F after=<cursor>]`, sanitized to `example-org`
 placeholders: `search_involves_1/2.json` (two pages joined by a cursor),
 `search_review_requested.json` and `search_author.json` (empty).
+
+Each PR node carries its GraphQL node `id` and `repository { id }` (the keys
+the db upserts on). They are sanitized but keep GitHub's real shape:
+`PR_kwDO...` for pull requests and `R_kgDO...` for repositories, with the same
+PR or repo keeping the same id across pages (PR 12 appears in both
+`search_involves_1.json` and `search_review_requested.json`). Re-recordings
+must keep these fields; a missing or empty id fails `parse_page`.
