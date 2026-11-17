@@ -265,3 +265,159 @@ fn migration_comment_no_longer_claims_schema_sql() {
     let src = include_str!("mod.rs");
     assert!(!src.contains("minus its PRAGMAs"));
 }
+
+mod discovery_resync {
+    //! D1 through the real discovery writer: remote changes never reach pr_local_state.
+
+    use super::super::discovery::{
+        DiscoveryBatch, LabelRow, ParticipantRow, PrRow, RepoRow, UserRole, upsert_discovery,
+    };
+    use super::*;
+
+    fn pr(node: &str, number: i64, title: &str, sha: &str, state: &str) -> PrRow {
+        PrRow {
+            node_id: node.into(),
+            repo_node_id: "R1".into(),
+            number,
+            title: title.into(),
+            body: None,
+            url: "u".into(),
+            author_login: Some("bob".into()),
+            state: state.into(),
+            is_draft: false,
+            head_ref: None,
+            head_sha: Some(sha.into()),
+            base_ref: None,
+            review_decision: None,
+            mergeable: None,
+            merge_state_status: None,
+            ci_state: None,
+            additions: None,
+            deletions: None,
+            changed_files: None,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            remote_updated_at: format!("2026-02-0{number}T00:00:00Z"),
+            closed_at: None,
+            merged_at: None,
+            participants: vec![
+                ParticipantRow::User {
+                    login: "bob".into(),
+                    role: UserRole::Author,
+                },
+                ParticipantRow::TeamReviewRequest {
+                    org: "acme".into(),
+                    slug: "core".into(),
+                },
+            ],
+            labels: vec![LabelRow {
+                name: "bug".into(),
+                color: None,
+            }],
+        }
+    }
+
+    fn batch(title: &str, sha: &str, state: &str) -> DiscoveryBatch {
+        DiscoveryBatch {
+            repos: vec![RepoRow {
+                node_id: "R1".into(),
+                name: "r".into(),
+                full_name: "acme/r".into(),
+                default_branch: None,
+                is_archived: false,
+            }],
+            prs: vec![
+                pr("PR1", 1, title, sha, state),
+                pr("PR2", 2, title, sha, "OPEN"),
+            ],
+        }
+    }
+
+    type FullRow = Vec<(
+        String,
+        String,
+        i64,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    )>;
+
+    fn dump(conn: &Connection) -> FullRow {
+        conn.prepare(
+            "SELECT pr_id, disposition, pinned, done_at, snoozed_until, handled_until,
+                    last_viewed_at, last_viewed_sha, note
+             FROM pr_local_state ORDER BY pr_id",
+        )
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+            ))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+    }
+
+    // --- D1 clause 2: a re-sync never alters pr_local_state ---
+    /// #17 clause 2: a re-sync never alters pr_local_state.
+    #[test]
+    fn clause_2_discovery_resync_never_alters_local_state() {
+        let conn = open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO account (id, login) VALUES (1, 'alice');
+             INSERT INTO org (id, account_id, login) VALUES (1, 1, 'acme');",
+        )
+        .unwrap();
+        upsert_discovery(&conn, 1, &batch("old", "aaa", "OPEN"), "t1").unwrap();
+        // Local state for PR1 (every column set) and for a PR discovery has never seen.
+        conn.execute_batch(
+            "INSERT INTO pr_local_state VALUES ('PR1', 'SNOOZED', 1, '2026-01-01T00:00:00Z',
+               '2026-09-01T00:00:00Z', '2026-01-02T00:00:00Z', '2026-01-03T00:00:00Z', 'aaa', 'keep me');
+             INSERT INTO pr_local_state (pr_id, disposition, note) VALUES ('GONE', 'DONE', 'orphan');",
+        )
+        .unwrap();
+        let before = dump(&conn);
+        assert_eq!(before.len(), 2);
+        // PR1 changes remotely: new title, force-push, merged; PR2 has no local row.
+        let evil = "x'); UPDATE pr_local_state SET note = 'pwned'; --";
+        for (i, b) in [
+            batch("new title", "bbb", "OPEN"),
+            batch(evil, "ccc", "MERGED"),
+            batch(evil, "ccc", "MERGED"),
+            batch("back", "aaa", "CLOSED"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            upsert_discovery(&conn, 1, b, &format!("t{}", i + 2)).unwrap();
+            assert_eq!(dump(&conn), before, "after resync {i}");
+        }
+        // A failing batch rolls back and still leaves local state alone.
+        let mut bad = batch("x", "d", "OPEN");
+        bad.prs[1].participants.push(ParticipantRow::User {
+            login: "a/b".into(),
+            role: UserRole::Author,
+        });
+        assert!(upsert_discovery(&conn, 1, &bad, "t9").is_err());
+        assert_eq!(dump(&conn), before);
+        let (title, sha): (String, String) = conn
+            .query_row(
+                "SELECT title, head_sha FROM pull_request WHERE node_id = 'PR1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((title.as_str(), sha.as_str()), ("back", "aaa"));
+    }
+}
