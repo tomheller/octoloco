@@ -12,18 +12,18 @@ Write each requirement as one row under its section, in this format. The fence k
 ```
 
 ## G · Goals: what the client asked for
-- G1 [draft, must] One developer reaches inbox zero on GitHub PRs from a single local desktop app. | gate: review
-- G2 [draft, must] The app is local-first: it opens and renders from the SQLite cache with no network. | serves: R4
-- G3 [draft, aim] Review work starts in one action: open a PR's worktree in the user's editor or terminal. | serves: W4
+- G1 [approved, must] One developer reaches inbox zero on GitHub PRs from a single local desktop app. | gate: review
+- G2 [approved, must] The app is local-first: it opens and renders from the SQLite cache with no network. | serves: R4
+- G3 [approved, aim] Review work starts in one action: open a PR's worktree in the user's editor or terminal. | serves: W4
 
 ## K · Constraints
 - K1 [fact, must] Stack is Tauri 2, Rust stable, Svelte 5 (runes), TypeScript and Vite as an SPA with no SvelteKit. | gate: scripts/gate.sh
-- K2 [draft, must] SQLite via rusqlite with WAL: one writer connection and a small read pool. | serves: D4
-- K3 [draft, must] `git` is spawned as a CLI; libgit2 is not used. | serves: R2
-- K4 [draft, must] Single GitHub account in v1, but `me` is always passed as a parameter, never looked up globally. | serves: D5
-- K5 [draft, must] Required `gh` scopes are `repo` for private repos and `read:org` for teams. | serves: H3
-- K6 [draft, must] Linux is the first target; macOS and Windows follow later. | serves: N5
-- K7 [draft, must] Every phase ends green on `cargo test`, `cargo clippy`, `pnpm check` and `pnpm test`, with no remote writes added. | gate: scripts/gate.sh
+- K2 [approved, must] SQLite via rusqlite with WAL: one writer connection and a small read pool. | serves: D4
+- K3 [approved, must] `git` is spawned as a CLI; libgit2 is not used. | serves: R2
+- K4 [approved, must] Single GitHub account in v1, but `me` is always passed as a parameter, never looked up globally. | serves: D5
+- K5 [approved, must] Required `gh` scopes are `repo` for private repos and `read:org` for teams. | serves: H3
+- K6 [approved, must] Linux is the first target; macOS and Windows follow later. | serves: N5
+- K7 [approved, must] Every phase ends green on `cargo test`, `cargo clippy`, `pnpm check` and `pnpm test`, with no remote writes added. | gate: scripts/gate.sh
 
 ## R · Hard rules
 - R1 [approved, must] The app never changes GitHub state: only allow-listed read operations run, and mutations or non-GET `gh api` calls are rejected. | gate: src-tauri/src/gh/allowlist.rs
@@ -32,91 +32,91 @@ Write each requirement as one row under its section, in this format. The fence k
 - R4 [approved, must] The UI renders from SQLite only; `gh`/network work happens in background tasks. | gate: review
 
 ## D · Data
-- D1 [draft, must] Remote data and local state live in separate tables; a re-sync never alters pr_local_state. | gate: src-tauri/src/db/local_state_tests.rs
-- D2 [draft, must] Migrations apply idempotently starting from docs/schema.sql. | gate: src-tauri/src/db/migrations_tests.rs
-- D3 [draft, aim] Settings have defaults and persist: stale_days, sync_interval_s, worktree_root, worktree_layout, muted_bots.
-- D4 [draft, must] The DB opens with WAL, `foreign_keys=ON` and a busy timeout, in the Tauri app data dir. | gate: src-tauri/src/db/connection_tests.rs
-- D5 [draft, must] `v_inbox` takes `me` as a parameter and excludes events from muted bots. | gate: src-tauri/src/db/inbox_view_tests.rs
-- D6 [draft, must] Typed query modules cover repos, PRs, local state and settings, tested on an in-memory DB. | gate: src-tauri/src/db/queries_tests.rs
-- D7 [pending, aim] How many days are merged/closed PRs kept for search before the retention job deletes them?
+- D1 [approved, must] Remote data and local state live in separate tables; a re-sync never alters pr_local_state. | gate: src-tauri/src/db/local_state_tests.rs
+- D2 [approved, must] Migrations apply idempotently starting from docs/schema.sql. | gate: src-tauri/src/db/migrations_tests.rs
+- D3 [approved, aim] Settings have defaults and persist: stale_days, sync_interval_s, worktree_root, worktree_layout, muted_bots.
+- D4 [approved, must] The DB opens with WAL, `foreign_keys=ON` and a busy timeout, in the Tauri app data dir. | gate: src-tauri/src/db/connection_tests.rs
+- D5 [approved, must] `v_inbox` takes `me` as a parameter and excludes events from muted bots. | gate: src-tauri/src/db/inbox_view_tests.rs
+- D6 [approved, must] Typed query modules cover repos, PRs, local state and settings, tested on an in-memory DB. | gate: src-tauri/src/db/queries_tests.rs
+- D7 [approved, aim] How many days are merged/closed PRs kept for search before the retention job deletes them?
 
 ## S · Sync
-- S1 [draft, must] Discovery uses a bounded number of GraphQL search queries per org per cycle, not per-repo calls. | gate: src-tauri/src/sync/discovery_tests.rs
-- S2 [draft, must] PR detail is fetched only when updatedAt/head sha changed or the PR is opened. | serves: S1
-- S3 [draft, must] Rate limits are sampled and respected with back-off. | gate: src-tauri/src/gh/rate_limit_tests.rs
-- S4 [draft, aim] Closed/merged PRs are detected by a closure sweep.
-- S5 [draft, must] Only orgs with `org.enabled` set are synced; the user picks them from the viewer's orgs. | gate: src-tauri/src/sync/org_select_tests.rs
-- S6 [draft, must] Discovery runs three queries per org: involves:@me, review-requested:@me and author:@me, paginated. | serves: S1
-- S7 [draft, must] Discovery upserts repos, PRs, participants (incl. team requests) and labels without touching local state. | serves: D1
-- S8 [draft, must] Sync runs on a settings interval, on window focus and on manual refresh; overlapping syncs are impossible. | gate: src-tauri/src/sync/scheduler_tests.rs
-- S9 [draft, must] Sync emits `sync://progress` and `sync://done` events and stores `sync_state`. | gate: src-tauri/src/sync/events_tests.rs
-- S10 [draft, must] Back-off doubles the interval when rate limit remaining is under 20% and pauses under 5%. | serves: S3
-- S11 [draft, must] Detail sync batches several PRs per GraphQL query by node id, using aliases. | gate: src-tauri/src/sync/detail_tests.rs
-- S12 [draft, must] Detail sync normalizes reviews, threads, comments, check runs and `pr_event` rows with `actor_is_bot`; fixtures round-trip. | gate: src-tauri/src/sync/normalize_tests.rs
-- S13 [draft, must] The closure sweep runs about every 10 minutes and fetches by id each OPEN PR absent from discovery. | serves: S4
-- S14 [draft, must] One transaction covers each PR batch; `pr_derived` is recomputed after each sync transaction. | gate: src-tauri/src/sync/tx_tests.rs
-- S15 [draft, aim] Repos with `is_ignored = 1` are excluded; huge orgs get `-repo:org/x` qualifiers from the ignore list. | gate: src-tauri/src/sync/discovery_tests.rs
+- S1 [approved, must] Discovery uses a bounded number of GraphQL search queries per org per cycle, not per-repo calls. | gate: src-tauri/src/sync/discovery_tests.rs
+- S2 [approved, must] PR detail is fetched only when updatedAt/head sha changed or the PR is opened. | serves: S1
+- S3 [approved, must] Rate limits are sampled and respected with back-off. | gate: src-tauri/src/gh/rate_limit_tests.rs
+- S4 [approved, aim] Closed/merged PRs are detected by a closure sweep.
+- S5 [approved, must] Only orgs with `org.enabled` set are synced; the user picks them from the viewer's orgs. | gate: src-tauri/src/sync/org_select_tests.rs
+- S6 [approved, must] Discovery runs three queries per org: involves:@me, review-requested:@me and author:@me, paginated. | serves: S1
+- S7 [approved, must] Discovery upserts repos, PRs, participants (incl. team requests) and labels without touching local state. | serves: D1
+- S8 [approved, must] Sync runs on a settings interval, on window focus and on manual refresh; overlapping syncs are impossible. | gate: src-tauri/src/sync/scheduler_tests.rs
+- S9 [approved, must] Sync emits `sync://progress` and `sync://done` events and stores `sync_state`. | gate: src-tauri/src/sync/events_tests.rs
+- S10 [approved, must] Back-off doubles the interval when rate limit remaining is under 20% and pauses under 5%. | serves: S3
+- S11 [approved, must] Detail sync batches several PRs per GraphQL query by node id, using aliases. | gate: src-tauri/src/sync/detail_tests.rs
+- S12 [approved, must] Detail sync normalizes reviews, threads, comments, check runs and `pr_event` rows with `actor_is_bot`; fixtures round-trip. | gate: src-tauri/src/sync/normalize_tests.rs
+- S13 [approved, must] The closure sweep runs about every 10 minutes and fetches by id each OPEN PR absent from discovery. | serves: S4
+- S14 [approved, must] One transaction covers each PR batch; `pr_derived` is recomputed after each sync transaction. | gate: src-tauri/src/sync/tx_tests.rs
+- S15 [approved, aim] Repos with `is_ignored = 1` are excluded; huge orgs get `-repo:org/x` qualifiers from the ignore list. | gate: src-tauri/src/sync/discovery_tests.rs
 
 ## I · Inbox
-- I1 [draft, must] Each open PR is classified NEEDS_ME / WAITING with one primary reason, per docs/sync-design.md section 2. | gate: src-tauri/src/inbox/derive_tests.rs
-- I2 [draft, must] Team review requests count as requests to me; bot activity counts toward resurfacing unless the bot is muted. | serves: I1
-- I3 [draft, must] A done PR resurfaces on others' activity after the handled watermark; a snoozed PR also resurfaces when its timer ends. | gate: src-tauri/src/inbox/resurface_tests.rs
-- I4 [draft, must] `derive()` is a pure function; it never returns NEEDS_ME for a PR where I am uninvolved. | gate: src-tauri/src/inbox/derive_props.rs
-- I5 [draft, must] Every reviewer, author and BOTH reason code has a table-driven test, including priority conflicts. | serves: I1
-- I6 [draft, must] BOTH takes the highest-priority NEEDS_ME and stores every match in `reasons_json`. | serves: I1
-- I7 [draft, must] Others' drafts show as WAITING / DRAFT, not NEEDS_ME. Assumed; to confirm. | serves: I1
-- I8 [draft, must] A PR open with no activity for `stale_days` is flagged stale. | gate: src-tauri/src/inbox/stale_tests.rs
-- I9 [draft, must] `inbox_list(filter)` and `inbox_counts()` return correct buckets on fixtures. | gate: src-tauri/src/inbox/query_tests.rs
-- I10 [draft, must] `mark_done` sets `handled_until` to the latest event time; `snooze`, `pin`, `unpin` and `undo` all work. | gate: src-tauri/src/inbox/disposition_tests.rs
-- I11 [draft, must] My own activity never resurfaces a PR. | serves: I3
-- I12 [draft, must] The scheduler tick wakes expired snoozes without waiting for a sync. | serves: I3
-- I13 [draft, must] Pinned PRs sort to the top of their bucket regardless of disposition. | serves: U1
+- I1 [approved, must] Each open PR is classified NEEDS_ME / WAITING with one primary reason, per docs/sync-design.md section 2. | gate: src-tauri/src/inbox/derive_tests.rs
+- I2 [approved, must] Team review requests count as requests to me; bot activity counts toward resurfacing unless the bot is muted. | serves: I1
+- I3 [approved, must] A done PR resurfaces on others' activity after the handled watermark; a snoozed PR also resurfaces when its timer ends. | gate: src-tauri/src/inbox/resurface_tests.rs
+- I4 [approved, must] `derive()` is a pure function; it never returns NEEDS_ME for a PR where I am uninvolved. | gate: src-tauri/src/inbox/derive_props.rs
+- I5 [approved, must] Every reviewer, author and BOTH reason code has a table-driven test, including priority conflicts. | serves: I1
+- I6 [approved, must] BOTH takes the highest-priority NEEDS_ME and stores every match in `reasons_json`. | serves: I1
+- I7 [approved, must] Others' drafts show as WAITING / DRAFT, not NEEDS_ME. Assumed; to confirm. | serves: I1
+- I8 [approved, must] A PR open with no activity for `stale_days` is flagged stale. | gate: src-tauri/src/inbox/stale_tests.rs
+- I9 [approved, must] `inbox_list(filter)` and `inbox_counts()` return correct buckets on fixtures. | gate: src-tauri/src/inbox/query_tests.rs
+- I10 [approved, must] `mark_done` sets `handled_until` to the latest event time; `snooze`, `pin`, `unpin` and `undo` all work. | gate: src-tauri/src/inbox/disposition_tests.rs
+- I11 [approved, must] My own activity never resurfaces a PR. | serves: I3
+- I12 [approved, must] The scheduler tick wakes expired snoozes without waiting for a sync. | serves: I3
+- I13 [approved, must] Pinned PRs sort to the top of their bucket regardless of disposition. | serves: U1
 
 ## W · Worktrees
-- W1 [draft, must] The main clone's working tree is never modified; worktrees are created under the configurable central root (default ~/worktrees). | gate: src-tauri/src/git/worktree_tests.rs
-- W2 [draft, must] A worktree is never removed without confirmation and a clean-status check.
-- W3 [draft, must] Clone roots are scanned, `git remote -v` is matched to `repo.full_name`, and `repo.local_path` is set. | gate: src-tauri/src/git/clone_scan_tests.rs
-- W4 [draft, must] `open_in_worktree` fetches `pull/<n>/head`, runs `git worktree add` under the root using `worktree_layout`, and records it. | gate: src-tauri/src/git/open_worktree_tests.rs
-- W5 [draft, must] On startup, worktrees reconcile with `git worktree list --porcelain`. | gate: src-tauri/src/git/reconcile_tests.rs
-- W6 [draft, aim] Worktrees of merged or closed PRs are offered for cleanup, with confirmation and a dirty check. | serves: W2
-- W7 [draft, must] Git operations are integration-tested on temp repos: a bare remote, a clone and simulated PR refs. | gate: src-tauri/src/git/worktree_tests.rs
+- W1 [approved, must] The main clone's working tree is never modified; worktrees are created under the configurable central root (default ~/worktrees). | gate: src-tauri/src/git/worktree_tests.rs
+- W2 [approved, must] A worktree is never removed without confirmation and a clean-status check.
+- W3 [approved, must] Clone roots are scanned, `git remote -v` is matched to `repo.full_name`, and `repo.local_path` is set. | gate: src-tauri/src/git/clone_scan_tests.rs
+- W4 [approved, must] `open_in_worktree` fetches `pull/<n>/head`, runs `git worktree add` under the root using `worktree_layout`, and records it. | gate: src-tauri/src/git/open_worktree_tests.rs
+- W5 [approved, must] On startup, worktrees reconcile with `git worktree list --porcelain`. | gate: src-tauri/src/git/reconcile_tests.rs
+- W6 [approved, aim] Worktrees of merged or closed PRs are offered for cleanup, with confirmation and a dirty check. | serves: W2
+- W7 [approved, must] Git operations are integration-tested on temp repos: a bare remote, a clone and simulated PR refs. | gate: src-tauri/src/git/worktree_tests.rs
 
 ## U · UI
-- U1 [draft, must] Inbox view with Needs me, Pinned, Waiting and Done sections, reason chips and keyboard navigation.
-- U2 [draft, aim] PR detail pane with "changed since you last looked".
-- U3 [draft, must] The shell has a left rail, list, detail slot and a status bar showing last-synced, rate limit and errors. | gate: review
-- U4 [draft, must] The inbox list is virtualized and renders 200+ PRs smoothly. | gate: review
-- U5 [draft, must] A central keymap handles `j/k`, `Enter`, `/`, `g i` and `Cmd/Ctrl+K`, with a help overlay listing them. | gate: src/lib/keyboard/keymap.test.ts
-- U6 [draft, must] At inbox zero the Needs me section shows an empty state. | gate: review
-- U7 [draft, must] First run walks through gh check, org pick and first sync progress. | gate: review
-- U8 [draft, must] A resurfaced PR shows the marker "back: new activity"; done, snooze and pin show an undo toast. | serves: I3
-- U9 [draft, must] The detail pane shows overview, activity timeline, review threads, checks and the files-changed list. | gate: review
-- U10 [draft, must] The reviewers panel lists users, teams and bots with review states. | serves: U9
-- U11 [draft, must] "Changed since you last looked" uses `last_viewed_at` and `last_viewed_sha`, updated when the pane is focused. | gate: src/lib/stores/viewed.test.ts
-- U12 [draft, must] Open-in-browser deep links exist for a PR, a thread and a check. | serves: U9
-- U13 [draft, must] A worktree manager view lists worktrees, with remove behind confirmation. | serves: W2
-- U14 [draft, must] Search takes chips for repo, org, label, author, reason, age and stale; filters can be saved. | gate: src/lib/stores/query.test.ts
-- U15 [draft, aim] Workspaces support create, edit and delete; repos can be muted and orgs toggled. | gate: review
-- U16 [draft, aim] A command palette jumps to a PR and runs actions. | gate: review
-- U17 [draft, must] A settings UI edits every D3 setting plus editor and terminal, and shows gh status and rate limit. | serves: D3
-- U18 [draft, must] Changed settings take effect without restart where reasonable. | serves: U17
-- U19 [draft, must] Offline, error and rate-limited states are shown per DESIGN.md, always over cached data. | serves: R4
-- U20 [draft, must] Styling comes from CSS-variable tokens in `design/tokens.css`; no logic that belongs in Rust lives in Svelte. | gate: review
+- U1 [approved, must] Inbox view with Needs me, Pinned, Waiting and Done sections, reason chips and keyboard navigation.
+- U2 [approved, aim] PR detail pane with "changed since you last looked".
+- U3 [approved, must] The shell has a left rail, list, detail slot and a status bar showing last-synced, rate limit and errors. | gate: review
+- U4 [approved, must] The inbox list is virtualized and renders 200+ PRs smoothly. | gate: review
+- U5 [approved, must] A central keymap handles `j/k`, `Enter`, `/`, `g i` and `Cmd/Ctrl+K`, with a help overlay listing them. | gate: src/lib/keyboard/keymap.test.ts
+- U6 [approved, must] At inbox zero the Needs me section shows an empty state. | gate: review
+- U7 [approved, must] First run walks through gh check, org pick and first sync progress. | gate: review
+- U8 [approved, must] A resurfaced PR shows the marker "back: new activity"; done, snooze and pin show an undo toast. | serves: I3
+- U9 [approved, must] The detail pane shows overview, activity timeline, review threads, checks and the files-changed list. | gate: review
+- U10 [approved, must] The reviewers panel lists users, teams and bots with review states. | serves: U9
+- U11 [approved, must] "Changed since you last looked" uses `last_viewed_at` and `last_viewed_sha`, updated when the pane is focused. | gate: src/lib/stores/viewed.test.ts
+- U12 [approved, must] Open-in-browser deep links exist for a PR, a thread and a check. | serves: U9
+- U13 [approved, must] A worktree manager view lists worktrees, with remove behind confirmation. | serves: W2
+- U14 [approved, must] Search takes chips for repo, org, label, author, reason, age and stale; filters can be saved. | gate: src/lib/stores/query.test.ts
+- U15 [approved, aim] Workspaces support create, edit and delete; repos can be muted and orgs toggled. | gate: review
+- U16 [approved, aim] A command palette jumps to a PR and runs actions. | gate: review
+- U17 [approved, must] A settings UI edits every D3 setting plus editor and terminal, and shows gh status and rate limit. | serves: D3
+- U18 [approved, must] Changed settings take effect without restart where reasonable. | serves: U17
+- U19 [approved, must] Offline, error and rate-limited states are shown per DESIGN.md, always over cached data. | serves: R4
+- U20 [approved, must] Styling comes from CSS-variable tokens in `design/tokens.css`; no logic that belongs in Rust lives in Svelte. | gate: review
 
 ## H · gh integration
-- H1 [draft, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs
-- H2 [draft, must] Errors are a typed enum: GhMissing, NotAuthenticated, RateLimited{reset}, Network, GraphQl and Parse. | serves: H1
-- H3 [draft, must] A `check_gh` command reports installed, authenticated, user, scopes (incl. `read:org`) and rate limits. | gate: src-tauri/src/gh/check_tests.rs
-- H4 [draft, must] Rate limit samples are written to `rate_limit_log` each sync cycle. | serves: S3
-- H5 [draft, must] My teams are fetched via `gh api user/teams`, cached in `my_team`, and refreshed on startup and daily. | gate: src-tauri/src/gh/teams_tests.rs
-- H6 [draft, must] Fixtures are sanitized recordings of real GraphQL responses; `tests/fixtures/README.md` documents how to record them. | gate: review
+- H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs
+- H2 [approved, must] Errors are a typed enum: GhMissing, NotAuthenticated, RateLimited{reset}, Network, GraphQl and Parse. | serves: H1
+- H3 [approved, must] A `check_gh` command reports installed, authenticated, user, scopes (incl. `read:org`) and rate limits. | gate: src-tauri/src/gh/check_tests.rs
+- H4 [approved, must] Rate limit samples are written to `rate_limit_log` each sync cycle. | serves: S3
+- H5 [approved, must] My teams are fetched via `gh api user/teams`, cached in `my_team`, and refreshed on startup and daily. | gate: src-tauri/src/gh/teams_tests.rs
+- H6 [approved, must] Fixtures are sanitized recordings of real GraphQL responses; `tests/fixtures/README.md` documents how to record them. | gate: review
 
 ## N · Native shell and operations
-- N1 [draft, must] A tray icon shows the Needs-me count badge and a compact popover list. | gate: review
-- N2 [draft, aim] Native notifications for new NEEDS_ME items are deduplicated, rate-limited and optional. | gate: src-tauri/src/commands/notify_tests.rs
-- N3 [draft, must] Structured logs go to a file and never contain tokens or the full `gh` env. | serves: R3
-- N4 [draft, aim] A retention job deletes old merged/closed PRs and orphaned `pr_local_state`. | serves: D7
-- N5 [draft, must] Linux packages build as AppImage and deb. | gate: review
-- N6 [draft, aim] A clean install reaches a working inbox after onboarding; a 24h soak shows no leaks or rate-limit exhaustion. | gate: review
-- N7 [draft, aim] Indexes and query plans keep list queries fast at 200+ PRs. | gate: review
-- N8 [pending, aim] Should auto-update be built in v1, or deferred until after Linux packaging?
+- N1 [approved, must] A tray icon shows the Needs-me count badge and a compact popover list. | gate: review
+- N2 [approved, aim] Native notifications for new NEEDS_ME items are deduplicated, rate-limited and optional. | gate: src-tauri/src/commands/notify_tests.rs
+- N3 [approved, must] Structured logs go to a file and never contain tokens or the full `gh` env. | serves: R3
+- N4 [approved, aim] A retention job deletes old merged/closed PRs and orphaned `pr_local_state`. | serves: D7
+- N5 [approved, must] Linux packages build as AppImage and deb. | gate: review
+- N6 [approved, aim] A clean install reaches a working inbox after onboarding; a 24h soak shows no leaks or rate-limit exhaustion. | gate: review
+- N7 [approved, aim] Indexes and query plans keep list queries fast at 200+ PRs. | gate: review
+- N8 [approved, aim] Should auto-update be built in v1, or deferred until after Linux packaging?
