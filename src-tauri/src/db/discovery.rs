@@ -105,31 +105,62 @@ fn invalid(login: &str, why: &'static str) -> DbError {
     }
 }
 
-fn check_name_part(part: &str, whole: &str) -> DbResult<()> {
-    if part.trim().is_empty() {
-        return Err(invalid(whole, "empty name"));
-    }
-    if part != part.trim() {
-        return Err(invalid(whole, "surrounding whitespace"));
-    }
-    if part.contains('/') {
-        return Err(invalid(whole, "'/' is reserved for team logins"));
-    }
-    Ok(())
+/// Longest GitHub user or org login.
+const MAX_LOGIN_LEN: usize = 39;
+/// Longest team slug we accept.
+const MAX_SLUG_LEN: usize = 100;
+/// Suffix GitHub gives app (bot) accounts, e.g. `dependabot[bot]`.
+const BOT_SUFFIX: &str = "[bot]";
+
+/// Allow-list of the GitHub login alphabet: ASCII letters and digits,
+/// joined by single hyphens, not starting or ending with one, at most
+/// 39 characters. Anything outside it (control characters, NUL,
+/// whitespace, '/', non-ASCII, ...) is refused because it is not listed.
+fn is_github_login(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= MAX_LOGIN_LEN
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+        && !s.contains("--")
 }
 
-/// Validates a participant and returns its stored `(login, role, is_team)`.
+/// A user login: a GitHub login, or one followed by the `[bot]` suffix.
+fn is_user_login(s: &str) -> bool {
+    is_github_login(s.strip_suffix(BOT_SUFFIX).unwrap_or(s))
+}
+
+/// Allow-list for team slugs: ASCII letters, digits, '-' and '_',
+/// starting with a letter or digit.
+fn is_team_slug(s: &str) -> bool {
+    s.len() <= MAX_SLUG_LEN
+        && s.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Validates a participant against the login allow-list and returns its
+/// stored `(login, role, is_team)`. GitHub logins and slugs are
+/// case-insensitive, so the stored login is folded to ASCII lower case:
+/// `Bob` and `bob` are one participant (the schema's NOCASE key backs
+/// this up for any other writer).
 fn participant_key(p: &ParticipantRow) -> DbResult<(String, &'static str, bool)> {
     match p {
         ParticipantRow::User { login, role } => {
-            check_name_part(login, login)?;
-            Ok((login.clone(), role.as_str(), false))
+            if !is_user_login(login) {
+                return Err(invalid(login, "not a GitHub login"));
+            }
+            Ok((login.to_ascii_lowercase(), role.as_str(), false))
         }
         ParticipantRow::TeamReviewRequest { org, slug } => {
             let login = format!("{org}/{slug}");
-            check_name_part(org, &login)?;
-            check_name_part(slug, &login)?;
-            Ok((login, "REVIEW_REQUESTED", true))
+            if !is_github_login(org) {
+                return Err(invalid(&login, "team org is not a GitHub login"));
+            }
+            if !is_team_slug(slug) {
+                return Err(invalid(&login, "not a GitHub team slug"));
+            }
+            Ok((login.to_ascii_lowercase(), "REVIEW_REQUESTED", true))
         }
     }
 }

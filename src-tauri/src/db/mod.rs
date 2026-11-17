@@ -50,6 +50,9 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("../../migrations/0001_init.sql")),
         M::up(include_str!("../../migrations/0002_inbox_requires_me.sql")),
         M::up(include_str!("../../migrations/0003_participant_kind.sql")),
+        M::up(include_str!(
+            "../../migrations/0004_participant_login_nocase.sql"
+        )),
     ])
 }
 
