@@ -9,3 +9,5 @@ mod org_select_tests;
 pub mod scheduler;
 #[cfg(test)]
 mod scheduler_tests;
+#[cfg(test)]
+mod sync_org_tests;
