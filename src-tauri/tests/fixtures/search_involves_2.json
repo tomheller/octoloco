@@ -1,0 +1,3 @@
+{"data":{"search":{"pageInfo":{"hasNextPage":false,"endCursor":"Y3Vyc29yOjM="},"nodes":[
+{"number":3,"title":"Bump deps","url":"https://github.com/example-org/widgets/pull/3","state":"OPEN","isDraft":false,"createdAt":"2026-09-01T09:00:00Z","updatedAt":"2026-11-02T10:00:00Z","author":{"login":"dependabot"},"repository":{"name":"widgets","owner":{"login":"example-org"}},"labels":{"nodes":[{"name":"dependencies","color":"0366d6"}]},"reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Bot","login":"review-bot"}},{"requestedReviewer":{"__typename":"Team","slug":"docs","organization":{"login":"example-org"}}}]}}
+]}}}

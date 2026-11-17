@@ -1,0 +1,542 @@
+//! S6 discovery: query building, pagination and hostile-input parsing.
+
+use super::{
+    allowlist,
+    client::{GhClient, graphql_args},
+    discovery::*,
+    error::GhError,
+    runner,
+};
+use serde_json::{Value, json};
+use std::sync::Mutex;
+
+fn fixture(name: &str) -> Value {
+    let s = std::fs::read_to_string(format!("tests/fixtures/{name}")).unwrap();
+    serde_json::from_str(&s).unwrap()
+}
+
+/// One recorded call: the query and its variables.
+type Call = (String, Vec<(String, String)>);
+
+/// Serves pages keyed by (search string, cursor) and records every call.
+struct Scripted {
+    pages: Vec<(String, Option<String>, Result<Value, GhError>)>,
+    calls: Mutex<Vec<Call>>,
+}
+
+impl Scripted {
+    fn new(pages: Vec<(&str, Option<&str>, Result<Value, GhError>)>) -> Self {
+        Scripted {
+            pages: pages
+                .into_iter()
+                .map(|(q, a, v)| (q.to_string(), a.map(String::from), v))
+                .collect(),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+    fn calls(&self) -> Vec<Call> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+fn unused<T>() -> Result<T, GhError> {
+    Err(GhError::Parse("not used".into()))
+}
+
+impl GhClient for Scripted {
+    async fn auth_status(&self) -> Result<String, GhError> {
+        unused()
+    }
+    async fn viewer(&self) -> Result<Value, GhError> {
+        unused()
+    }
+    async fn rate_limit(&self) -> Result<Value, GhError> {
+        unused()
+    }
+    async fn my_teams(&self, _: u32) -> Result<Value, GhError> {
+        unused()
+    }
+    async fn graphql(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError> {
+        let owned: Vec<(String, String)> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        self.calls.lock().unwrap().push((query.to_string(), owned));
+        let get = |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| *v);
+        let (q, after) = (get("q").unwrap_or(""), get("after"));
+        self.pages
+            .iter()
+            .find(|(pq, pa, _)| pq == q && pa.as_deref() == after)
+            .map(|(_, _, r)| r.clone())
+            .unwrap_or_else(|| Err(GhError::Parse(format!("unscripted {q} {after:?}"))))
+    }
+}
+
+const INV: &str = "is:pr is:open org:example-org involves:@me";
+const REV: &str = "is:pr is:open org:example-org review-requested:@me";
+const AUT: &str = "is:pr is:open org:example-org author:@me";
+
+fn recorded_org() -> Scripted {
+    Scripted::new(vec![
+        (INV, None, Ok(fixture("search_involves_1.json"))),
+        (
+            INV,
+            Some("Y3Vyc29yOjI="),
+            Ok(fixture("search_involves_2.json")),
+        ),
+        (REV, None, Ok(fixture("search_review_requested.json"))),
+        (AUT, None, Ok(fixture("search_author.json"))),
+    ])
+}
+
+// --- 1. query building --------------------------------------------------
+
+#[test]
+fn three_kinds_build_three_search_strings() {
+    let got: Vec<String> = SearchKind::ALL
+        .iter()
+        .map(|k| search_string("example-org", *k).unwrap())
+        .collect();
+    assert_eq!(got, [INV, REV, AUT]);
+}
+
+#[test]
+fn every_built_page_passes_the_allow_list_and_is_pinned() {
+    for kind in SearchKind::ALL {
+        for after in [None, Some("Y3Vyc29yOjI=")] {
+            let vars = page_vars("example-org", kind, after).unwrap();
+            let refs: Vec<(&str, &str)> =
+                vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let args = graphql_args(SEARCH_QUERY, &refs);
+            allowlist::check(&args).expect("discovery page must be allow-listed");
+            let cmd = runner::build(&args).expect("builds");
+            let built: Vec<String> = cmd
+                .as_std()
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(&built[..4], ["api", "--hostname", "github.com", "graphql"]);
+            // The query is one arg; vars are exactly q (+ after), nothing else.
+            assert_eq!(built[5], format!("query={SEARCH_QUERY}"));
+            let mut want = vec![
+                "-F".to_string(),
+                format!("q={}", search_string("example-org", kind).unwrap()),
+            ];
+            if let Some(c) = after {
+                want.extend(["-F".to_string(), format!("after={c}")]);
+            }
+            assert_eq!(built[6..], want[..]);
+        }
+    }
+}
+
+#[test]
+fn template_is_a_read_only_paginated_query() {
+    let t = SEARCH_QUERY.to_ascii_lowercase();
+    assert!(t.starts_with("query("));
+    assert!(!t.contains("mutation"));
+    assert!(t.contains("after: $after") && t.contains("endcursor"));
+    assert!(t.contains("hasnextpage"));
+    assert!(SEARCH_QUERY.contains("... on Team { slug organization { login } }"));
+    assert!(SEARCH_QUERY.contains("labels(first: 50)"));
+}
+
+#[test]
+fn hostile_org_names_are_refused_before_building() {
+    let bad = [
+        "",
+        "example-org involves:@me",
+        "a repo:x/y",
+        "org:evil",
+        "-x",
+        "x-",
+        "a--b",
+        "@m.graphql",
+        "a\"b",
+        "a\nb",
+        "a;b",
+        "ünicode",
+        &"a".repeat(40),
+    ];
+    for org in bad {
+        for kind in SearchKind::ALL {
+            assert!(
+                matches!(search_string(org, kind), Err(GhError::Forbidden(_))),
+                "{org:?}"
+            );
+            assert!(page_vars(org, kind, None).is_err(), "{org:?}");
+        }
+    }
+    assert!(search_string("a", SearchKind::Author).is_ok());
+    assert!(search_string(&"a".repeat(39), SearchKind::Author).is_ok());
+    assert!(search_string("Example-Org-2", SearchKind::Author).is_ok());
+}
+
+#[test]
+fn hostile_cursors_are_refused() {
+    let bad = [
+        "",
+        "@/etc/passwd",
+        "null",
+        "true",
+        "false",
+        "12345",
+        "a b",
+        "a=b c",
+        "a\nb",
+        "a;b",
+        "a&b",
+        "%41",
+        "a:b",
+    ];
+    for c in bad {
+        assert!(
+            matches!(
+                page_vars("example-org", SearchKind::Involves, Some(c)),
+                Err(GhError::Parse(_))
+            ),
+            "{c:?}"
+        );
+    }
+    let long = "a".repeat(513);
+    assert!(page_vars("example-org", SearchKind::Involves, Some(&long)).is_err());
+    assert!(page_vars("example-org", SearchKind::Involves, Some("Y3Vyc29yOjI=")).is_ok());
+}
+
+#[tokio::test]
+async fn discovery_runs_three_queries_and_follows_cursors() {
+    let c = recorded_org();
+    let d = discover_org(&c, "example-org").await.unwrap();
+    let calls = c.calls();
+    assert!(calls.iter().all(|(q, _)| q == SEARCH_QUERY));
+    let vars: Vec<Vec<(String, String)>> = calls.into_iter().map(|(_, v)| v).collect();
+    let p = |q: &str| ("q".to_string(), q.to_string());
+    let a = |c: &str| ("after".to_string(), c.to_string());
+    assert_eq!(
+        vars,
+        vec![
+            vec![p(INV)],
+            vec![p(INV), a("Y3Vyc29yOjI=")],
+            vec![p(REV)],
+            vec![p(AUT)],
+        ]
+    );
+    let nums = |v: &[DiscoveredPr]| v.iter().map(|p| p.number).collect::<Vec<_>>();
+    assert_eq!(nums(&d.involves), [12, 7, 3]);
+    assert_eq!(nums(&d.review_requested), [12]);
+    assert!(d.author.is_empty());
+}
+
+// --- 2. parsing recorded pages ------------------------------------------
+
+#[test]
+fn parses_recorded_page_into_typed_prs() {
+    let page = parse_page(&fixture("search_involves_1.json")).unwrap();
+    assert_eq!(page.next.as_deref(), Some("Y3Vyc29yOjI="));
+    assert_eq!(page.prs.len(), 2);
+    let pr = &page.prs[0];
+    assert_eq!(
+        *pr,
+        DiscoveredPr {
+            repo_owner: "example-org".into(),
+            repo_name: "widgets".into(),
+            number: 12,
+            title: "Add retry to sync".into(),
+            url: "https://github.com/example-org/widgets/pull/12".into(),
+            state: PrState::Open,
+            is_draft: false,
+            author: Some("octocat".into()),
+            created_at: "2026-11-01T09:00:00Z".into(),
+            updated_at: "2026-11-10T12:00:00Z".into(),
+            labels: vec![
+                Label {
+                    name: "bug".into(),
+                    color: "d73a4a".into()
+                },
+                Label {
+                    name: "needs-review".into(),
+                    color: "0e8a16".into()
+                },
+            ],
+            review_requests: vec![
+                Reviewer::Team {
+                    org: "example-org".into(),
+                    slug: "core".into()
+                },
+                Reviewer::User {
+                    login: "hubot".into()
+                },
+            ],
+        }
+    );
+    // Ghost author, draft, deleted reviewer dropped, no labels.
+    let pr = &page.prs[1];
+    assert_eq!(pr.author, None);
+    assert!(pr.is_draft);
+    assert!(pr.labels.is_empty());
+    assert!(pr.review_requests.is_empty());
+}
+
+#[test]
+fn last_page_has_no_next_and_maps_bots_and_teams() {
+    let page = parse_page(&fixture("search_involves_2.json")).unwrap();
+    assert_eq!(page.next, None);
+    assert_eq!(
+        page.prs[0].review_requests,
+        [
+            Reviewer::User {
+                login: "review-bot".into()
+            },
+            Reviewer::Team {
+                org: "example-org".into(),
+                slug: "docs".into()
+            },
+        ]
+    );
+    let empty = parse_page(&fixture("search_author.json")).unwrap();
+    assert!(empty.prs.is_empty() && empty.next.is_none());
+}
+
+#[test]
+fn merged_and_closed_states_parse() {
+    for (s, want) in [("MERGED", PrState::Merged), ("CLOSED", PrState::Closed)] {
+        let mut v = fixture("search_involves_2.json");
+        v["data"]["search"]["nodes"][0]["state"] = json!(s);
+        assert_eq!(parse_page(&v).unwrap().prs[0].state, want);
+    }
+}
+
+// --- 3. wrong shapes, null nodes, partial pages -------------------------
+
+fn mutated(f: impl Fn(&mut Value)) -> Value {
+    let mut v = fixture("search_involves_1.json");
+    f(&mut v);
+    v
+}
+
+#[test]
+fn wrong_shapes_are_typed_parse_errors() {
+    let cases: Vec<(&str, Value)> = vec![
+        ("not an object", json!([])),
+        ("null", Value::Null),
+        ("string", json!("data")),
+        ("no data", json!({"errors": []})),
+        ("null data", json!({"data": null})),
+        ("null search", json!({"data": {"search": null}})),
+        ("search is array", json!({"data": {"search": []}})),
+        (
+            "no pageInfo",
+            mutated(|v| {
+                v["data"]["search"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("pageInfo");
+            }),
+        ),
+        (
+            "nodes not array",
+            mutated(|v| v["data"]["search"]["nodes"] = json!({})),
+        ),
+        (
+            "nodes null",
+            mutated(|v| v["data"]["search"]["nodes"] = Value::Null),
+        ),
+        (
+            "null node",
+            mutated(|v| v["data"]["search"]["nodes"][1] = Value::Null),
+        ),
+        (
+            "empty node (an Issue)",
+            mutated(|v| v["data"]["search"]["nodes"][0] = json!({})),
+        ),
+        (
+            "number is string",
+            mutated(|v| v["data"]["search"]["nodes"][0]["number"] = json!("12")),
+        ),
+        (
+            "negative number",
+            mutated(|v| v["data"]["search"]["nodes"][0]["number"] = json!(-1)),
+        ),
+        (
+            "float number",
+            mutated(|v| v["data"]["search"]["nodes"][0]["number"] = json!(1.5)),
+        ),
+        (
+            "huge number",
+            mutated(|v| v["data"]["search"]["nodes"][0]["number"] = json!(1e30)),
+        ),
+        (
+            "unknown state",
+            mutated(|v| v["data"]["search"]["nodes"][0]["state"] = json!("DELETED")),
+        ),
+        (
+            "isDraft string",
+            mutated(|v| v["data"]["search"]["nodes"][0]["isDraft"] = json!("no")),
+        ),
+        (
+            "null title",
+            mutated(|v| v["data"]["search"]["nodes"][0]["title"] = Value::Null),
+        ),
+        (
+            "null repository",
+            mutated(|v| v["data"]["search"]["nodes"][0]["repository"] = Value::Null),
+        ),
+        (
+            "null repo owner",
+            mutated(|v| v["data"]["search"]["nodes"][0]["repository"]["owner"] = Value::Null),
+        ),
+        (
+            "author without login",
+            mutated(|v| v["data"]["search"]["nodes"][0]["author"] = json!({})),
+        ),
+        (
+            "null label node",
+            mutated(|v| v["data"]["search"]["nodes"][0]["labels"]["nodes"][0] = Value::Null),
+        ),
+        (
+            "labels null",
+            mutated(|v| v["data"]["search"]["nodes"][0]["labels"] = Value::Null),
+        ),
+        (
+            "label color number",
+            mutated(|v| v["data"]["search"]["nodes"][0]["labels"]["nodes"][0]["color"] = json!(7)),
+        ),
+        (
+            "null review request node",
+            mutated(|v| {
+                v["data"]["search"]["nodes"][0]["reviewRequests"]["nodes"][0] = Value::Null
+            }),
+        ),
+        (
+            "reviewer without typename",
+            mutated(|v| {
+                v["data"]["search"]["nodes"][0]["reviewRequests"]["nodes"][1]["requestedReviewer"] =
+                    json!({"login": "hubot"})
+            }),
+        ),
+        (
+            "unknown reviewer type",
+            mutated(|v| {
+                v["data"]["search"]["nodes"][0]["reviewRequests"]["nodes"][1]["requestedReviewer"] =
+                    json!({"__typename": "Enterprise", "login": "x"})
+            }),
+        ),
+        (
+            "team without org",
+            mutated(|v| {
+                v["data"]["search"]["nodes"][0]["reviewRequests"]["nodes"][0]["requestedReviewer"] =
+                    json!({"__typename": "Team", "slug": "core", "organization": null})
+            }),
+        ),
+        (
+            "hasNextPage string",
+            mutated(|v| v["data"]["search"]["pageInfo"]["hasNextPage"] = json!("true")),
+        ),
+        // Partial last page: claims more but gives no cursor to get it.
+        (
+            "more but null cursor",
+            mutated(|v| v["data"]["search"]["pageInfo"]["endCursor"] = Value::Null),
+        ),
+        (
+            "more but empty cursor",
+            mutated(|v| v["data"]["search"]["pageInfo"]["endCursor"] = json!("")),
+        ),
+        (
+            "more but hostile cursor",
+            mutated(|v| v["data"]["search"]["pageInfo"]["endCursor"] = json!("@/etc/passwd")),
+        ),
+        (
+            "more but null-literal cursor",
+            mutated(|v| v["data"]["search"]["pageInfo"]["endCursor"] = json!("null")),
+        ),
+    ];
+    for (name, v) in cases {
+        let r = std::panic::catch_unwind(|| parse_page(&v));
+        match r {
+            Ok(Err(GhError::Parse(_))) => {}
+            other => panic!("{name}: expected Parse error, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn truncated_last_page_is_a_parse_error() {
+    // A page cut off mid-stream never parses as JSON (client::parse path).
+    let s = std::fs::read_to_string("tests/fixtures/search_involves_2.json").unwrap();
+    let cut = &s[..s.len() / 2];
+    let e = serde_json::from_str::<Value>(cut).map_err(|e| GhError::Parse(e.to_string()));
+    assert!(matches!(e, Err(GhError::Parse(_))));
+    // And a client that returns that Parse error stops the whole search.
+    let c = Scripted::new(vec![
+        (INV, None, Ok(fixture("search_involves_1.json"))),
+        (INV, Some("Y3Vyc29yOjI="), Err(e.unwrap_err())),
+    ]);
+    assert!(matches!(
+        search_all(&c, "example-org", SearchKind::Involves).await,
+        Err(GhError::Parse(_))
+    ));
+}
+
+#[tokio::test]
+async fn null_node_on_a_later_page_fails_the_search() {
+    let mut p2 = fixture("search_involves_2.json");
+    p2["data"]["search"]["nodes"] = json!([null]);
+    let c = Scripted::new(vec![
+        (INV, None, Ok(fixture("search_involves_1.json"))),
+        (INV, Some("Y3Vyc29yOjI="), Ok(p2)),
+    ]);
+    assert!(matches!(
+        search_all(&c, "example-org", SearchKind::Involves).await,
+        Err(GhError::Parse(_))
+    ));
+}
+
+#[tokio::test]
+async fn stuck_cursor_is_an_error_not_a_loop() {
+    let mut p2 = fixture("search_involves_1.json");
+    p2["data"]["search"]["pageInfo"]["endCursor"] = json!("Y3Vyc29yOjI=");
+    let c = Scripted::new(vec![
+        (INV, None, Ok(fixture("search_involves_1.json"))),
+        (INV, Some("Y3Vyc29yOjI="), Ok(p2)),
+    ]);
+    assert!(matches!(
+        search_all(&c, "example-org", SearchKind::Involves).await,
+        Err(GhError::Parse(_))
+    ));
+    assert_eq!(c.calls().len(), 2);
+}
+
+#[tokio::test]
+async fn endless_pagination_is_capped() {
+    // Every page points at a fresh cursor; the search must stop at MAX_PAGES.
+    let mut pages = Vec::new();
+    let cursors: Vec<String> = (0..=MAX_PAGES + 1).map(|i| format!("c{i}")).collect();
+    for i in 0..=MAX_PAGES {
+        let mut v = fixture("search_involves_1.json");
+        v["data"]["search"]["pageInfo"]["endCursor"] = json!(cursors[i]);
+        let after = if i == 0 {
+            None
+        } else {
+            Some(cursors[i - 1].as_str())
+        };
+        pages.push((INV, after, Ok(v)));
+    }
+    let c = Scripted::new(pages);
+    assert!(matches!(
+        search_all(&c, "example-org", SearchKind::Involves).await,
+        Err(GhError::Parse(_))
+    ));
+    assert_eq!(c.calls().len(), MAX_PAGES);
+}
+
+#[tokio::test]
+async fn graphql_and_rate_errors_propagate_unchanged() {
+    for e in [
+        GhError::GraphQl(vec!["x".into()]),
+        GhError::RateLimited { reset: 9 },
+        GhError::NotAuthenticated,
+    ] {
+        let c = Scripted::new(vec![(INV, None, Err(e.clone()))]);
+        assert_eq!(discover_org(&c, "example-org").await, Err(e));
+    }
+}
