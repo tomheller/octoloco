@@ -14,6 +14,8 @@ use rusqlite_migration::{M, Migrations};
 
 pub mod discovery;
 #[cfg(test)]
+mod inbox_view_tests;
+#[cfg(test)]
 mod local_state_tests;
 #[cfg(test)]
 mod migrations_tests;
@@ -53,6 +55,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!(
             "../../migrations/0004_participant_login_nocase.sql"
         )),
+        M::up(include_str!("../../migrations/0005_inbox_me_nocase.sql")),
     ])
 }
 
