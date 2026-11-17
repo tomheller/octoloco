@@ -86,7 +86,7 @@ fn foreign_keys_are_enforced() {
 #[test]
 fn latest_version_covers_all_migrations() {
     let conn = open_in_memory().unwrap();
-    assert_eq!(version(&conn), 3);
+    assert_eq!(version(&conn), 4);
 }
 
 #[test]
@@ -126,6 +126,62 @@ fn participant_migration_keeps_valid_rows_and_drops_mixed_ones() {
         .unwrap();
     assert_eq!(idx, 1);
     // The cascade from pull_request still holds after the rebuild.
+    conn.execute("DELETE FROM pull_request", []).unwrap();
+    let n: i64 = conn
+        .query_row("SELECT count(*) FROM pr_participant", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
+// --- S7 clause 2 (#23): migration 0004 keeps rows and folds case variants into one ---
+
+#[test]
+fn s7_c2_login_nocase_migration_keeps_rows_and_merges_case_variants() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    configure(&conn).unwrap();
+    migrations().to_version(&mut conn, 3).unwrap();
+    conn.execute_batch(
+        "INSERT INTO account (id, login) VALUES (1, 'a');
+         INSERT INTO org (id, account_id, login) VALUES (1, 1, 'acme');
+         INSERT INTO repo (id, org_id, name, full_name) VALUES (1, 1, 'r', 'acme/r');
+         INSERT INTO pull_request (node_id, repo_id, number, title, url, state, created_at,
+             remote_updated_at, summary_fetched_at)
+           VALUES ('PR1', 1, 1, 't', 'u', 'OPEN', 't', 't', 't');
+         INSERT INTO pr_participant (pr_id, login, role, is_team) VALUES
+           ('PR1', 'Bob', 'AUTHOR', 0),
+           ('PR1', 'bob', 'AUTHOR', 0),
+           ('PR1', 'bob', 'REVIEWER', 0),
+           ('PR1', 'dependabot[bot]', 'MENTIONED', 0),
+           ('PR1', 'ACME/Core', 'REVIEW_REQUESTED', 1),
+           ('PR1', 'bo' || char(0) || 'b', 'ASSIGNEE', 0);",
+    )
+    .unwrap();
+    migrate(&mut conn).unwrap();
+    let rows: Vec<(String, String)> = conn
+        .prepare("SELECT login, role FROM pr_participant ORDER BY login, role")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let s = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(
+        rows,
+        vec![
+            s("acme/core", "REVIEW_REQUESTED"),
+            s("bob", "AUTHOR"),
+            s("bob", "REVIEWER"),
+            s("dependabot[bot]", "MENTIONED"),
+        ]
+    );
+    let idx: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'idx_participant_login'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(idx, 1);
     conn.execute("DELETE FROM pull_request", []).unwrap();
     let n: i64 = conn
         .query_row("SELECT count(*) FROM pr_participant", [], |r| r.get(0))
