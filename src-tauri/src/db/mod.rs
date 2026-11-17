@@ -56,6 +56,9 @@ pub fn migrations() -> Migrations<'static> {
             "../../migrations/0004_participant_login_nocase.sql"
         )),
         M::up(include_str!("../../migrations/0005_inbox_me_nocase.sql")),
+        M::up(include_str!(
+            "../../migrations/0006_inbox_muted_bots_edges.sql"
+        )),
     ])
 }
 
