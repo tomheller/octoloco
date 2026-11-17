@@ -46,10 +46,17 @@ fn set_json<T: Serialize>(conn: &Connection, key: &str, value: &T) -> DbResult<(
     Ok(())
 }
 
-/// A muted bot entry as stored and compared: trimmed of surrounding
-/// whitespace; `None` when nothing is left.
+/// The characters trimmed from a muted bot entry: exactly space, tab, LF
+/// and CR. Migration 0006's v_inbox trims the same four (SQL `trim(x, ...)`),
+/// so an entry shown as muted here is muted by the view, and vice versa.
+/// `str::trim` would also strip NBSP, U+000B, U+2003 and others that SQL
+/// keeps, so it is deliberately not used.
+const BOT_TRIM: [char; 4] = [' ', '\t', '\n', '\r'];
+
+/// A muted bot entry as stored and compared: trimmed of `BOT_TRIM`;
+/// `None` when nothing is left (a blank entry mutes nobody).
 fn clean_bot(s: &str) -> Option<String> {
-    let t = s.trim();
+    let t = s.trim_matches(&BOT_TRIM[..]);
     (!t.is_empty()).then(|| t.to_string())
 }
 

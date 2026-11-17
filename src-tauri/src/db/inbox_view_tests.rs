@@ -420,6 +420,69 @@ fn d5_c3_null_actor_event_resurfaces_whatever_is_muted() {
     }
 }
 
+#[test]
+fn d5_c3_blank_entries_do_not_hide_empty_actor_events() {
+    // An event whose actor is '' is not muted by an entry that trims to ''.
+    for muted in ["[\"\"]", "[\"  \"]", "[\"\\t\\r\\n \"]"] {
+        let mut conn = open_in_memory().unwrap();
+        seed(&conn);
+        set_muted(&conn, muted);
+        add_event(&conn, "E1", "", 0);
+        assert!(visible(&mut conn, "tom"), "empty actor hidden by {muted}");
+        // The settings reader agrees: nothing is muted.
+        assert!(crate::settings::load(&conn).unwrap().muted_bots.is_empty());
+    }
+    // Blanks beside a real entry: the real bot stays muted, '' does not.
+    let mut conn = open_in_memory().unwrap();
+    seed(&conn);
+    set_muted(&conn, "[\"\", \"  \", \"dependabot[bot]\", \" \"]");
+    add_event(&conn, "E1", "Dependabot[bot]", 1);
+    assert!(!visible(&mut conn, "tom"));
+    add_event(&conn, "E2", "", 0);
+    assert!(visible(&mut conn, "tom"));
+}
+
+// --- D5 clause 2 (#33): the view and settings.rs trim exactly the same characters ---
+
+#[test]
+fn d5_c2_view_and_settings_reader_agree_on_every_padding_class() {
+    // (padding, trimmed by both layers?)
+    let pads: [(&str, bool); 12] = [
+        (" ", true),
+        ("\t", true),
+        ("\n", true),
+        ("\r", true),
+        (" \t\r\n", true),
+        ("\u{a0}", false),   // NBSP
+        ("\u{b}", false),    // vertical tab
+        ("\u{c}", false),    // form feed
+        ("\u{2003}", false), // em space
+        ("\u{3000}", false), // ideographic space
+        ("\u{feff}", false), // BOM / zero-width no-break space
+        ("\u{85}", false),   // next line
+    ];
+    for (pad, trimmed) in pads {
+        for entry in [
+            format!("{pad}dependabot[bot]"),
+            format!("dependabot[bot]{pad}"),
+            format!("{pad}dependabot[bot]{pad}"),
+        ] {
+            let mut conn = open_in_memory().unwrap();
+            seed(&conn);
+            set_muted(&conn, &serde_json::to_string(&vec![&entry]).unwrap());
+            add_event(&conn, "E1", "dependabot[bot]", 1);
+            let view_mutes = !visible(&mut conn, "tom");
+            let reader_mutes = crate::settings::load(&conn)
+                .unwrap()
+                .muted_bots
+                .iter()
+                .any(|b| b.eq_ignore_ascii_case("dependabot[bot]"));
+            assert_eq!(view_mutes, reader_mutes, "layers disagree on {entry:?}");
+            assert_eq!(view_mutes, trimmed, "entry {entry:?}");
+        }
+    }
+}
+
 // --- D5 clauses 1-3 (#33): differential test against the 0005 view on a rich dataset ---
 
 /// The 0005 view, recreated beside the live one as `v_inbox_0005`.

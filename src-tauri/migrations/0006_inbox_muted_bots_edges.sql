@@ -7,7 +7,10 @@
 --      ignored. A setting that is not a JSON array (malformed, a scalar, an
 --      object) is treated as no muted bots instead of failing the query.
 --   2. " dependabot[bot] " did not mute dependabot[bot]. Entries are trimmed
---      of spaces, tabs, CR and LF. Comparison stays case-insensitive (lower(), #28).
+--      of exactly space, tab, LF and CR (settings.rs trims the same four
+--      characters, so the UI and the view agree on what is muted); an entry
+--      that is empty after trimming mutes nobody, not even an empty actor.
+--      Comparison stays case-insensitive (lower(), #28).
 --   3. An event with no actor (NULL actor_login) was suppressed whenever
 --      muted_bots had any entry (NULL IN (...) is NULL). A NULL actor never
 --      matches a muted entry now.
@@ -56,6 +59,7 @@ WHERE pr.state = 'OPEN'
                        FROM (SELECT (SELECT value FROM setting WHERE key = 'muted_bots')
                                     AS value) s)) j
                   WHERE j.type = 'text'
+                    AND trim(j.value, ' ' || char(9, 10, 13)) <> ''
                     AND lower(trim(j.value, ' ' || char(9, 10, 13))) = lower(e.actor_login))
         )
      OR (l.disposition = 'SNOOZED' AND l.snoozed_until <= strftime('%Y-%m-%dT%H:%M:%SZ','now'))
