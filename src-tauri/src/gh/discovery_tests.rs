@@ -172,35 +172,163 @@ fn hostile_org_names_are_refused_before_building() {
     assert!(search_string("Example-Org-2", SearchKind::Author).is_ok());
 }
 
+fn refused(c: &str) -> bool {
+    matches!(
+        page_vars("example-org", SearchKind::Involves, Some(c)),
+        Err(GhError::Parse(_))
+    )
+}
+
+fn page_with_cursor(c: &str) -> Value {
+    let mut v = fixture("search_involves_1.json");
+    v["data"]["search"]["pageInfo"]["endCursor"] = json!(c);
+    v
+}
+
+/// Cursors gh `-F` would turn into numbers, files or other non-strings, or
+/// that fall outside base64 entirely.
+const HOSTILE_CURSORS: &[&str] = &[
+    "-5",
+    "+5",
+    "-0",
+    "+0",
+    "-",
+    "+",
+    "-Y3Vyc29yOjI=",
+    "+Y3Vyc29yOjI=",
+    "/Y3Vy",
+    "=",
+    "==",
+    "Y3Vy===",
+    "Y3=Vy",
+    "",
+    " ",
+    "Y3Vy ",
+    " Y3Vy",
+    "Y3\tVy",
+    "a b",
+    "a\nb",
+    "a\r",
+    "@/etc/passwd",
+    "@m.graphql",
+    "Y3Vy@",
+    "null",
+    "true",
+    "false",
+    "12345",
+    "0",
+    "a;b",
+    "a&b",
+    "%41",
+    "a:b",
+    "a-b",
+    "a_b",
+    "Y3Vyc29yOjI=\0",
+    "ü",
+];
+
+// --- S6 clause 1 (#22): signed or non-base64 cursors are refused before any gh call ---
+
 #[test]
-fn hostile_cursors_are_refused() {
-    let bad = [
-        "",
-        "@/etc/passwd",
-        "null",
-        "true",
-        "false",
-        "12345",
-        "a b",
-        "a=b c",
-        "a\nb",
-        "a;b",
-        "a&b",
-        "%41",
-        "a:b",
-    ];
-    for c in bad {
+fn signed_and_non_base64_cursors_are_refused() {
+    for c in HOSTILE_CURSORS {
+        assert!(refused(c), "{c:?} must be refused");
+    }
+}
+
+#[test]
+fn over_long_cursor_is_refused_at_the_bound() {
+    let at = format!("Y{}", "a".repeat(CURSOR_MAX_LEN - 1));
+    assert!(!refused(&at), "a cursor of exactly CURSOR_MAX_LEN is fine");
+    assert!(
+        refused(&format!("{at}a")),
+        "one past CURSOR_MAX_LEN is refused"
+    );
+}
+
+#[test]
+fn hostile_end_cursor_is_refused_by_the_page_parser() {
+    for c in HOSTILE_CURSORS {
+        assert!(
+            matches!(parse_page(&page_with_cursor(c)), Err(GhError::Parse(_))),
+            "{c:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn hostile_end_cursor_never_reaches_a_second_gh_call() {
+    for c in ["-5", "+5", "-0", "-Y3Vy", "@/etc/passwd", " Y3Vy", ""] {
+        let s = Scripted::new(vec![(INV, None, Ok(page_with_cursor(c)))]);
         assert!(
             matches!(
-                page_vars("example-org", SearchKind::Involves, Some(c)),
+                search_all(&s, "example-org", SearchKind::Involves).await,
                 Err(GhError::Parse(_))
             ),
             "{c:?}"
         );
+        assert_eq!(s.calls().len(), 1, "{c:?} must not be sent to gh");
     }
-    let long = "a".repeat(513);
-    assert!(page_vars("example-org", SearchKind::Involves, Some(&long)).is_err());
-    assert!(page_vars("example-org", SearchKind::Involves, Some("Y3Vyc29yOjI=")).is_ok());
+}
+
+// --- S6 clause 2 (#22): real recorded base64 cursors are still accepted ---
+
+#[test]
+fn recorded_fixture_cursors_are_accepted() {
+    let mut seen = 0;
+    for f in [
+        "search_involves_1.json",
+        "search_involves_2.json",
+        "search_review_requested.json",
+        "search_author.json",
+    ] {
+        if let Some(c) = fixture(f)["data"]["search"]["pageInfo"]["endCursor"].as_str() {
+            assert!(cursor_ok(c), "{f}: {c:?}");
+            assert_eq!(
+                page_vars("example-org", SearchKind::Involves, Some(c)).unwrap()[1],
+                ("after".to_string(), c.to_string())
+            );
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 3, "three fixtures carry a recorded cursor");
+    // Unpadded, one-pad and two-pad base64 shapes all pass.
+    for c in [
+        "Y3Vyc29yOjEw",
+        "Y3Vyc29yOjI=",
+        "Y3Vyc29yOg==",
+        "c0",
+        "a+/9",
+        "Zz",
+    ] {
+        assert!(cursor_ok(c), "{c:?}");
+    }
+}
+
+// --- S6 clause 3 (#22): the guard is an allow-list of the base64 alphabet ---
+
+#[test]
+fn alphabet_is_pinned_to_standard_base64() {
+    assert_eq!(
+        CURSOR_ALPHABET,
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    );
+    assert_eq!(CURSOR_PAD, b'=');
+    assert_eq!(CURSOR_MAX_LEN, 512);
+}
+
+#[test]
+fn every_byte_is_accepted_iff_it_is_in_the_alphabet() {
+    // Sweep all 256 bytes in the body of an otherwise valid cursor: the guard
+    // accepts exactly the 64 alphabet bytes, nothing a block-list would miss.
+    for b in 0u8..=255 {
+        let c = String::from_utf8_lossy(&[b'Y', b, b'Y', b'=']).into_owned();
+        assert_eq!(
+            cursor_ok(&c),
+            CURSOR_ALPHABET.contains(&b),
+            "byte {b:#04x} in {c:?}"
+        );
+    }
 }
 
 #[tokio::test]
