@@ -22,16 +22,11 @@ const C_INV: &str = "aW52OjI=";
 const C_RR: &str = "cnI6Mg==";
 const C_AU: &str = "YXU6Mg==";
 
-/// Node ids for every PR: derived from owner/repo/number (test only).
-struct AllIds;
+const REPO_ID: &str = "R_kgDOAcMeWg";
 
-impl NodeIdSource for AllIds {
-    fn ids(&self, p: &DiscoveredPr) -> Option<NodeIds> {
-        Some(NodeIds {
-            pr: format!("PR_{}_{}_{}", p.repo_owner, p.repo_name, p.number),
-            repo: format!("R_{}_{}", p.repo_owner, p.repo_name),
-        })
-    }
+/// A realistic PR node id for PR `n` of acme/widgets.
+fn pr_id(n: u64) -> String {
+    format!("PR_kwDOAcMeWs6Fh{n:04}")
 }
 
 fn user(l: &str) -> Reviewer {
@@ -47,6 +42,8 @@ fn team(s: &str) -> Reviewer {
 
 fn dpr(n: u64, author: &str, reviewers: Vec<Reviewer>, labels: &[&str]) -> DiscoveredPr {
     DiscoveredPr {
+        node_id: pr_id(n),
+        repo_node_id: REPO_ID.into(),
         repo_owner: ORG.into(),
         repo_name: "widgets".into(),
         number: n,
@@ -92,6 +89,7 @@ fn node(n: u64, author: &str, users: &[&str], teams: &[&str], labels: &[&str]) -
             {"__typename": "Team", "slug": t, "organization": {"login": ORG}}})
     }));
     json!({
+        "id": pr_id(n),
         "number": n,
         "title": format!("PR {n}"),
         "url": format!("https://github.com/{ORG}/widgets/pull/{n}"),
@@ -100,7 +98,7 @@ fn node(n: u64, author: &str, users: &[&str], teams: &[&str], labels: &[&str]) -
         "createdAt": "2026-01-01T00:00:00Z",
         "updatedAt": "2026-01-02T00:00:00Z",
         "author": {"login": author},
-        "repository": {"name": "widgets", "owner": {"login": ORG}},
+        "repository": {"id": REPO_ID, "name": "widgets", "owner": {"login": ORG}},
         "labels": {"nodes": labels.iter().map(|l| json!({"name": l, "color": "ededed"})).collect::<Vec<_>>()},
         "reviewRequests": {"nodes": rr},
     })
@@ -238,7 +236,7 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
 }
 
 fn run(gh: &Pages, t: &TempDb) {
-    let out = block_on(discover_enabled(gh, &AllIds, &t.db)).unwrap();
+    let out = block_on(discover_enabled(gh, &t.db)).unwrap();
     assert_eq!(out.len(), 1);
     assert!(out[0].result.is_ok(), "{:?}", out[0].result);
 }
@@ -300,7 +298,7 @@ fn union_of_roles_whichever_search_comes_first() {
             review_requested: vec![y.clone()],
             author: vec![z.clone()],
         };
-        let batch = to_batch(&d, &AllIds).unwrap();
+        let batch = to_batch(&d).unwrap();
         assert_eq!(batch.prs.len(), 1);
         assert_eq!(batch.repos.len(), 1);
         let row = &batch.prs[0];
@@ -330,6 +328,40 @@ fn reviewer_only_on_later_copy_is_stored() {
     );
 }
 
+/// The merge key is the PR's own node id: copies with the same number but
+/// different node ids stay separate, and a blank id is refused, never
+/// replaced by an invented one.
+#[test]
+fn merge_key_is_the_prs_own_node_id() {
+    let a = dpr(1, "alice", vec![user("bob")], &[]);
+    let mut other = dpr(1, "alice", vec![user("carol")], &[]);
+    other.node_id = "PR_kwDOAcMeWs6FhZZZZ".into();
+    let d = OrgDiscovery {
+        involves: vec![a],
+        review_requested: vec![other],
+        author: vec![],
+    };
+    let batch = to_batch(&d).unwrap();
+    let ids: Vec<&str> = batch.prs.iter().map(|p| p.node_id.as_str()).collect();
+    assert_eq!(ids, [pr_id(1).as_str(), "PR_kwDOAcMeWs6FhZZZZ"]);
+    assert_eq!(batch.repos.len(), 1);
+    assert_eq!(batch.repos[0].node_id, REPO_ID);
+
+    for blank in ["", "  "] {
+        let mut p = dpr(1, "alice", vec![], &[]);
+        p.node_id = blank.into();
+        let d = OrgDiscovery {
+            involves: vec![],
+            review_requested: vec![p],
+            author: vec![],
+        };
+        assert!(matches!(
+            to_batch(&d),
+            Err(OrgSyncError::MissingNodeId { .. })
+        ));
+    }
+}
+
 // --- S6 clause 2 (#25): a test fails if the review-requested search is ignored, using a PR only that search finds ---
 
 #[test]
@@ -355,7 +387,7 @@ fn to_batch_keeps_review_requested_only_pr() {
         review_requested: vec![dpr(4, "dave", vec![user("me")], &[])],
         author: vec![],
     };
-    let batch = to_batch(&d, &AllIds).unwrap();
+    let batch = to_batch(&d).unwrap();
     let nums: Vec<i64> = batch.prs.iter().map(|p| p.number).collect();
     assert_eq!(nums, [1, 4]);
     assert_eq!(
@@ -405,7 +437,7 @@ fn wrong_search_cursor_fails_the_org() {
             p.1 = Some(C_INV);
         }
     }
-    let out = block_on(discover_enabled(&gh, &AllIds, &t.db)).unwrap();
+    let out = block_on(discover_enabled(&gh, &t.db)).unwrap();
     assert!(matches!(
         out[0].result,
         Err(OrgSyncError::Gh(GhError::Parse(_)))

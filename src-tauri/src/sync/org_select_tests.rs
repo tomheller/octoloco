@@ -4,7 +4,7 @@
 use super::discovery::*;
 use crate::db::Db;
 use crate::gh::client::GhClient;
-use crate::gh::discovery::{DiscoveredPr, SEARCH_QUERY};
+use crate::gh::discovery::SEARCH_QUERY;
 use crate::gh::error::GhError;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -12,10 +12,15 @@ use std::sync::Mutex;
 
 const CURSOR_2: &str = "Y3Vyc29yOjI=";
 
-/// A recorded fixture page with `example-org` renamed to `org`.
+/// A recorded fixture page with `example-org` renamed to `org`, and its
+/// node ids tagged with `org` so each org's PRs and repos stay distinct.
 fn fixture(name: &str, org: &str) -> Value {
     let s = std::fs::read_to_string(format!("tests/fixtures/{name}")).unwrap();
-    serde_json::from_str(&s.replace("example-org", org)).unwrap()
+    let s = s
+        .replace("example-org", org)
+        .replace("\"id\":\"PR_kwDO", &format!("\"id\":\"PR_kwDO{org}"))
+        .replace("\"id\":\"R_kgDO", &format!("\"id\":\"R_kgDO{org}"));
+    serde_json::from_str(&s).unwrap()
 }
 
 /// The recorded author page is empty, so serve page 2 of involves with its
@@ -24,22 +29,9 @@ fn author_page(org: &str) -> Value {
     let mut v = fixture("search_involves_2.json", org);
     let node = &mut v["data"]["search"]["nodes"][0];
     node["number"] = 40.into();
+    node["id"] = format!("PR_kwDO{org}AuTh40").into();
     node["url"] = format!("https://github.com/{org}/widgets/pull/40").into();
     v
-}
-
-/// Fixture node ids for every PR the pages above serve, keyed by
-/// `owner/repo#number`. Anything else has no ids.
-struct FixtureIds;
-
-impl NodeIdSource for FixtureIds {
-    fn ids(&self, p: &DiscoveredPr) -> Option<NodeIds> {
-        let key = format!("{}/{}#{}", p.repo_owner, p.repo_name, p.number);
-        all_prs(&p.repo_owner).contains(&key).then(|| NodeIds {
-            pr: format!("PR_fx_{}_{}_{}", p.repo_owner, p.repo_name, p.number),
-            repo: format!("R_fx_{}_{}", p.repo_owner, p.repo_name),
-        })
-    }
 }
 
 type Call = Vec<(String, String)>;
@@ -236,7 +228,7 @@ fn disabled_org_is_never_queried_or_stored() {
     let t = temp_db("dis", &[(1, "acme", true), (2, "beta", false)]);
     // beta has pages available: only `enabled` keeps it from being synced.
     let gh = Fixture::new().org("acme").org("beta");
-    let out = block_on(discover_enabled(&gh, &FixtureIds, &t.db)).unwrap();
+    let out = block_on(discover_enabled(&gh, &t.db)).unwrap();
 
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].org.login, "acme");
@@ -256,7 +248,7 @@ fn disabled_org_is_never_queried_or_stored() {
 fn each_enabled_org_runs_exactly_the_three_searches() {
     let t = temp_db("three", &[(1, "acme", true), (2, "gamma", true)]);
     let gh = Fixture::new().org("acme").org("gamma");
-    block_on(discover_enabled(&gh, &FixtureIds, &t.db)).unwrap();
+    block_on(discover_enabled(&gh, &t.db)).unwrap();
 
     let mut qs = gh.queries();
     qs.dedup();
@@ -276,53 +268,52 @@ fn each_enabled_org_runs_exactly_the_three_searches() {
 #[test]
 fn author_only_pr_is_stored() {
     let t = temp_db("auth", &[(1, "acme", true)]);
-    block_on(discover_enabled(
-        &Fixture::new().org("acme"),
-        &FixtureIds,
-        &t.db,
-    ))
-    .unwrap();
+    block_on(discover_enabled(&Fixture::new().org("acme"), &t.db)).unwrap();
     assert!(stored_prs(&t.db, "acme").contains(&"acme/widgets#40".to_string()));
+}
+
+fn stored_ids(db: &Db, sql: &str) -> Vec<String> {
+    db.read(|c| {
+        let mut s = c.prepare(sql)?;
+        let rows = s.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    })
+    .unwrap()
 }
 
 #[test]
 fn stored_keys_are_the_supplied_node_ids() {
     let t = temp_db("ids", &[(1, "acme", true)]);
-    block_on(discover_enabled(
-        &Fixture::new().org("acme"),
-        &FixtureIds,
-        &t.db,
-    ))
-    .unwrap();
+    block_on(discover_enabled(&Fixture::new().org("acme"), &t.db)).unwrap();
+    // Exactly the ids gh sent (fixture ids, tagged per org), nothing derived.
     assert_eq!(
-        count(
-            &t.db,
-            "SELECT COUNT(*) FROM pull_request WHERE node_id LIKE 'PR_fx_acme_%'"
-        ),
-        4
+        stored_ids(&t.db, "SELECT node_id FROM pull_request ORDER BY 1"),
+        [
+            "PR_kwDOacmeAuTh40",
+            "PR_kwDOacmeJx2mQs6E0qWm",
+            "PR_kwDOacmeJx2mQs6Fh3Ka",
+            "PR_kwDOacmeKc9pLw6Ab1Tz",
+        ]
     );
     assert_eq!(
-        count(
-            &t.db,
-            "SELECT COUNT(*) FROM repo WHERE node_id IN ('R_fx_acme_widgets','R_fx_acme_docs')"
-        ),
-        2
+        stored_ids(&t.db, "SELECT node_id FROM repo ORDER BY 1"),
+        ["R_kgDOacmeJx2mQs", "R_kgDOacmeKc9pLw"]
     );
 }
 
 #[test]
 fn prs_without_node_ids_fail_the_org_and_write_nothing() {
     let t = temp_db("noids", &[(1, "acme", true)]);
-    let out = block_on(discover_enabled(
-        &Fixture::new().org("acme"),
-        &NotYetCarried,
-        &t.db,
-    ))
-    .unwrap();
-    assert!(matches!(
-        out[0].result,
-        Err(OrgSyncError::MissingNodeId { .. })
-    ));
+    // Page 2 of involves carries a PR with a blank node id.
+    let mut gh = Fixture::new().org("acme");
+    for p in &mut gh.pages {
+        if p.1.as_deref() == Some(CURSOR_2) {
+            let v = p.2.as_mut().unwrap();
+            v["data"]["search"]["nodes"][0]["id"] = "".into();
+        }
+    }
+    let out = block_on(discover_enabled(&gh, &t.db)).unwrap();
+    assert!(out[0].result.is_err(), "{:?}", out[0].result);
     assert_eq!(count(&t.db, "SELECT COUNT(*) FROM pull_request"), 0);
     assert_eq!(count(&t.db, "SELECT COUNT(*) FROM repo"), 0);
 }
@@ -333,7 +324,7 @@ fn prs_without_node_ids_fail_the_org_and_write_nothing() {
 fn involves_search_is_followed_to_its_last_page() {
     let t = temp_db("page", &[(1, "acme", true)]);
     let gh = Fixture::new().org("acme");
-    let out = block_on(discover_enabled(&gh, &FixtureIds, &t.db)).unwrap();
+    let out = block_on(discover_enabled(&gh, &t.db)).unwrap();
     assert!(out[0].result.is_ok(), "{:?}", out[0].result);
 
     // Page 2 was requested with page 1's cursor, and nothing after it.
@@ -355,12 +346,7 @@ fn involves_search_is_followed_to_its_last_page() {
 #[test]
 fn page_two_participants_and_labels_are_stored() {
     let t = temp_db("page2", &[(1, "acme", true)]);
-    block_on(discover_enabled(
-        &Fixture::new().org("acme"),
-        &FixtureIds,
-        &t.db,
-    ))
-    .unwrap();
+    block_on(discover_enabled(&Fixture::new().org("acme"), &t.db)).unwrap();
     let labels = count(
         &t.db,
         "SELECT COUNT(*) FROM pr_label pl JOIN label l ON l.id = pl.label_id
@@ -386,7 +372,7 @@ fn gh_error_on_one_org_keeps_the_other_orgs_data() {
     );
     // beta fails mid-way, between two good orgs.
     let gh = Fixture::new().org("acme").failing_org("beta").org("gamma");
-    let out = block_on(discover_enabled(&gh, &FixtureIds, &t.db)).unwrap();
+    let out = block_on(discover_enabled(&gh, &t.db)).unwrap();
 
     let by: Vec<(&str, bool)> = out
         .iter()
@@ -409,7 +395,6 @@ fn gh_error_keeps_the_failing_orgs_previous_data() {
     let t = temp_db("prev", &[(1, "acme", true), (2, "beta", true)]);
     block_on(discover_enabled(
         &Fixture::new().org("acme").org("beta"),
-        &FixtureIds,
         &t.db,
     ))
     .unwrap();
@@ -417,7 +402,7 @@ fn gh_error_keeps_the_failing_orgs_previous_data() {
     assert!(!before.is_empty());
 
     let gh = Fixture::new().org("acme").failing_org("beta");
-    let out = block_on(discover_enabled(&gh, &FixtureIds, &t.db)).unwrap();
+    let out = block_on(discover_enabled(&gh, &t.db)).unwrap();
     assert!(out[1].result.is_err());
     assert_eq!(stored_prs(&t.db, "beta"), before);
     assert_eq!(stored_prs(&t.db, "acme"), all_prs("acme"));

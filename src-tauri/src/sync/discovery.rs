@@ -58,31 +58,20 @@ pub fn enabled_orgs(db: &Db) -> Result<Vec<EnabledOrg>, DbError> {
 
 /// GitHub GraphQL node ids for one discovered PR and its repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NodeIds {
-    pub pr: String,
-    pub repo: String,
+struct NodeIds {
+    pr: String,
+    repo: String,
 }
 
-/// Where discovery gets real GitHub node ids from. Keys are never derived
-/// or invented here: a PR with no ids fails its org's pass.
-///
-/// Interim: `gh::discovery::DiscoveredPr` does not carry node ids yet (the
-/// search template fetches no `id`; a gh-lane item adds them). Until then
-/// the production source is `NotYetCarried`, which knows none, so any org
-/// with PRs reports `OrgSyncError::MissingNodeId` and nothing is written
-/// for it. Once `DiscoveredPr` carries `id`/`repository.id`, a source that
-/// returns them replaces `NotYetCarried` and this loop is unchanged.
-pub trait NodeIdSource {
-    fn ids(&self, pr: &DiscoveredPr) -> Option<NodeIds>;
-}
-
-/// The interim production source: no node ids are available yet.
-pub struct NotYetCarried;
-
-impl NodeIdSource for NotYetCarried {
-    fn ids(&self, _pr: &DiscoveredPr) -> Option<NodeIds> {
-        None
-    }
+/// The PR's own node ids as GitHub sent them (`DiscoveredPr::node_id`,
+/// `repo_node_id`). Keys are never derived or invented: a blank id fails
+/// its org's pass before anything is written.
+fn node_ids(p: &DiscoveredPr) -> Option<NodeIds> {
+    let ok = |s: &str| !s.trim().is_empty();
+    (ok(&p.node_id) && ok(&p.repo_node_id)).then(|| NodeIds {
+        pr: p.node_id.clone(),
+        repo: p.repo_node_id.clone(),
+    })
 }
 
 fn state_str(s: &PrState) -> &'static str {
@@ -169,10 +158,7 @@ fn union_into(row: &mut PrRow, other: PrRow) {
 /// by node id. A PR found by several searches gets the union of their
 /// participants (roles, team requests) and labels. Fails on the first PR
 /// without ids, before anything is written.
-pub fn to_batch<I: NodeIdSource>(
-    d: &OrgDiscovery,
-    ids: &I,
-) -> Result<DiscoveryBatch, OrgSyncError> {
+pub fn to_batch(d: &OrgDiscovery) -> Result<DiscoveryBatch, OrgSyncError> {
     let mut batch = DiscoveryBatch::default();
     let mut pr_index: HashMap<String, usize> = HashMap::new();
     let mut seen_repos = HashSet::new();
@@ -182,7 +168,7 @@ pub fn to_batch<I: NodeIdSource>(
         .chain(&d.review_requested)
         .chain(&d.author)
     {
-        let id = ids.ids(p).ok_or_else(|| OrgSyncError::MissingNodeId {
+        let id = node_ids(p).ok_or_else(|| OrgSyncError::MissingNodeId {
             pr: format!("{}/{}#{}", p.repo_owner, p.repo_name, p.number),
         })?;
         if let Some(&i) = pr_index.get(&id.pr) {
@@ -204,14 +190,9 @@ pub fn to_batch<I: NodeIdSource>(
     Ok(batch)
 }
 
-async fn sync_org<C: GhClient, I: NodeIdSource>(
-    c: &C,
-    ids: &I,
-    db: &Db,
-    org: &EnabledOrg,
-) -> Result<usize, OrgSyncError> {
+async fn sync_org<C: GhClient>(c: &C, db: &Db, org: &EnabledOrg) -> Result<usize, OrgSyncError> {
     let found = discover_org(c, &org.login).await?;
-    let batch = to_batch(&found, ids)?;
+    let batch = to_batch(&found)?;
     db.upsert_discovery(org.id, &batch)?;
     Ok(batch.prs.len())
 }
@@ -219,14 +200,10 @@ async fn sync_org<C: GhClient, I: NodeIdSource>(
 /// Runs discovery for every enabled org, in id order. Each org is fetched
 /// in full before anything is written, and written in one transaction, so a
 /// failure leaves that org's previous data and every other org's data as is.
-pub async fn discover_enabled<C: GhClient, I: NodeIdSource>(
-    c: &C,
-    ids: &I,
-    db: &Db,
-) -> Result<Vec<OrgOutcome>, DbError> {
+pub async fn discover_enabled<C: GhClient>(c: &C, db: &Db) -> Result<Vec<OrgOutcome>, DbError> {
     let mut out = Vec::new();
     for org in enabled_orgs(db)? {
-        let result = sync_org(c, ids, db, &org).await;
+        let result = sync_org(c, db, &org).await;
         out.push(OrgOutcome { org, result });
     }
     Ok(out)
