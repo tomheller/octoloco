@@ -501,3 +501,290 @@ fn repo_rename_and_adoption_keep_one_row() {
         .collect();
     assert_eq!(names, vec![(s("R1"), s("s")), (s("R2"), s("t"))]);
 }
+
+/// Total rows across the tables a discovery batch writes.
+fn batch_rows(conn: &Connection) -> i64 {
+    conn.query_row(
+        "SELECT (SELECT count(*) FROM repo) + (SELECT count(*) FROM pull_request)
+              + (SELECT count(*) FROM pr_participant) + (SELECT count(*) FROM label)
+              + (SELECT count(*) FROM pr_label)",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+/// Upserts a fresh batch with `bad` added to PR2 and asserts it is
+/// refused as an invalid participant with nothing kept.
+fn assert_refused_and_rolled_back(name: &str, bad: ParticipantRow) {
+    let conn = open_in_memory().unwrap();
+    seed_org(&conn);
+    let mut b = batch();
+    b.prs[1].participants.push(bad);
+    let r = upsert_discovery(&conn, 1, &b, T1);
+    assert!(
+        matches!(r, Err(DbError::InvalidParticipant { .. })),
+        "{name}: {r:?}"
+    );
+    assert_eq!(batch_rows(&conn), 0, "{name}: partial batch was kept");
+}
+
+// --- S7 clause 1 (#23): a login with NUL or any control character is refused and the batch rolls back ---
+
+#[test]
+fn s7_c1_nul_in_login_is_refused_and_batch_rolls_back() {
+    for (name, bad) in [
+        ("NUL mid user", user("bo\0b", UserRole::Author)),
+        ("NUL end user", user("bob\0", UserRole::Assignee)),
+        ("NUL start user", user("\0bob", UserRole::ReviewRequested)),
+        ("NUL in team org", team("ac\0me", "core")),
+        ("NUL in team slug", team("acme", "co\0re")),
+        ("NUL in bot", user("dependabot\0[bot]", UserRole::Author)),
+    ] {
+        assert_refused_and_rolled_back(name, bad);
+    }
+}
+
+#[test]
+fn s7_c1_every_control_character_in_login_is_refused() {
+    let controls = (0u32..0x20)
+        .chain(std::iter::once(0x7f))
+        .chain(0x80..0xa0)
+        .filter_map(char::from_u32);
+    for c in controls {
+        let n = c as u32;
+        assert_refused_and_rolled_back(
+            &format!("U+{n:04X} in user"),
+            user(&format!("bo{c}b"), UserRole::Author),
+        );
+        assert_refused_and_rolled_back(
+            &format!("U+{n:04X} in slug"),
+            team("acme", &format!("co{c}re")),
+        );
+    }
+}
+
+#[test]
+fn s7_c1_refused_login_keeps_earlier_stored_state() {
+    let conn = open_in_memory().unwrap();
+    seed_org(&conn);
+    upsert_discovery(&conn, 1, &batch(), T1).unwrap();
+    let before = counts(&conn);
+    let mut b = batch();
+    b.prs[0].title = "should not land".into();
+    b.prs[1]
+        .participants
+        .push(user("ev\0il", UserRole::Assignee));
+    assert!(upsert_discovery(&conn, 1, &b, T2).is_err());
+    assert_eq!(counts(&conn), before);
+    let title: String = conn
+        .query_row(
+            "SELECT title FROM pull_request WHERE node_id='PR1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(title, "title 1");
+    let nul: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM pr_participant WHERE length(CAST(login AS BLOB)) <> length(login)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(nul, 0);
+}
+
+// --- S7 clause 2 (#23): logins differing only in case are stored as one participant ---
+
+#[test]
+fn s7_c2_case_variants_in_one_batch_are_one_participant() {
+    let conn = open_in_memory().unwrap();
+    seed_org(&conn);
+    let mut b = batch();
+    b.prs[0].participants = vec![
+        user("Bob", UserRole::Author),
+        user("bob", UserRole::Author),
+        user("BOB", UserRole::ReviewRequested),
+        user("bob", UserRole::ReviewRequested),
+        team("ACME", "Core"),
+        team("acme", "core"),
+    ];
+    upsert_discovery(&conn, 1, &b, T1).unwrap();
+    assert_eq!(
+        participants(&conn, "PR1"),
+        vec![
+            (s("acme/core"), s("REVIEW_REQUESTED"), 1),
+            (s("bob"), s("AUTHOR"), 0),
+            (s("bob"), s("REVIEW_REQUESTED"), 0),
+        ]
+    );
+}
+
+#[test]
+fn s7_c2_case_change_across_syncs_is_idempotent_and_unions_roles() {
+    let conn = open_in_memory().unwrap();
+    seed_org(&conn);
+    let mut first = batch();
+    first.prs[0].participants = vec![user("Bob", UserRole::Author)];
+    upsert_discovery(&conn, 1, &first, T1).unwrap();
+    // Detail sync wrote a reviewer row for the same person, lower-cased.
+    conn.execute(
+        "INSERT INTO pr_participant (pr_id, login, role, is_team) VALUES ('PR1', 'bob', 'REVIEWER', 0)",
+        [],
+    )
+    .unwrap();
+    let mut second = batch();
+    second.prs[0].participants = vec![user("bob", UserRole::Author)];
+    upsert_discovery(&conn, 1, &second, T2).unwrap();
+    upsert_discovery(&conn, 1, &first, T2).unwrap();
+    assert_eq!(
+        participants(&conn, "PR1"),
+        vec![(s("bob"), s("AUTHOR"), 0), (s("bob"), s("REVIEWER"), 0)]
+    );
+    let people: i64 = conn
+        .query_row(
+            "SELECT count(DISTINCT login) FROM pr_participant WHERE pr_id = 'PR1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(people, 1);
+}
+
+#[test]
+fn s7_c2_schema_key_folds_case_for_other_writers() {
+    let conn = open_in_memory().unwrap();
+    seed_org(&conn);
+    upsert_discovery(&conn, 1, &batch(), T1).unwrap();
+    // A raw writer cannot store a second, differently-cased bob.
+    let r = conn.execute(
+        "INSERT INTO pr_participant (pr_id, login, role, is_team) VALUES ('PR1', 'Bob', 'AUTHOR', 0)",
+        [],
+    );
+    assert!(r.is_err(), "schema stored Bob next to bob");
+    // Lookups by any casing find the one row.
+    let n: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM pr_participant WHERE pr_id = 'PR1' AND login = 'BoB'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+// --- S7 clause 3 (#23): the login guard is an allow-list of the GitHub login alphabet ---
+
+#[test]
+fn s7_c3_github_login_alphabet_is_accepted() {
+    let conn = open_in_memory().unwrap();
+    seed_org(&conn);
+    let max = "a".repeat(39);
+    let mut b = batch();
+    b.prs[0].participants = vec![
+        user("a", UserRole::Author),
+        user("Z9", UserRole::Assignee),
+        user("octo-cat-42", UserRole::Assignee),
+        user(&max, UserRole::Assignee),
+        user("dependabot[bot]", UserRole::ReviewRequested),
+        user("renovate-app[bot]", UserRole::ReviewRequested),
+        team("my-org", "web_team-2"),
+    ];
+    upsert_discovery(&conn, 1, &b, T1).unwrap();
+    let logins: Vec<String> = participants(&conn, "PR1")
+        .into_iter()
+        .map(|(l, _, _)| l)
+        .collect();
+    assert_eq!(
+        logins,
+        vec![
+            s("a"),
+            max,
+            s("dependabot[bot]"),
+            s("my-org/web_team-2"),
+            s("octo-cat-42"),
+            s("renovate-app[bot]"),
+            s("z9"),
+        ]
+    );
+}
+
+#[test]
+fn s7_c3_characters_outside_the_alphabet_are_refused() {
+    // None of these is a control character, whitespace or '/', so a
+    // refuse-list of those would let them through; the allow-list does not.
+    let users = [
+        "bob.smith",
+        "bob_smith",
+        "bob+1",
+        "bob@x",
+        "b'ob",
+        "b\"ob",
+        "bob;",
+        "b%b",
+        "b*b",
+        "b(b)",
+        "b<b>",
+        "b\\b",
+        "b`b",
+        "b~b",
+        "b!b",
+        "b=b",
+        "b,b",
+        "b:b",
+        "b?b",
+        "b#b",
+        "bob]",
+        "[bot]",
+        "bob[bot",
+        "bob[BOT]x",
+        "bob[bot][bot]",
+        "bób",
+        "bob\u{202e}",
+        "bob\u{200b}",
+        "Ｂob",
+        "🐙",
+        "-bob",
+        "bob-",
+        "bo--b",
+    ];
+    for login in users {
+        assert_refused_and_rolled_back(login, user(login, UserRole::Author));
+    }
+    let too_long = "a".repeat(40);
+    assert_refused_and_rolled_back("40 chars", user(&too_long, UserRole::Author));
+    for (org, slug) in [
+        ("ac.me", "core"),
+        ("acme", "co.re"),
+        ("acme", "-core"),
+        ("acme", "_core"),
+        ("ac_me", "core"),
+        ("acme[bot]", "core"),
+        ("acme", "core[bot]"),
+        ("acmé", "core"),
+    ] {
+        assert_refused_and_rolled_back(&format!("{org}/{slug}"), team(org, slug));
+    }
+}
+
+#[test]
+fn s7_c3_schema_refuses_logins_outside_the_alphabet() {
+    let conn = open_in_memory().unwrap();
+    seed_org(&conn);
+    upsert_discovery(&conn, 1, &batch(), T1).unwrap();
+    for login in [
+        "bo\u{0}b", "bo\u{1}b", "bob.x", "bób", "bob ", "Carol", "x[bot]y",
+    ] {
+        let r = conn.execute(
+            "INSERT INTO pr_participant (pr_id, login, role, is_team) VALUES ('PR2', ?1, 'MENTIONED', 0)",
+            [login],
+        );
+        assert!(r.is_err(), "schema accepted {login:?}");
+    }
+    conn.execute(
+        "INSERT INTO pr_participant (pr_id, login, role, is_team) VALUES ('PR2', 'carol[bot]', 'MENTIONED', 0)",
+        [],
+    )
+    .unwrap();
+}
