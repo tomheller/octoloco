@@ -19,6 +19,7 @@ mod inbox_view_tests;
 mod local_state_tests;
 #[cfg(test)]
 mod migrations_tests;
+pub mod sync_state;
 pub mod writers;
 
 /// Typed errors for the database layer.
@@ -40,6 +41,8 @@ pub enum DbError {
     UnknownRepo { pr: String, repo: String },
     #[error("invalid participant {login:?}: {why}")]
     InvalidParticipant { login: String, why: &'static str },
+    #[error("sync_state error {0:?} is not a short error code")]
+    InvalidSyncErrorCode(String),
 }
 
 pub type DbResult<T> = Result<T, DbError>;
