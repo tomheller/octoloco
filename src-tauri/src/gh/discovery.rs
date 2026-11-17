@@ -72,15 +72,44 @@ pub fn search_string(org: &str, kind: SearchKind) -> Result<String, GhError> {
     Ok(format!("is:pr is:open org:{org} {}", kind.qualifier()))
 }
 
-/// A server cursor is opaque base64. Only that charset is passed back, so a
-/// hostile page cannot smuggle `@file`, a gh `-F` literal (`null`, `true`,
-/// a bare number) or anything else into the next call's arguments.
-fn cursor_ok(c: &str) -> bool {
-    (1..=512).contains(&c.len())
-        && c.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-'))
-        && !c.bytes().all(|b| b.is_ascii_digit())
-        && !matches!(c, "null" | "true" | "false")
+/// The pinned cursor alphabet: standard base64 (RFC 4648 section 4). `=` is
+/// accepted only as trailing padding. Nothing outside this set is ever passed
+/// back to gh, so no sign (`-5`), `@file`, whitespace or shell byte can ride
+/// a hostile page's `endCursor` into the next call's arguments.
+pub const CURSOR_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// Base64 padding byte, legal only at the end of a cursor.
+pub const CURSOR_PAD: u8 = b'=';
+/// Upper bound on cursor length; real GitHub cursors are a few dozen bytes.
+pub const CURSOR_MAX_LEN: usize = 512;
+
+/// Allow-list check: non-empty, bounded, every byte in [`CURSOR_ALPHABET`],
+/// at most two `=` and only at the end, and starting with a letter or digit
+/// (so no leading `+`, which gh `-F` would read as a signed number).
+fn cursor_in_alphabet(c: &str) -> bool {
+    let b = c.as_bytes();
+    let body = b
+        .iter()
+        .rposition(|&x| x != CURSOR_PAD)
+        .map_or(0, |i| i + 1);
+    let pad = b.len() - body;
+    (1..=CURSOR_MAX_LEN).contains(&b.len())
+        && body > 0
+        && pad <= 2
+        && b[0].is_ascii_alphanumeric()
+        && b[..body].iter().all(|x| CURSOR_ALPHABET.contains(x))
+}
+
+/// gh `-F` types a value that is exactly `true`, `false`, `null` or an
+/// integer. Those spellings are inside the base64 alphabet, so this models
+/// gh's typing rule on top of the allow-list; it is not the charset guard.
+fn gh_would_type(c: &str) -> bool {
+    matches!(c, "true" | "false" | "null") || c.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A server cursor is opaque base64; only that shape is passed back.
+pub fn cursor_ok(c: &str) -> bool {
+    cursor_in_alphabet(c) && !gh_would_type(c)
 }
 
 /// Variables for one page: `q`, plus `after` from the second page on.
