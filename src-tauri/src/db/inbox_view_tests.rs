@@ -312,3 +312,331 @@ fn s7_c3_migration_keeps_valid_rows_and_drops_blob_and_over_long() {
         .unwrap();
     assert_eq!(n, 0);
 }
+
+// ===================== #33: muted_bots edge cases (D5, I3) =====================
+
+/// A null-actor event on the seeded DONE PR.
+fn add_null_actor_event(conn: &Connection, id: &str) {
+    conn.execute(
+        "INSERT INTO pr_event (id, pr_id, kind, actor_login, actor_is_bot, occurred_at)
+         VALUES (?1, 'PR1', 'COMMIT_PUSHED', NULL, 0, '2026-02-01T00:00:00Z')",
+        [id],
+    )
+    .unwrap();
+}
+
+// --- D5 clause 1 (#33): a null or non-string muted_bots entry is ignored ---
+
+#[test]
+fn d5_c1_null_entry_does_not_stop_other_events_resurfacing() {
+    for muted in [
+        "[null]",
+        "[null, \"dependabot[bot]\"]",
+        "[1, true, {\"a\": \"alice\"}, [\"alice\"], \"dependabot[bot]\"]",
+    ] {
+        let mut conn = open_in_memory().unwrap();
+        seed(&conn);
+        set_muted(&conn, muted);
+        add_event(&conn, "E1", "alice", 0);
+        assert!(
+            visible(&mut conn, "tom"),
+            "alice's comment hidden by {muted}"
+        );
+    }
+    // A number is not a login: [1] does not mute the (valid) login "1".
+    let mut conn = open_in_memory().unwrap();
+    seed(&conn);
+    set_muted(&conn, "[1]");
+    add_event(&conn, "E1", "1", 0);
+    assert!(visible(&mut conn, "tom"));
+    // The string entries next to a null still mute their bot.
+    let mut conn = open_in_memory().unwrap();
+    seed(&conn);
+    set_muted(&conn, "[null, \"dependabot[bot]\"]");
+    add_event(&conn, "E1", "Dependabot[bot]", 1);
+    assert!(!visible(&mut conn, "tom"));
+}
+
+#[test]
+fn d5_c1_setting_that_is_not_an_array_mutes_nothing_and_does_not_fail() {
+    for muted in ["oops", "\"alice\"", "{\"a\": \"alice\"}", "null", "42"] {
+        let mut conn = open_in_memory().unwrap();
+        seed(&conn);
+        set_muted(&conn, muted);
+        add_event(&conn, "E1", "alice", 0);
+        assert!(visible(&mut conn, "tom"), "setting {muted}");
+    }
+}
+
+// --- D5 clause 2 (#33): muted entries with surrounding spaces still mute their bot ---
+
+#[test]
+fn d5_c2_padded_entries_mute_the_bot_they_name() {
+    for muted in [
+        "[\" dependabot[bot]\"]",
+        "[\"dependabot[bot]  \"]",
+        "[\"  Dependabot[bot] \"]",
+        "[\"\\tdependabot[bot]\\n\"]",
+        "[\"\\r\\ndependabot[bot]\\r\\n\"]",
+    ] {
+        let mut conn = open_in_memory().unwrap();
+        seed(&conn);
+        set_muted(&conn, muted);
+        add_event(&conn, "E1", "dependabot[bot]", 1);
+        assert!(!visible(&mut conn, "tom"), "{muted} did not mute");
+    }
+    // Trimming does not widen the match: a padded entry mutes only its bot,
+    // and a blank entry mutes nobody.
+    for (muted, actor) in [
+        ("[\" dependabot[bot] \"]", "renovate[bot]"),
+        ("[\"   \"]", "alice"),
+        ("[\"\"]", "alice"),
+    ] {
+        let mut conn = open_in_memory().unwrap();
+        seed(&conn);
+        set_muted(&conn, muted);
+        add_event(&conn, "E1", actor, 1);
+        assert!(visible(&mut conn, "tom"), "{muted} hid {actor}");
+    }
+}
+
+// --- D5 clause 3 (#33): an event with no actor is not suppressed by muted_bots ---
+
+#[test]
+fn d5_c3_null_actor_event_resurfaces_whatever_is_muted() {
+    for muted in [
+        "[]",
+        "[\"dependabot[bot]\"]",
+        "[\"ci-bot\", \"renovate[bot]\"]",
+        "[null]",
+        "[\"\"]",
+        "[\" \"]",
+    ] {
+        let mut conn = open_in_memory().unwrap();
+        seed(&conn);
+        set_muted(&conn, muted);
+        add_null_actor_event(&conn, "E1");
+        assert!(visible(&mut conn, "tom"), "null actor hidden by {muted}");
+    }
+}
+
+// --- D5 clauses 1-3 (#33): differential test against the 0005 view on a rich dataset ---
+
+/// The 0005 view, recreated beside the live one as `v_inbox_0005`.
+fn create_0005_view(conn: &Connection) {
+    let sql = include_str!("../../migrations/0005_inbox_me_nocase.sql");
+    let at = sql.find("CREATE VIEW v_inbox AS").unwrap();
+    conn.execute_batch(&sql[at..].replacen(
+        "CREATE VIEW v_inbox AS",
+        "CREATE VIEW v_inbox_0005 AS",
+        1,
+    ))
+    .unwrap();
+}
+
+/// Many PRs in every disposition, with events by me (any case), people,
+/// bots (any case), and no one, before and after the watermark.
+fn rich_seed(conn: &Connection) {
+    conn.execute_batch(
+        "INSERT INTO account (id, login) VALUES (1, 'tom');
+         INSERT INTO org (id, account_id, login) VALUES (1, 1, 'acme');
+         INSERT INTO repo (id, org_id, name, full_name) VALUES (1, 1, 'r', 'acme/r');
+         INSERT INTO repo (id, org_id, name, full_name, is_ignored) VALUES (2, 1, 'i', 'acme/i', 1);",
+    )
+    .unwrap();
+    let actors: [Option<&str>; 9] = [
+        Some("Tom"),
+        Some("alice"),
+        Some("Dependabot[bot]"),
+        Some("dependabot[bot]"),
+        Some("renovate[bot]"),
+        Some("CI-BOT"),
+        Some(" alice"),
+        None,
+        Some("bob"),
+    ];
+    let kinds = ["COMMENT", "COMMIT_PUSHED", "MERGED", "REVIEW"];
+    let dispositions = [
+        ("DONE", None),
+        ("INBOX", None),
+        ("SNOOZED", Some("2999-01-01T00:00:00Z")),
+        ("SNOOZED", Some("2000-01-01T00:00:00Z")),
+        ("DONE", None),
+    ];
+    let mut seed: u64 = 0x33;
+    let mut next = |n: usize| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((seed >> 33) as usize) % n
+    };
+    for i in 0..60 {
+        let pr = format!("P{i:02}");
+        let repo = if i % 17 == 16 { 2 } else { 1 };
+        let state = if i % 13 == 12 { "MERGED" } else { "OPEN" };
+        conn.execute(
+            "INSERT INTO pull_request (node_id, repo_id, number, title, url, author_login, state,
+                 created_at, remote_updated_at, summary_fetched_at)
+             VALUES (?1, ?2, ?3, 't', 'u', ?4, ?5, 't', 't', 't')",
+            rusqlite::params![pr, repo, i as i64, ["TOM", "alice", "bob"][i % 3], state],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pr_derived (pr_id, my_role, bucket, reason, computed_at)
+             VALUES (?1, 'REVIEWER', ?2, 'X', 't')",
+            rusqlite::params![pr, if i % 11 == 10 { "IGNORED" } else { "NEEDS_ME" }],
+        )
+        .unwrap();
+        let (disp, until) = dispositions[i % dispositions.len()];
+        conn.execute(
+            "INSERT INTO pr_local_state (pr_id, disposition, snoozed_until, handled_until)
+             VALUES (?1, ?2, ?3, '2026-01-02T00:00:00Z')",
+            rusqlite::params![pr, disp, until],
+        )
+        .unwrap();
+        if i % 4 == 0 {
+            conn.execute(
+                "INSERT INTO pr_participant (pr_id, login, role) VALUES (?1, 'tom', 'REVIEWER')",
+                [&pr],
+            )
+            .unwrap();
+        }
+        for k in 0..(1 + next(3)) {
+            let at = if next(4) == 0 {
+                "2026-01-01T00:00:00Z" // before the watermark
+            } else {
+                "2026-02-01T00:00:00Z"
+            };
+            conn.execute(
+                "INSERT INTO pr_event (id, pr_id, kind, actor_login, actor_is_bot, occurred_at)
+                 VALUES (?1, ?2, ?3, ?4, 0, ?5)",
+                rusqlite::params![
+                    format!("{pr}-{k}"),
+                    pr,
+                    kinds[next(kinds.len())],
+                    actors[next(actors.len())],
+                    at
+                ],
+            )
+            .unwrap();
+        }
+    }
+}
+
+/// Every column of every row, rendered, ordered by node id.
+fn view_rows(conn: &Connection, view: &str) -> Vec<String> {
+    let mut stmt = conn
+        .prepare(&format!("SELECT * FROM {view} ORDER BY node_id"))
+        .unwrap();
+    let cols = stmt.column_count();
+    stmt.query_map([], |r| {
+        let vals: Vec<rusqlite::types::Value> =
+            (0..cols).map(|c| r.get(c)).collect::<Result<_, _>>()?;
+        Ok(format!("{vals:?}"))
+    })
+    .unwrap()
+    .map(Result::unwrap)
+    .collect()
+}
+
+fn set_me_raw(conn: &Connection, me: &str) {
+    conn.execute(
+        "INSERT INTO me (id, login) VALUES (1, ?1)
+         ON CONFLICT(id) DO UPDATE SET login = excluded.login",
+        [me],
+    )
+    .unwrap();
+}
+
+/// The 0005 view on the same data, with the setting replaced by its clean
+/// equivalent and null actors replaced by an unmuted stranger: what the
+/// fixed view must equal. Rolled back afterwards.
+fn old_view_on_clean(conn: &mut Connection, clean_muted: &str) -> Vec<String> {
+    let tx = conn.transaction().unwrap();
+    set_muted(&tx, clean_muted);
+    tx.execute(
+        "UPDATE pr_event SET actor_login = 'zz-nobody' WHERE actor_login IS NULL",
+        [],
+    )
+    .unwrap();
+    let rows = view_rows(&tx, "v_inbox_0005");
+    tx.rollback().unwrap();
+    rows
+}
+
+#[test]
+fn d5_differential_against_0005_view() {
+    let mut conn = open_in_memory().unwrap();
+    rich_seed(&conn);
+    create_0005_view(&conn);
+    // Same 19 columns in the same order.
+    let names = |v: &str| -> Vec<String> {
+        let stmt = conn.prepare(&format!("SELECT * FROM {v}")).unwrap();
+        stmt.column_names()
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect()
+    };
+    assert_eq!(names("v_inbox"), names("v_inbox_0005"));
+    assert_eq!(names("v_inbox").len(), 19);
+
+    // (setting as stored, its clean equivalent, does 0005 get it wrong here?)
+    let cases: [(&str, &str, bool); 12] = [
+        ("[]", "[]", false),
+        ("[\"dependabot[bot]\"]", "[\"dependabot[bot]\"]", true),
+        (
+            "[\"CI-BOT\", \"renovate[bot]\"]",
+            "[\"ci-bot\", \"renovate[bot]\"]",
+            true,
+        ),
+        ("[null]", "[]", true),
+        ("[null, \"dependabot[bot]\"]", "[\"dependabot[bot]\"]", true),
+        ("[1, true, [\"bob\"], \"ci-bot\"]", "[\"ci-bot\"]", true),
+        (
+            "[\" Dependabot[bot] \", \"\\tci-bot\\n\"]",
+            "[\"dependabot[bot]\", \"ci-bot\"]",
+            true,
+        ),
+        ("[\"   \"]", "[]", true),
+        ("[\"\"]", "[]", true),
+        ("{\"a\": \"bob\"}", "[]", true),
+        ("\"bob\"", "[]", true),
+        ("[\"alice\"]", "[\"alice\"]", true),
+    ];
+    let mut differed = 0;
+    for me in ["tom", "TOM", "alice"] {
+        set_me_raw(&conn, me);
+        for (stored, clean, buggy) in cases {
+            set_muted(&conn, stored);
+            let new = view_rows(&conn, "v_inbox");
+            assert!(!new.is_empty());
+            assert_eq!(
+                new,
+                old_view_on_clean(&mut conn, clean),
+                "me {me}, muted {stored}"
+            );
+            // With no null actors and a clean setting the two views agree exactly.
+            if stored == clean {
+                let tx = conn.transaction().unwrap();
+                tx.execute("DELETE FROM pr_event WHERE actor_login IS NULL", [])
+                    .unwrap();
+                assert_eq!(
+                    view_rows(&tx, "v_inbox"),
+                    view_rows(&tx, "v_inbox_0005"),
+                    "clean case me {me}, muted {stored}"
+                );
+                tx.rollback().unwrap();
+            }
+            if buggy {
+                let old = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    view_rows(&conn, "v_inbox_0005")
+                }));
+                if old.map_or(true, |o| o != new) {
+                    differed += 1;
+                }
+            }
+        }
+    }
+    // The dataset really exercises the bugs the fix is about.
+    assert!(differed >= 20, "only {differed} cases differ from 0005");
+}

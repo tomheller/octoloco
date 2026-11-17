@@ -46,6 +46,26 @@ fn set_json<T: Serialize>(conn: &Connection, key: &str, value: &T) -> DbResult<(
     Ok(())
 }
 
+/// A muted bot entry as stored and compared: trimmed of surrounding
+/// whitespace; `None` when nothing is left.
+fn clean_bot(s: &str) -> Option<String> {
+    let t = s.trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+/// Reads muted_bots leniently (D5, #33): a JSON null or other non-string
+/// entry is ignored rather than discarding the whole list, and entries are
+/// trimmed. A value that is not a JSON array falls back to the default.
+fn load_muted_bots(conn: &Connection) -> DbResult<Option<Vec<String>>> {
+    let raw: Option<Vec<serde_json::Value>> = get_json(conn, "muted_bots")?;
+    Ok(raw.map(|items| {
+        items
+            .iter()
+            .filter_map(|v| v.as_str().and_then(clean_bot))
+            .collect()
+    }))
+}
+
 /// Loads settings, filling defaults for anything not stored.
 pub fn load(conn: &Connection) -> DbResult<Settings> {
     let d = Settings::default();
@@ -54,7 +74,7 @@ pub fn load(conn: &Connection) -> DbResult<Settings> {
         sync_interval_s: get_json(conn, "sync_interval_s")?.unwrap_or(d.sync_interval_s),
         worktree_root: get_json(conn, "worktree_root")?.unwrap_or(d.worktree_root),
         worktree_layout: get_json(conn, "worktree_layout")?.unwrap_or(d.worktree_layout),
-        muted_bots: get_json(conn, "muted_bots")?.unwrap_or(d.muted_bots),
+        muted_bots: load_muted_bots(conn)?.unwrap_or(d.muted_bots),
     })
 }
 
@@ -64,7 +84,8 @@ pub fn save(conn: &Connection, s: &Settings) -> DbResult<()> {
     set_json(conn, "sync_interval_s", &s.sync_interval_s)?;
     set_json(conn, "worktree_root", &s.worktree_root)?;
     set_json(conn, "worktree_layout", &s.worktree_layout)?;
-    set_json(conn, "muted_bots", &s.muted_bots)
+    let bots: Vec<String> = s.muted_bots.iter().filter_map(|b| clean_bot(b)).collect();
+    set_json(conn, "muted_bots", &bots)
 }
 
 #[cfg(test)]
@@ -128,5 +149,60 @@ mod tests {
             )
             .unwrap();
         assert_eq!(n, 2);
+    }
+
+    // --- D5 clause 1 (#33): non-string muted_bots entries are ignored by the reader ---
+
+    #[test]
+    fn d5_c1_null_and_non_string_entries_are_dropped_not_the_list() {
+        let conn = open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO setting (key, value) VALUES ('muted_bots', ?1)",
+            [r#"[null, 1, true, {"a": "x"}, ["y"], "ci-bot", "dependabot[bot]"]"#],
+        )
+        .unwrap();
+        assert_eq!(
+            load(&conn).unwrap().muted_bots,
+            vec!["ci-bot".to_string(), "dependabot[bot]".to_string()]
+        );
+        // Not an array at all: default (no muted bots), not an error.
+        conn.execute(
+            "UPDATE setting SET value = '\"ci-bot\"' WHERE key = 'muted_bots'",
+            [],
+        )
+        .unwrap();
+        assert!(load(&conn).unwrap().muted_bots.is_empty());
+    }
+
+    // --- D5 clause 2 (#33): muted_bots entries are trimmed on read and write ---
+
+    #[test]
+    fn d5_c2_entries_are_trimmed_and_blank_ones_dropped() {
+        let conn = open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO setting (key, value) VALUES ('muted_bots', ?1)",
+            [r#"["  ci-bot ", "\tdependabot[bot]\n", "   "]"#],
+        )
+        .unwrap();
+        assert_eq!(
+            load(&conn).unwrap().muted_bots,
+            vec!["ci-bot".to_string(), "dependabot[bot]".to_string()]
+        );
+        save(
+            &conn,
+            &Settings {
+                muted_bots: vec![" renovate[bot] ".into(), "".into(), " ".into()],
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        let raw: String = conn
+            .query_row(
+                "SELECT value FROM setting WHERE key = 'muted_bots'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(raw, r#"["renovate[bot]"]"#);
     }
 }
