@@ -3,6 +3,8 @@
 
 pub mod discovery;
 #[cfg(test)]
+mod discovery_union_tests;
+#[cfg(test)]
 mod org_select_tests;
 pub mod scheduler;
 #[cfg(test)]
