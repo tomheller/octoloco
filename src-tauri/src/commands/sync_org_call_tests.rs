@@ -470,11 +470,14 @@ fn state(db: &Db, scope: &str) -> Value {
     json!([r.last_started, r.last_success, r.last_error])
 }
 
+/// S6 clause 3 (#31): per-org progress events and sync_state rows are
+/// unchanged for success and failure.
+///
 /// Two runs on one database: all ok, then beta's second page fails. The
 /// events and sync_state rows are the ones the pre-#31 copied body
 /// produced on these fixtures (recorded at 42b21c6, before the change).
 #[test]
-fn s6_events_and_sync_state_match_pre_change_baseline() {
+fn s6_clause_3_events_and_sync_state_match_pre_change_baseline() {
     let t = temp_db("golden");
     let rec = Recorder::default();
     let ok = GhOrgSyncer(script(&[(ACME, Fault::None), (BETA, Fault::None)]));
