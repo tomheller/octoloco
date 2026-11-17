@@ -371,7 +371,7 @@ mod discovery_resync {
 
     /// #17 clause 2: a re-sync never alters pr_local_state.
     #[test]
-    fn discovery_resync_never_alters_local_state() {
+    fn clause_2_discovery_resync_never_alters_local_state() {
         let conn = open_in_memory().unwrap();
         conn.execute_batch(
             "INSERT INTO account (id, login) VALUES (1, 'alice');
