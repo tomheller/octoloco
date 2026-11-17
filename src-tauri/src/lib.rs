@@ -22,7 +22,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::ping::ping,
             commands::gh_status::check_gh,
-            commands::triggers::refresh
+            commands::triggers::refresh,
+            commands::sync_status::sync_status
         ])
         .events(events::sync_events())
 }

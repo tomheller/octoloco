@@ -15,6 +15,8 @@ export const commands = {
 	 *  runs.
 	 */
 	refresh: (options?: InvokeOptions) => __TAURI_INVOKE<TriggerOutcome>("refresh", undefined, options),
+	/**  Returns each sync scope's last start, last success and last error code. */
+	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ScopeSyncStatus_Serialize[]>("sync_status", undefined, options),
 };
 
 /** Events */
@@ -80,6 +82,36 @@ export type RateSample = {
 	limit: number,
 	reset: number,
 };
+
+/**  One scope's sync status. */
+export type ScopeSyncStatus = ScopeSyncStatus_Serialize | ScopeSyncStatus_Deserialize;
+
+/**  One scope's sync status. */
+export type ScopeSyncStatus_Deserialize = {
+	/**  `sync`, `detail` or `discovery:<login>`. */
+	scope: string,
+	last_started?: string | null,
+	last_success?: string | null,
+	/**  `None` when the last run succeeded (or none failed yet). */
+	last_error?: StoredSyncError | null,
+};
+
+/**  One scope's sync status. */
+export type ScopeSyncStatus_Serialize = {
+	/**  `sync`, `detail` or `discovery:<login>`. */
+	scope: string,
+	last_started: string | null,
+	last_success: string | null,
+	/**  `None` when the last run succeeded (or none failed yet). */
+	last_error: StoredSyncError | null,
+};
+
+/**  A scope's last error as stored in `sync_state.last_error`. */
+export type StoredSyncError = 
+/**  A known sync error code. */
+{ Code: SyncErrorCode } | 
+/**  Stored text that is not a known code; its content is never returned. */
+"Unknown";
 
 /**
  *  `sync://done`: the run ended; emitted once per run, after `sync_state`
@@ -156,6 +188,11 @@ export type SyncProgress_Serialize = {
 	/**  This org's failure, if it failed. */
 	error: SyncErrorCode | null,
 };
+
+/**  Why `sync_status` failed. Codes only. */
+export type SyncStatusError = 
+/**  Reading the local database failed. */
+"Database";
 
 /**  What a trigger did. Being refused is an outcome, not an error. */
 export type TriggerOutcome = 
