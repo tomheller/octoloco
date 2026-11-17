@@ -8,3 +8,10 @@ Recorded `gh` JSON used by `FixtureGhClient`. Re-recording is a manual step.
 3. Never commit tokens, `gh auth status` output with token lines, or the gh
    environment. Check with `git diff` before you commit.
 4. Only record calls the allow-list in `src/gh/allowlist.rs` permits.
+
+## Discovery search pages (S6)
+
+`search_*.json` are pages of `gh api graphql -f query=<discovery::SEARCH_QUERY>
+-F q=<search string> [-F after=<cursor>]`, sanitized to `example-org`
+placeholders: `search_involves_1/2.json` (two pages joined by a cursor),
+`search_review_requested.json` and `search_author.json` (empty).

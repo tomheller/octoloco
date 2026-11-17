@@ -25,6 +25,18 @@ fn args(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }
 
+/// The exact `gh` argument array `RealGhClient::graphql` spawns: the query
+/// as one inline `-f` field, each variable as one `-F` field.
+pub fn graphql_args(query: &str, vars: &[(&str, &str)]) -> Vec<String> {
+    let mut a = args(&["api", "graphql", "-f"]);
+    a.push(format!("query={query}"));
+    for (k, v) in vars {
+        a.push("-F".into());
+        a.push(format!("{k}={v}"));
+    }
+    a
+}
+
 pub struct RealGhClient;
 
 impl GhClient for RealGhClient {
@@ -35,13 +47,7 @@ impl GhClient for RealGhClient {
         parse(&runner::run(&args(&["api", "user"])).await?)
     }
     async fn graphql(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError> {
-        let mut a = args(&["api", "graphql", "-f"]);
-        a.push(format!("query={query}"));
-        for (k, v) in vars {
-            a.push("-F".into());
-            a.push(format!("{k}={v}"));
-        }
-        let v = parse(&runner::run(&a).await?)?;
+        let v = parse(&runner::run(&graphql_args(query, vars)).await?)?;
         match v.get("errors").and_then(Value::as_array) {
             Some(errs) => Err(GhError::GraphQl(
                 errs.iter().map(|e| e.to_string()).collect(),
