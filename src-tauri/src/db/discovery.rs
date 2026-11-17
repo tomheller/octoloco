@@ -116,7 +116,7 @@ const BOT_SUFFIX: &str = "[bot]";
 /// joined by single hyphens, not starting or ending with one, at most
 /// 39 characters. Anything outside it (control characters, NUL,
 /// whitespace, '/', non-ASCII, ...) is refused because it is not listed.
-fn is_github_login(s: &str) -> bool {
+pub(crate) fn is_github_login(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= MAX_LOGIN_LEN
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
