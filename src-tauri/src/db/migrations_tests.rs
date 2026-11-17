@@ -86,5 +86,49 @@ fn foreign_keys_are_enforced() {
 #[test]
 fn latest_version_covers_all_migrations() {
     let conn = open_in_memory().unwrap();
-    assert_eq!(version(&conn), 2);
+    assert_eq!(version(&conn), 3);
+}
+
+#[test]
+fn participant_migration_keeps_valid_rows_and_drops_mixed_ones() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    configure(&conn).unwrap();
+    migrations().to_version(&mut conn, 2).unwrap();
+    conn.execute_batch(
+        "INSERT INTO account (id, login) VALUES (1, 'a');
+         INSERT INTO org (id, account_id, login) VALUES (1, 1, 'acme');
+         INSERT INTO repo (id, org_id, name, full_name) VALUES (1, 1, 'r', 'acme/r');
+         INSERT INTO pull_request (node_id, repo_id, number, title, url, state, created_at,
+             remote_updated_at, summary_fetched_at)
+           VALUES ('PR1', 1, 1, 't', 'u', 'OPEN', 't', 't', 't');
+         INSERT INTO pr_participant (pr_id, login, role, is_team) VALUES
+           ('PR1', 'bob', 'AUTHOR', 0),
+           ('PR1', 'acme/core', 'REVIEW_REQUESTED', 1),
+           ('PR1', 'acme/web', 'REVIEW_REQUESTED', 0),
+           ('PR1', 'solo', 'REVIEW_REQUESTED', 1);",
+    )
+    .unwrap();
+    migrate(&mut conn).unwrap();
+    let rows: Vec<(String, i64)> = conn
+        .prepare("SELECT login, is_team FROM pr_participant ORDER BY login")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(rows, vec![("acme/core".into(), 1), ("bob".into(), 0)]);
+    let idx: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'idx_participant_login'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(idx, 1);
+    // The cascade from pull_request still holds after the rebuild.
+    conn.execute("DELETE FROM pull_request", []).unwrap();
+    let n: i64 = conn
+        .query_row("SELECT count(*) FROM pr_participant", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 0);
 }

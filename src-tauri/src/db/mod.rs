@@ -12,6 +12,7 @@ use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::Connection;
 use rusqlite_migration::{M, Migrations};
 
+pub mod discovery;
 #[cfg(test)]
 mod local_state_tests;
 #[cfg(test)]
@@ -33,6 +34,10 @@ pub enum DbError {
     MissingMe,
     #[error("writer lock poisoned")]
     Poisoned,
+    #[error("pull request {pr} names repo {repo}, which is neither in the batch nor stored")]
+    UnknownRepo { pr: String, repo: String },
+    #[error("invalid participant {login:?}: {why}")]
+    InvalidParticipant { login: String, why: &'static str },
 }
 
 pub type DbResult<T> = Result<T, DbError>;
@@ -44,6 +49,7 @@ pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(include_str!("../../migrations/0001_init.sql")),
         M::up(include_str!("../../migrations/0002_inbox_requires_me.sql")),
+        M::up(include_str!("../../migrations/0003_participant_kind.sql")),
     ])
 }
 
