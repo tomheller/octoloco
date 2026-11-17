@@ -89,7 +89,7 @@ fn recorded_org() -> Scripted {
     ])
 }
 
-// --- 1. query building --------------------------------------------------
+// --- S6 clause 1: per-org query building and cursor pagination ---
 
 #[test]
 fn three_kinds_build_three_search_strings() {
@@ -227,7 +227,7 @@ async fn discovery_runs_three_queries_and_follows_cursors() {
     assert!(d.author.is_empty());
 }
 
-// --- 2. parsing recorded pages ------------------------------------------
+// --- S6 clause 2: recorded pages parse into typed PRs ---
 
 #[test]
 fn parses_recorded_page_into_typed_prs() {
@@ -306,7 +306,7 @@ fn merged_and_closed_states_parse() {
     }
 }
 
-// --- 3. wrong shapes, null nodes, partial pages -------------------------
+// --- S6 clause 3: wrong shapes, null nodes, partial pages -> Parse ---
 
 fn mutated(f: impl Fn(&mut Value)) -> Value {
     let mut v = fixture("search_involves_1.json");
