@@ -190,7 +190,25 @@ pub fn to_batch(d: &OrgDiscovery) -> Result<DiscoveryBatch, OrgSyncError> {
     Ok(batch)
 }
 
-async fn sync_org<C: GhClient>(c: &C, db: &Db, org: &EnabledOrg) -> Result<usize, OrgSyncError> {
+/// Syncs one org: runs its three searches (involves, review-requested,
+/// author; each paginated) via `discover_org`, merges them with `to_batch`,
+/// and writes the batch with `Db::upsert_discovery` in one transaction.
+///
+/// Returns the org's outcome, the same value `discover_enabled` puts in
+/// `OrgOutcome::result`: `Ok(n)` with the number of distinct PRs stored, or
+/// the error that stopped it. Nothing is written unless all three searches
+/// and the merge succeed, and a failed write rolls back, so on any `Err` the
+/// org's previously stored data is left as it was.
+///
+/// This is the single implementation of a per-org pass: `discover_enabled`
+/// is a loop over it, and callers that sync one org at a time (for example
+/// to report per-org progress) call it directly instead of copying its body.
+/// The signature is stable.
+pub async fn sync_org<C: GhClient>(
+    c: &C,
+    db: &Db,
+    org: &EnabledOrg,
+) -> Result<usize, OrgSyncError> {
     let found = discover_org(c, &org.login).await?;
     let batch = to_batch(&found)?;
     db.upsert_discovery(org.id, &batch)?;
@@ -200,6 +218,7 @@ async fn sync_org<C: GhClient>(c: &C, db: &Db, org: &EnabledOrg) -> Result<usize
 /// Runs discovery for every enabled org, in id order. Each org is fetched
 /// in full before anything is written, and written in one transaction, so a
 /// failure leaves that org's previous data and every other org's data as is.
+/// Exactly a loop over [`sync_org`]; it adds no per-org logic of its own.
 pub async fn discover_enabled<C: GhClient>(c: &C, db: &Db) -> Result<Vec<OrgOutcome>, DbError> {
     let mut out = Vec::new();
     for org in enabled_orgs(db)? {
