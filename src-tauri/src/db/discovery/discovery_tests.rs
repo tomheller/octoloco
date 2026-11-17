@@ -152,6 +152,7 @@ fn add_children(conn: &Connection) {
     .unwrap();
 }
 
+/// #17 clause 1: same batch twice keeps row counts.
 #[test]
 fn same_batch_twice_leaves_counts_unchanged() {
     let conn = open_in_memory().unwrap();
@@ -178,6 +179,7 @@ fn same_batch_twice_leaves_counts_unchanged() {
     }
 }
 
+/// #17 clause 1: changed fields update in place.
 #[test]
 fn changed_batch_updates_fields_in_place() {
     let conn = open_in_memory().unwrap();
@@ -283,6 +285,7 @@ fn changed_batch_updates_fields_in_place() {
     assert_eq!(pr_labels(&conn, "PR2").len(), 2);
 }
 
+/// #17 clause 3: team requests stored distinct from user requests.
 #[test]
 fn team_requests_are_stored_distinct_from_user_requests() {
     let conn = open_in_memory().unwrap();

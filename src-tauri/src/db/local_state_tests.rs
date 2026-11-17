@@ -369,6 +369,7 @@ mod discovery_resync {
         .collect()
     }
 
+    /// #17 clause 2: a re-sync never alters pr_local_state.
     #[test]
     fn discovery_resync_never_alters_local_state() {
         let conn = open_in_memory().unwrap();
