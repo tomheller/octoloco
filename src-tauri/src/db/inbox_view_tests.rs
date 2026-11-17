@@ -572,10 +572,7 @@ fn d5_differential_against_0005_view() {
     // Same 19 columns in the same order.
     let names = |v: &str| -> Vec<String> {
         let stmt = conn.prepare(&format!("SELECT * FROM {v}")).unwrap();
-        stmt.column_names()
-            .into_iter()
-            .map(|s| s.to_string())
-            .collect()
+        stmt.column_names().map(|s| s.to_string()).collect()
     };
     assert_eq!(names("v_inbox"), names("v_inbox_0005"));
     assert_eq!(names("v_inbox").len(), 19);
