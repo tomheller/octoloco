@@ -369,6 +369,7 @@ mod discovery_resync {
         .collect()
     }
 
+    // --- D1 clause 2: a re-sync never alters pr_local_state ---
     /// #17 clause 2: a re-sync never alters pr_local_state.
     #[test]
     fn clause_2_discovery_resync_never_alters_local_state() {

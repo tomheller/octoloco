@@ -152,6 +152,7 @@ fn add_children(conn: &Connection) {
     .unwrap();
 }
 
+// --- S7 clause 1: same batch twice keeps row counts ---
 /// #17 clause 1: same batch twice keeps row counts.
 #[test]
 fn clause_1_same_batch_twice_leaves_counts_unchanged() {
@@ -179,6 +180,7 @@ fn clause_1_same_batch_twice_leaves_counts_unchanged() {
     }
 }
 
+// --- S7 clause 1: changed fields update in place ---
 /// #17 clause 1: changed fields update in place.
 #[test]
 fn clause_1_changed_batch_updates_fields_in_place() {
@@ -285,6 +287,7 @@ fn clause_1_changed_batch_updates_fields_in_place() {
     assert_eq!(pr_labels(&conn, "PR2").len(), 2);
 }
 
+// --- S7 clause 3: team requests distinct from user requests ---
 /// #17 clause 3: team requests stored distinct from user requests.
 #[test]
 fn clause_3_team_requests_are_stored_distinct_from_user_requests() {
