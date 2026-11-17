@@ -10,13 +10,18 @@
 --
 -- pr_participant.login is tightened: it must be stored as TEXT (a BLOB
 -- passes length and GLOB checks byte for byte, so NUL, upper case or
--- control bytes could slip in from a raw writer) and is capped in the
--- schema, not only in Rust: a user login is at most 39 characters plus
--- the 5-character "[bot]" suffix (44); a team is "org/slug", at most
--- 39 + 1 + 100 = 140. The table is rebuilt (SQLite cannot add CHECKs in
--- place); nothing references it. Rows meeting the new rules are copied
+-- control bytes could slip in from a raw writer) and each part is capped
+-- in the schema, not only in Rust (same limits as db::discovery): a plain
+-- user login is at most 39 characters; a bot login is at most 39 plus
+-- the 5-character "[bot]" suffix (44); a team is "org/slug" with the org
+-- at most 39 and the slug at most 100. The table is rebuilt (SQLite
+-- cannot add CHECKs in place). Rows meeting the new rules are copied
 -- unchanged; a row breaking them is remote data, dropped and written
 -- again by the next sync.
+--
+-- v_inbox refers to pr_participant from here on, so this file cannot be
+-- re-run as raw SQL as is, and any future rebuild of pr_participant must
+-- DROP VIEW v_inbox first and recreate it afterwards.
 
 CREATE TABLE pr_participant_new (
   pr_id   TEXT NOT NULL REFERENCES pull_request(node_id) ON DELETE CASCADE,
@@ -33,12 +38,16 @@ CREATE TABLE pr_participant_new (
             ('AUTHOR','ASSIGNEE','REVIEW_REQUESTED','REVIEWER','MENTIONED')),
   is_team INTEGER NOT NULL DEFAULT 0 CHECK (is_team IN (0, 1)),
   CHECK (
-    (is_team = 0 AND instr(login, '/') = 0 AND length(login) <= 44)
+    (is_team = 0 AND instr(login, '/') = 0
+        -- plain login <= 39; "[bot]" login <= 39 + 5
+        AND length(login) <= (CASE WHEN login GLOB '?*[[]bot]' THEN 44 ELSE 39 END))
     OR (is_team = 1
         AND role = 'REVIEW_REQUESTED'
         AND instr(login, '/') > 1
         AND instr(login, '/') < length(login)
-        AND instr(substr(login, instr(login, '/') + 1), '/') = 0)
+        AND instr(substr(login, instr(login, '/') + 1), '/') = 0
+        AND instr(login, '/') - 1 <= 39                  -- org
+        AND length(login) - instr(login, '/') <= 100)    -- slug
   ),
   PRIMARY KEY (pr_id, login, role)
 );
@@ -47,7 +56,11 @@ INSERT INTO pr_participant_new (pr_id, login, role, is_team)
 SELECT pr_id, login, role, is_team FROM pr_participant
 WHERE typeof(login) = 'text'
   AND length(login) <= 140
-  AND (is_team = 1 OR length(login) <= 44)
+  AND ((is_team = 0
+        AND length(login) <= (CASE WHEN login GLOB '?*[[]bot]' THEN 44 ELSE 39 END))
+    OR (is_team = 1
+        AND instr(login, '/') - 1 <= 39
+        AND length(login) - instr(login, '/') <= 100))
 ORDER BY rowid;
 
 DROP TABLE pr_participant;

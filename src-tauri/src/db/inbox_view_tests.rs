@@ -204,6 +204,35 @@ fn s7_c3_over_long_login_is_refused() {
     ));
     let team141 = format!("{}/{}", "o".repeat(39), "s".repeat(101));
     assert!(!insert_participant(&conn, &team141, "REVIEW_REQUESTED", 1));
+}
+
+#[test]
+fn s7_c3_each_login_part_is_capped_like_rust() {
+    let conn = open_in_memory().unwrap();
+    seed(&conn);
+    // A plain (non-bot) user login is capped at 39, not at the bot's 44.
+    for n in [40, 42, 44] {
+        assert!(
+            !insert_participant(&conn, &"a".repeat(n), "REVIEWER", 0),
+            "plain {n}-char user login was stored"
+        );
+    }
+    // A team's org is capped at 39 even when the whole login is short.
+    let org40 = format!("{}/s", "o".repeat(40));
+    assert!(!insert_participant(&conn, &org40, "REVIEW_REQUESTED", 1));
+    let org120 = format!("{}/s", "o".repeat(120));
+    assert!(!insert_participant(&conn, &org120, "REVIEW_REQUESTED", 1));
+    // A slug past 100 is refused even with a short org.
+    let slug101 = format!("o/{}", "s".repeat(101));
+    assert!(!insert_participant(&conn, &slug101, "REVIEW_REQUESTED", 1));
+    // The boundaries themselves are accepted.
+    assert!(insert_participant(&conn, &"b".repeat(39), "REVIEWER", 0));
+    let bot = format!("{}[bot]", "c".repeat(39));
+    assert!(insert_participant(&conn, &bot, "REVIEWER", 0));
+    let org39 = format!("{}/s", "o".repeat(39));
+    assert!(insert_participant(&conn, &org39, "REVIEW_REQUESTED", 1));
+    let slug100 = format!("o/{}", "s".repeat(100));
+    assert!(insert_participant(&conn, &slug100, "REVIEW_REQUESTED", 1));
     assert!(!insert_participant(
         &conn,
         &"a".repeat(10_000),
@@ -219,6 +248,10 @@ fn s7_c3_migration_keeps_valid_rows_and_drops_blob_and_over_long() {
     migrations().to_version(&mut conn, 4).unwrap();
     seed(&conn);
     let long_user = "a".repeat(60);
+    let plain40 = "p".repeat(40);
+    let bot44 = format!("{}[bot]", "b".repeat(39));
+    let org40 = format!("{}/s", "o".repeat(40));
+    let slug101 = format!("o/{}", "s".repeat(101));
     conn.execute_batch(&format!(
         "INSERT INTO pr_participant (pr_id, login, role, is_team) VALUES
            ('PR1', 'bob', 'AUTHOR', 0),
@@ -226,14 +259,18 @@ fn s7_c3_migration_keeps_valid_rows_and_drops_blob_and_over_long() {
            ('PR1', 'dependabot[bot]', 'MENTIONED', 0),
            ('PR1', 'acme/core', 'REVIEW_REQUESTED', 1),
            ('PR1', X'636172', 'ASSIGNEE', 0),
-           ('PR1', '{long_user}', 'MENTIONED', 0);"
+           ('PR1', '{long_user}', 'MENTIONED', 0),
+           ('PR1', '{plain40}', 'MENTIONED', 0),
+           ('PR1', '{bot44}', 'MENTIONED', 0),
+           ('PR1', '{org40}', 'REVIEW_REQUESTED', 1),
+           ('PR1', '{slug101}', 'REVIEW_REQUESTED', 1);"
     ))
     .unwrap();
-    // 0004 let the blob and the long login in.
+    // 0004 let the blob and the over-long logins in.
     let before: i64 = conn
         .query_row("SELECT count(*) FROM pr_participant", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(before, 6);
+    assert_eq!(before, 10);
     migrate(&mut conn).unwrap();
     let rows: Vec<(String, String, i64)> = conn
         .prepare("SELECT login, role, is_team FROM pr_participant ORDER BY login, role")
@@ -247,6 +284,8 @@ fn s7_c3_migration_keeps_valid_rows_and_drops_blob_and_over_long() {
         rows,
         vec![
             s("acme/core", "REVIEW_REQUESTED", 1),
+            // A 39 + "[bot]" login is within the caps and is kept.
+            s(&bot44, "MENTIONED", 0),
             s("bob", "AUTHOR", 0),
             s("bob", "REVIEWER", 0),
             s("dependabot[bot]", "MENTIONED", 0),
