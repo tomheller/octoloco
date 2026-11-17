@@ -14,9 +14,8 @@ use crate::db::writers::now_iso;
 use crate::db::{Db, DbError, DbResult};
 use crate::events::{EventSink, OrgSyncResult, SyncDone, SyncErrorCode, SyncProgress};
 use crate::gh::client::GhClient;
-use crate::gh::discovery::discover_org;
 use crate::gh::error::GhError;
-use crate::sync::discovery::{EnabledOrg, OrgSyncError, enabled_orgs, to_batch};
+use crate::sync::discovery::{EnabledOrg, OrgSyncError, enabled_orgs};
 
 /// `sync_state.scope` of the whole run.
 pub const RUN_SCOPE: &str = "sync";
@@ -61,14 +60,13 @@ pub trait OrgSyncer {
 }
 
 /// The real syncer: the sync lane's discovery for one org over a gh client.
+/// It is exactly [`crate::sync::discovery::sync_org`]; the app lane keeps no
+/// copy of its steps.
 pub struct GhOrgSyncer<C: GhClient>(pub C);
 
 impl<C: GhClient> OrgSyncer for GhOrgSyncer<C> {
     async fn sync_org(&self, db: &Db, org: &EnabledOrg) -> Result<usize, OrgSyncError> {
-        let found = discover_org(&self.0, &org.login).await?;
-        let batch = to_batch(&found)?;
-        db.upsert_discovery(org.id, &batch)?;
-        Ok(batch.prs.len())
+        crate::sync::discovery::sync_org(&self.0, db, org).await
     }
 }
 
@@ -206,3 +204,7 @@ pub fn read_sync_state(db: &Db, scope: &str) -> DbResult<Option<SyncStateRow>> {
 #[cfg(test)]
 #[path = "sync_tests.rs"]
 mod sync_tests;
+
+#[cfg(test)]
+#[path = "sync_org_call_tests.rs"]
+mod sync_org_call_tests;
