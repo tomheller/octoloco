@@ -19,9 +19,15 @@ if [ -f src-tauri/Cargo.toml ]; then
 fi
 
 if [ -f package.json ]; then
-  # A clean checkout (runner job, CI) has no node_modules yet.
-  if [ ! -d node_modules ]; then
-    pnpm install --frozen-lockfile
+  # Install when node_modules is missing (clean checkout, runner job, CI) or
+  # was built from another lockfile: pnpm records the lockfile it installed
+  # in node_modules/.pnpm/lock.yaml, and a merged change can add dependencies
+  # to a tree that already has node_modules. An unchanged lockfile skips the
+  # install entirely. confirmModulesPurge=false lets pnpm rebuild a
+  # node_modules made under another store (runner jobs get a private HOME)
+  # instead of aborting for want of a TTY.
+  if [ ! -d node_modules ] || ! cmp -s pnpm-lock.yaml node_modules/.pnpm/lock.yaml; then
+    pnpm install --frozen-lockfile --prefer-offline --config.confirm-modules-purge=false
   fi
   pnpm -s run --if-present check
   pnpm -s run --if-present test
