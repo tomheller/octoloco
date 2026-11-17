@@ -12,12 +12,14 @@ pub mod sync;
 use tauri_specta::{Builder, collect_commands};
 
 /// Builds the typed IPC layer. Shared by `run` and the bindings test so both
-/// see the same command list.
+/// see the same command and event lists.
 pub fn ipc_builder() -> Builder<tauri::Wry> {
-    Builder::<tauri::Wry>::new().commands(collect_commands![
-        commands::ping::ping,
-        commands::gh_status::check_gh
-    ])
+    Builder::<tauri::Wry>::new()
+        .commands(collect_commands![
+            commands::ping::ping,
+            commands::gh_status::check_gh
+        ])
+        .events(events::sync_events())
 }
 
 /// Path of the generated TypeScript bindings, relative to `src-tauri/`.
