@@ -6,7 +6,7 @@
 //! Read-only against GitHub (only `GhClient::graphql` search calls), no
 //! shell strings, and nothing here logs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::params;
 
@@ -149,14 +149,32 @@ fn pr_row(p: &DiscoveredPr, ids: &NodeIds) -> PrRow {
     }
 }
 
+/// Adds the participants and labels of a later copy of the same PR that the
+/// stored row lacks, so the stored set is the union over every search that
+/// found the PR, whichever search came first.
+fn union_into(row: &mut PrRow, other: PrRow) {
+    for p in other.participants {
+        if !row.participants.contains(&p) {
+            row.participants.push(p);
+        }
+    }
+    for l in other.labels {
+        if !row.labels.iter().any(|x| x.name == l.name) {
+            row.labels.push(l);
+        }
+    }
+}
+
 /// Merges the three searches into one batch: each PR and repo once, keyed
-/// by node id. Fails on the first PR without ids, before anything is written.
+/// by node id. A PR found by several searches gets the union of their
+/// participants (roles, team requests) and labels. Fails on the first PR
+/// without ids, before anything is written.
 pub fn to_batch<I: NodeIdSource>(
     d: &OrgDiscovery,
     ids: &I,
 ) -> Result<DiscoveryBatch, OrgSyncError> {
     let mut batch = DiscoveryBatch::default();
-    let mut seen_prs = HashSet::new();
+    let mut pr_index: HashMap<String, usize> = HashMap::new();
     let mut seen_repos = HashSet::new();
     for p in d
         .involves
@@ -167,9 +185,11 @@ pub fn to_batch<I: NodeIdSource>(
         let id = ids.ids(p).ok_or_else(|| OrgSyncError::MissingNodeId {
             pr: format!("{}/{}#{}", p.repo_owner, p.repo_name, p.number),
         })?;
-        if !seen_prs.insert(id.pr.clone()) {
+        if let Some(&i) = pr_index.get(&id.pr) {
+            union_into(&mut batch.prs[i], pr_row(p, &id));
             continue;
         }
+        pr_index.insert(id.pr.clone(), batch.prs.len());
         if seen_repos.insert(id.repo.clone()) {
             batch.repos.push(RepoRow {
                 node_id: id.repo.clone(),
