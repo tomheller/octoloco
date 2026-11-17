@@ -19,6 +19,9 @@ mod inbox_view_tests;
 mod local_state_tests;
 #[cfg(test)]
 mod migrations_tests;
+pub mod orgs;
+#[cfg(test)]
+mod queries_tests;
 pub mod sync_state;
 pub mod writers;
 
@@ -43,6 +46,12 @@ pub enum DbError {
     InvalidParticipant { login: String, why: &'static str },
     #[error("sync_state error {0:?} is not a short error code")]
     InvalidSyncErrorCode(String),
+    #[error("{0:?} is not a GitHub login")]
+    InvalidOrgLogin(String),
+    #[error("no org {0:?} is stored")]
+    UnknownOrg(String),
+    #[error("more than one stored org matches {0:?}")]
+    AmbiguousOrg(String),
 }
 
 pub type DbResult<T> = Result<T, DbError>;
