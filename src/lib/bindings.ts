@@ -10,6 +10,11 @@ export const commands = {
 	ping: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Pong>("ping", { name }, options),
 	/**  Returns the gh status (installed, auth, user, scopes, rate limits). */
 	checkGh: (options?: InvokeOptions) => __TAURI_INVOKE<GhStatus_Serialize>("check_gh", undefined, options),
+	/**
+	 *  Starts one sync now (manual refresh). Refused, not queued, while one
+	 *  runs.
+	 */
+	refresh: (options?: InvokeOptions) => __TAURI_INVOKE<TriggerOutcome>("refresh", undefined, options),
 };
 
 /** Events */
@@ -151,6 +156,22 @@ export type SyncProgress_Serialize = {
 	/**  This org's failure, if it failed. */
 	error: SyncErrorCode | null,
 };
+
+/**  What a trigger did. Being refused is an outcome, not an error. */
+export type TriggerOutcome = 
+/**
+ *  A sync started; it finishes in the background and reports through
+ *  `sync://progress` and `sync://done`.
+ */
+"Started" | 
+/**  A sync was already running; nothing new started. */
+"AlreadyRunning" | 
+/**  Rate limits are nearly exhausted; syncing is paused. */
+"Paused" | 
+/**  An interval tick came before the interval elapsed. */
+"NotDue" | 
+/**  The sync service is not set up (the app failed to open its database). */
+"Unavailable";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

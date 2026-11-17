@@ -9,6 +9,10 @@ pub mod inbox;
 pub mod settings;
 pub mod sync;
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use tauri::Manager;
 use tauri_specta::{Builder, collect_commands};
 
 /// Builds the typed IPC layer. Shared by `run` and the bindings test so both
@@ -17,7 +21,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             commands::ping::ping,
-            commands::gh_status::check_gh
+            commands::gh_status::check_gh,
+            commands::triggers::refresh
         ])
         .events(events::sync_events())
 }
@@ -41,10 +46,62 @@ pub fn run() {
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
+            start_sync(app)?;
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            let Some(sched) = window
+                .app_handle()
+                .try_state::<Arc<commands::triggers::AppScheduler>>()
+            else {
+                return;
+            };
+            if let Some(focus) = commands::triggers::on_window_event(
+                &sched,
+                event,
+                commands::triggers::app_spawner(),
+            ) {
+                tauri::async_runtime::spawn(focus);
+            }
         })
         .run(tauri::generate_context!())
         .expect("error while running Octoloco");
+}
+
+/// Opens the database, manages the sync scheduler and starts the interval
+/// driver (S8).
+fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use commands::sync::GhOrgSyncer;
+    use commands::triggers::{
+        AppScheduler, AppSyncRunner, SharedClock, TokioSleeper, app_spawner, read_interval,
+        run_interval,
+    };
+
+    let dir = app.path().app_data_dir()?;
+    std::fs::create_dir_all(&dir)?;
+    let db = Arc::new(db::Db::open(&dir.join("octoloco.db"))?);
+    let clock = SharedClock::system();
+    let runner = AppSyncRunner {
+        db: Arc::clone(&db),
+        syncer: GhOrgSyncer(gh::client::RealGhClient),
+        sink: events::TauriSink(app.handle().clone()),
+    };
+    let interval: Duration = read_interval(&db);
+    let sched: Arc<AppScheduler> = Arc::new(sync::scheduler::Scheduler::new(
+        clock.clone(),
+        runner,
+        interval,
+    ));
+    app.manage(Arc::clone(&db));
+    app.manage(Arc::clone(&sched));
+    tauri::async_runtime::spawn(run_interval(
+        sched,
+        clock.0,
+        move || read_interval(&db),
+        TokioSleeper,
+        app_spawner(),
+    ));
+    Ok(())
 }
 
 #[cfg(test)]
