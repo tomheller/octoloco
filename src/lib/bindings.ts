@@ -2,6 +2,7 @@
 
 import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 import type { InvokeOptions } from "@tauri-apps/api/core";
+import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
@@ -9,6 +10,12 @@ export const commands = {
 	ping: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Pong>("ping", { name }, options),
 	/**  Returns the gh status (installed, auth, user, scopes, rate limits). */
 	checkGh: (options?: InvokeOptions) => __TAURI_INVOKE<GhStatus_Serialize>("check_gh", undefined, options),
+};
+
+/** Events */
+export const events = {
+	syncDone: makeEvent<SyncDone_Serialize, SyncDone_Deserialize>("sync://done"),
+	syncProgress: makeEvent<SyncProgress_Serialize, SyncProgress_Deserialize>("sync://progress"),
 };
 
 /* Types */
@@ -35,6 +42,27 @@ export type GhStatus_Serialize = {
 	rate_limits: RateSample[],
 };
 
+/**  One org's result inside `sync://done`. */
+export type OrgSyncResult = OrgSyncResult_Serialize | OrgSyncResult_Deserialize;
+
+/**  One org's result inside `sync://done`. */
+export type OrgSyncResult_Deserialize = {
+	org: string,
+	ok: boolean,
+	/**  PRs stored (0 when it failed). */
+	prs: number,
+	error?: SyncErrorCode | null,
+};
+
+/**  One org's result inside `sync://done`. */
+export type OrgSyncResult_Serialize = {
+	org: string,
+	ok: boolean,
+	/**  PRs stored (0 when it failed). */
+	prs: number,
+	error: SyncErrorCode | null,
+};
+
 /**  Reply to the `ping` round-trip used to prove the typed IPC wiring. */
 export type Pong = {
 	message: string,
@@ -47,3 +75,105 @@ export type RateSample = {
 	limit: number,
 	reset: number,
 };
+
+/**
+ *  `sync://done`: the run ended; emitted once per run, after `sync_state`
+ *  is written.
+ */
+export type SyncDone = SyncDone_Serialize | SyncDone_Deserialize;
+
+/**
+ *  `sync://done`: the run ended; emitted once per run, after `sync_state`
+ *  is written.
+ */
+export type SyncDone_Deserialize = {
+	/**  True when every org and the bookkeeping succeeded. */
+	ok: boolean,
+	started_at: string,
+	finished_at: string,
+	/**  Run-level failure (listing orgs or writing `sync_state`). */
+	error?: SyncErrorCode | null,
+	orgs: OrgSyncResult_Deserialize[],
+};
+
+/**
+ *  `sync://done`: the run ended; emitted once per run, after `sync_state`
+ *  is written.
+ */
+export type SyncDone_Serialize = {
+	/**  True when every org and the bookkeeping succeeded. */
+	ok: boolean,
+	started_at: string,
+	finished_at: string,
+	/**  Run-level failure (listing orgs or writing `sync_state`). */
+	error: SyncErrorCode | null,
+	orgs: OrgSyncResult_Serialize[],
+};
+
+/**  Why one org (or the whole run) failed. Codes only. */
+export type SyncErrorCode = "GhMissing" | "NotAuthenticated" | "RateLimited" | "Network" | "GraphQl" | "Parse" | "Forbidden" | 
+/**  A discovered PR came without GitHub node ids. */
+"MissingNodeId" | 
+/**  Reading or writing the local database failed. */
+"Database";
+
+/**  `sync://progress`: one org finished (successfully or not). */
+export type SyncProgress = SyncProgress_Serialize | SyncProgress_Deserialize;
+
+/**  `sync://progress`: one org finished (successfully or not). */
+export type SyncProgress_Deserialize = {
+	/**  Login of the org just finished. */
+	org: string,
+	/**  Orgs finished so far in this run, including this one. */
+	done: number,
+	/**  Orgs in this run. */
+	total: number,
+	/**  PRs stored for this org (0 when it failed). */
+	prs: number,
+	/**  Orgs failed so far in this run. */
+	failed: number,
+	/**  This org's failure, if it failed. */
+	error?: SyncErrorCode | null,
+};
+
+/**  `sync://progress`: one org finished (successfully or not). */
+export type SyncProgress_Serialize = {
+	/**  Login of the org just finished. */
+	org: string,
+	/**  Orgs finished so far in this run, including this one. */
+	done: number,
+	/**  Orgs in this run. */
+	total: number,
+	/**  PRs stored for this org (0 when it failed). */
+	prs: number,
+	/**  Orgs failed so far in this run. */
+	failed: number,
+	/**  This org's failure, if it failed. */
+	error: SyncErrorCode | null,
+};
+
+/* Tauri Specta runtime */
+type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
+
+type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;
+
+function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload: TEmit) => unknown, deserialize?: (payload: any) => TListen) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<TListen>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: TEmit) => serialize ? serialize(payload) : payload;
+
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => __TAURI_EVENT.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    };
+
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => target.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    });
+
+    return Object.assign(fn, base);
+}
