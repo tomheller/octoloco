@@ -126,7 +126,7 @@ pub(crate) fn is_github_login(s: &str) -> bool {
 }
 
 /// A user login: a GitHub login, or one followed by the `[bot]` suffix.
-fn is_user_login(s: &str) -> bool {
+pub(crate) fn is_user_login(s: &str) -> bool {
     is_github_login(s.strip_suffix(BOT_SUFFIX).unwrap_or(s))
 }
 

@@ -421,3 +421,259 @@ mod discovery_resync {
         assert_eq!((title.as_str(), sha.as_str()), ("back", "aaa"));
     }
 }
+
+// --- D1 clause 3 (#44): pr_local_state is untouched and a failing batch rolls back everything ---
+
+mod detail_sync_44 {
+    use super::*;
+    use crate::db::detail::{
+        CheckRunRow, CommentRow, DetailBatch, EventRow, PrDetail, ReviewRow, store_detail,
+        store_detail_then,
+    };
+    use rusqlite::types::Value;
+
+    const T0: &str = "2026-05-01T00:00:00Z";
+    const T1: &str = "2026-05-02T00:00:00Z";
+    const SHA: &str = "cccccccccccccccccccccccccccccccccccccccc";
+
+    fn seed2(conn: &Connection) {
+        seed(conn);
+        conn.execute_batch(
+            "INSERT INTO pull_request (node_id, repo_id, number, title, url, state, created_at,
+                 remote_updated_at, summary_fetched_at)
+               VALUES ('PR2', 1, 2, 'two', 'u', 'OPEN', 't', 't', 't');
+             INSERT INTO pr_local_state (pr_id, disposition, snoozed_until, last_viewed_sha)
+               VALUES ('PR2', 'SNOOZED', '2027-01-01T00:00:00Z', 'abc');",
+        )
+        .unwrap();
+    }
+
+    fn detail(pr: &str, n: usize) -> PrDetail {
+        let id = |s: &str, i: usize| format!("{pr}-{s}{i}");
+        PrDetail {
+            pr_node_id: pr.into(),
+            reviews: (0..n)
+                .map(|i| ReviewRow {
+                    id: id("RV", i),
+                    author_login: Some("bob".into()),
+                    state: "COMMENTED".into(),
+                    commit_sha: Some(SHA.into()),
+                    submitted_at: Some("2026-04-01T00:00:00Z".into()),
+                })
+                .collect(),
+            threads: Vec::new(),
+            comments: (0..n)
+                .map(|i| CommentRow {
+                    id: id("C", i),
+                    author_login: Some("bob".into()),
+                    body: Some("hi".into()),
+                    url: None,
+                    created_at: "2026-04-01T00:00:00Z".into(),
+                })
+                .collect(),
+            check_runs: (0..n)
+                .map(|i| CheckRunRow {
+                    id: id("CR", i),
+                    head_sha: SHA.into(),
+                    name: "build".into(),
+                    status: Some("COMPLETED".into()),
+                    conclusion: Some("SUCCESS".into()),
+                    is_required: None,
+                    details_url: None,
+                    completed_at: None,
+                })
+                .collect(),
+            events: (0..n)
+                .map(|i| EventRow {
+                    id: id("E", i),
+                    kind: "COMMENT".into(),
+                    actor_login: Some("bob".into()),
+                    actor_is_bot: false,
+                    occurred_at: "2026-04-01T00:00:00Z".into(),
+                    head_sha: None,
+                    payload: None,
+                })
+                .collect(),
+        }
+    }
+
+    fn all_local(conn: &Connection) -> Vec<Vec<Value>> {
+        let mut st = conn
+            .prepare("SELECT rowid, * FROM pr_local_state ORDER BY rowid")
+            .unwrap();
+        let n = st.column_count();
+        st.query_map([], |r| (0..n).map(|i| r.get::<_, Value>(i)).collect())
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    /// Every row of every table the writer or its hook can touch.
+    fn everything(conn: &Connection) -> Vec<(String, Vec<Value>)> {
+        let mut out = Vec::new();
+        for t in [
+            "pull_request",
+            "review",
+            "review_thread",
+            "comment",
+            "check_run",
+            "pr_event",
+            "pr_derived",
+            "pr_local_state",
+        ] {
+            let mut st = conn
+                .prepare(&format!("SELECT rowid, * FROM {t} ORDER BY rowid"))
+                .unwrap();
+            let n = st.column_count();
+            let rows: Vec<Vec<Value>> = st
+                .query_map([], |r| (0..n).map(|i| r.get::<_, Value>(i)).collect())
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            out.extend(rows.into_iter().map(|r| (t.to_string(), r)));
+        }
+        out
+    }
+
+    fn count(conn: &Connection, table: &str) -> i64 {
+        conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn clause3_detail_sync_leaves_pr_local_state_untouched() {
+        let conn = open_in_memory().unwrap();
+        seed2(&conn);
+        let before = all_local(&conn);
+        assert_eq!(before.len(), 2);
+        let b = DetailBatch {
+            prs: vec![detail("PR1", 3), detail("PR2", 2)],
+        };
+        store_detail(&conn, &b, T0).unwrap();
+        store_detail(&conn, &b, T1).unwrap();
+        // A shrinking re-sync deletes remote children, never local state.
+        let shrink = DetailBatch {
+            prs: vec![detail("PR1", 0), detail("PR2", 1)],
+        };
+        store_detail(&conn, &shrink, T1).unwrap();
+        assert_eq!(all_local(&conn), before);
+        assert_eq!(count(&conn, "review"), 1);
+        // Detail for a PR with no local row does not create one.
+        conn.execute("DELETE FROM pr_local_state WHERE pr_id = 'PR2'", [])
+            .unwrap();
+        let after_delete = all_local(&conn);
+        store_detail(&conn, &b, T1).unwrap();
+        assert_eq!(all_local(&conn), after_delete);
+    }
+
+    #[test]
+    fn clause3_failure_in_after_hook_rolls_back_the_whole_batch() {
+        let conn = open_in_memory().unwrap();
+        seed2(&conn);
+        store_detail(
+            &conn,
+            &DetailBatch {
+                prs: vec![detail("PR1", 2)],
+            },
+            T0,
+        )
+        .unwrap();
+        let before = everything(&conn);
+        let b = DetailBatch {
+            prs: vec![detail("PR1", 0), detail("PR2", 3)],
+        };
+        let mut seen_mid = 0;
+        let err = store_detail_then(&conn, &b, T1, |tx, ids| {
+            // Mid-transaction: the batch's writes are visible here...
+            assert_eq!(ids, ["PR1", "PR2"]);
+            seen_mid = tx
+                .query_row("SELECT count(*) FROM review WHERE pr_id = 'PR2'", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            tx.execute("DELETE FROM pr_derived", []).unwrap();
+            // ...then the step that recomputes pr_derived fails.
+            Err(DbError::Poisoned)
+        })
+        .unwrap_err();
+        assert!(matches!(err, DbError::Poisoned), "{err:?}");
+        assert_eq!(seen_mid, 3);
+        assert_eq!(everything(&conn), before, "nothing partial persists");
+    }
+
+    #[test]
+    fn clause3_sql_failure_mid_batch_rolls_back_everything() {
+        let conn = open_in_memory().unwrap();
+        seed2(&conn);
+        store_detail(
+            &conn,
+            &DetailBatch {
+                prs: vec![detail("PR1", 2)],
+            },
+            T0,
+        )
+        .unwrap();
+        let before = everything(&conn);
+        // Force SQLite to fail on PR2's last check run, after PR1's deletes
+        // and PR2's reviews and comments are already written.
+        conn.execute_batch(
+            "CREATE TEMP TRIGGER fail_44 BEFORE INSERT ON check_run
+             WHEN NEW.id = 'PR2-CR2'
+             BEGIN SELECT RAISE(ABORT, 'forced failure #44'); END;",
+        )
+        .unwrap();
+        let b = DetailBatch {
+            prs: vec![detail("PR1", 0), detail("PR2", 3)],
+        };
+        let err = store_detail(&conn, &b, T1).unwrap_err();
+        assert!(err.to_string().contains("forced failure #44"), "{err}");
+        assert_eq!(everything(&conn), before, "nothing partial persists");
+        // The same batch commits once the fault is gone.
+        conn.execute_batch("DROP TRIGGER fail_44;").unwrap();
+        store_detail(&conn, &b, T1).unwrap();
+        assert_eq!(count(&conn, "check_run"), 3);
+        assert_eq!(
+            all_local(&conn),
+            before
+                .iter()
+                .filter(|(t, _)| t == "pr_local_state")
+                .map(|(_, r)| r.clone())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn clause3_pr_derived_recompute_commits_with_the_batch() {
+        let conn = open_in_memory().unwrap();
+        seed2(&conn);
+        let local = all_local(&conn);
+        store_detail_then(
+            &conn,
+            &DetailBatch {
+                prs: vec![detail("PR1", 1), detail("PR2", 1)],
+            },
+            T0,
+            |tx, ids| {
+                for id in ids {
+                    tx.execute(
+                        "INSERT INTO pr_derived (pr_id, my_role, bucket, reason, computed_at)
+                         VALUES (?1, 'AUTHOR', 'WAITING', 'AWAITING_REVIEWERS', ?2)
+                         ON CONFLICT(pr_id) DO UPDATE SET computed_at = excluded.computed_at",
+                        rusqlite::params![id, T0],
+                    )?;
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        let n: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pr_derived WHERE computed_at = ?1",
+                [T0],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(all_local(&conn), local);
+    }
+}
