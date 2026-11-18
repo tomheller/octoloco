@@ -82,16 +82,34 @@ fn scrubbed(program: &str, args: &[String], parent: HashMap<OsString, OsString>)
 /// Build the command; the allow-list runs first, then the host is pinned
 /// and the environment policy applied (values are never read or logged).
 pub fn build(args: &[String]) -> Result<Command, GhError> {
+    build_env(args, std::env::vars_os().collect())
+}
+
+/// `build` with an explicit parent environment (tests put a fake `gh` first
+/// on an injected PATH; the child's PATH is what `gh` is looked up on).
+fn build_env(args: &[String], parent: HashMap<OsString, OsString>) -> Result<Command, GhError> {
     allowlist::check(args)?;
-    Ok(scrubbed("gh", &pin(args), std::env::vars_os().collect()))
+    Ok(scrubbed("gh", &pin(args), parent))
 }
 
 /// Run gh and return stdout. Stderr is mapped to errors, never logged.
 pub async fn run(args: &[String]) -> Result<String, GhError> {
-    let out = build(args)?.output().await.map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => GhError::GhMissing,
-        _ => GhError::Network(e.kind().to_string()),
-    })?;
+    run_env(args, std::env::vars_os().collect()).await
+}
+
+/// `run` with an explicit parent environment: the same allow-list, pin and
+/// environment policy, only the parent map is injected.
+pub(crate) async fn run_env(
+    args: &[String],
+    parent: HashMap<OsString, OsString>,
+) -> Result<String, GhError> {
+    let out = build_env(args, parent)?
+        .output()
+        .await
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => GhError::GhMissing,
+            _ => GhError::Network(e.kind().to_string()),
+        })?;
     if out.status.success() {
         return String::from_utf8(out.stdout).map_err(|e| GhError::Parse(e.to_string()));
     }

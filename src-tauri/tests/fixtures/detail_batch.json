@@ -1,0 +1,986 @@
+{
+  "data": {
+    "p0": {
+      "id": "PR_kwDOmU2wpYVinhS0oONgVZ",
+      "number": 15083,
+      "updatedAt": "2026-11-17T19:18:46Z",
+      "headRefOid": "3bc3f63bc2f94f9e443cc7b418c7f56f8df68402",
+      "reviews": {
+        "nodes": [
+          {
+            "id": "PRR_kwDOnkD_W1-FPhsU8TUGBG",
+            "state": "COMMENTED",
+            "submittedAt": "2026-11-17T17:55:04Z",
+            "author": {
+              "__typename": "Bot",
+              "login": "example-review-bot"
+            },
+            "commit": {
+              "oid": "3bc3f63bc2f94f9e443cc7b418c7f56f8df68402"
+            }
+          },
+          {
+            "id": "PRR_kwDO8zInC-87THOS-25uEW",
+            "state": "APPROVED",
+            "submittedAt": "2026-11-17T18:59:36Z",
+            "author": {
+              "__typename": "User",
+              "login": "octocat"
+            },
+            "commit": {
+              "oid": "3bc3f63bc2f94f9e443cc7b418c7f56f8df68402"
+            }
+          }
+        ]
+      },
+      "reviewThreads": {
+        "nodes": [
+          {
+            "id": "PRRT_kwDOP0Qm6vl_f0v5",
+            "path": "src/example_1.ts",
+            "line": 35,
+            "isResolved": false,
+            "isOutdated": false,
+            "comments": {
+              "nodes": [
+                {
+                  "id": "PRRC_kwDOVqIBXB7vncuD5VC4l5",
+                  "bodyText": "Sanitized comment body 1.",
+                  "url": "https://github.com/example-org/example-repo/pull/15083#discussion_r4603603936",
+                  "createdAt": "2026-11-17T17:55:03Z",
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "example-review-bot"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PRRT_kwDOegwQTyR2tqPu",
+            "path": "src/example_2.ts",
+            "line": 109,
+            "isResolved": false,
+            "isOutdated": false,
+            "comments": {
+              "nodes": [
+                {
+                  "id": "PRRC_kwDO2LBLfbHn9IOR10cWbb",
+                  "bodyText": "Sanitized comment body 2.",
+                  "url": "https://github.com/example-org/example-repo/pull/15083#discussion_r4603604018",
+                  "createdAt": "2026-11-17T17:55:03Z",
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "example-review-bot"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PRRT_kwDO1RyB6WLLxqWj",
+            "path": "src/example_2.ts",
+            "line": 110,
+            "isResolved": false,
+            "isOutdated": false,
+            "comments": {
+              "nodes": [
+                {
+                  "id": "PRRC_kwDOca3H70eaFFf1P6i28_",
+                  "bodyText": "Sanitized comment body 3.",
+                  "url": "https://github.com/example-org/example-repo/pull/15083#discussion_r4603604060",
+                  "createdAt": "2026-11-17T17:55:04Z",
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "example-review-bot"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PRRT_kwDOEfJGnLmhUePM",
+            "path": "src/example_3.ts",
+            "line": 96,
+            "isResolved": false,
+            "isOutdated": false,
+            "comments": {
+              "nodes": [
+                {
+                  "id": "PRRC_kwDOSJ4RtUOMpTFhwLVNKC",
+                  "bodyText": "Sanitized comment body 4.",
+                  "url": "https://github.com/example-org/example-repo/pull/15083#discussion_r4603604106",
+                  "createdAt": "2026-11-17T17:55:04Z",
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "example-review-bot"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PRRT_kwDOIqdxadq_E4k6",
+            "path": "src/example_3.ts",
+            "line": 96,
+            "isResolved": false,
+            "isOutdated": false,
+            "comments": {
+              "nodes": [
+                {
+                  "id": "PRRC_kwDOmAqP8eZvo_UR6fUIJ4",
+                  "bodyText": "Sanitized comment body 5.",
+                  "url": "https://github.com/example-org/example-repo/pull/15083#discussion_r4603604162",
+                  "createdAt": "2026-11-17T17:55:04Z",
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "example-review-bot"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "comments": {
+        "nodes": [
+          {
+            "id": "IC_kwDOHs5pwnHXyAJZ_ymJeN",
+            "bodyText": "Sanitized comment body 6.",
+            "url": "https://github.com/example-org/example-repo/pull/15083#issuecomment-6957948998",
+            "createdAt": "2026-11-17T19:02:41Z",
+            "author": {
+              "__typename": "User",
+              "login": "hubot"
+            }
+          }
+        ]
+      },
+      "commits": {
+        "nodes": [
+          {
+            "commit": {
+              "oid": "3bc3f63bc2f94f9e443cc7b418c7f56f8df68402",
+              "statusCheckRollup": {
+                "contexts": {
+                  "nodes": [
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOYpAY4m3ADNLQZVlAby",
+                      "name": "CodeQL-Build (go, manual, ./.github/codeql/codeql-config.yml)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140434333/job/134241434000",
+                      "completedAt": "2026-11-17T17:48:26Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOsyrtV09FMfWkFb1N0w",
+                      "name": "lint",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140286464/job/134240902587",
+                      "completedAt": "2026-11-17T17:47:23Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOm44mdqLkIQplpNYhY6",
+                      "name": "label-external / label_issues",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140287034/job/134240912176",
+                      "completedAt": "2026-11-17T17:44:35Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOCxHtvKr1vwGPSzwRkD",
+                      "name": "build (ubuntu-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140286610/job/134240903796",
+                      "completedAt": "2026-11-17T17:47:30Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOyX5h6G0Tifs-RDuFch",
+                      "name": "CodeQL-Build (actions, none, security-and-quality)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140434333/job/134241433586",
+                      "completedAt": "2026-11-17T17:46:06Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOLIATd95KyhkMsKUbck",
+                      "name": "build (windows-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140286610/job/134240903477",
+                      "completedAt": "2026-11-17T17:51:03Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDO567jQC8FWAViU_wpN1",
+                      "name": "build (macos-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140286610/job/134240902918",
+                      "completedAt": "2026-11-17T17:49:08Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOnZJ09m100H7VKu46Gk",
+                      "name": "close-from-default-branch / close-from-default-branch",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140287034/job/134240915535",
+                      "completedAt": "2026-11-17T17:44:30Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDONEp0fjATXqM5TRjGfc",
+                      "name": "govulncheck",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140286464/job/134240902127",
+                      "completedAt": "2026-11-17T17:44:56Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOXOamzH87V8h4uqDNi7",
+                      "name": "integration-tests (ubuntu-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140286610/job/134240903390",
+                      "completedAt": "2026-11-17T17:45:26Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOt_SqKCSDM_JMiyGbTM",
+                      "name": "integration-tests (windows-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140286610/job/134240903559",
+                      "completedAt": "2026-11-17T17:46:36Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOy8-X1J4UcAutAOVIOK",
+                      "name": "integration-tests (macos-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140286610/job/134240903380",
+                      "completedAt": "2026-11-17T17:45:56Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDO3Bc0a5BoAkTejp_qw7",
+                      "name": "check-requirements / check-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140287034/job/134240981247",
+                      "completedAt": "2026-11-17T17:44:30Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOMuRnaj18W2R5gL_kuW",
+                      "name": "check-requirements / close-unmet-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140287034/job/134241007087",
+                      "completedAt": "2026-11-17T17:44:30Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOFizhb5QbCRAAR23Q_Y",
+                      "name": "close-unmet-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140287034/job/134240915181",
+                      "completedAt": "2026-11-17T17:44:30Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDO3uH5oOgMYoKjj0DE6f",
+                      "name": "close-no-help-wanted",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140287034/job/134240914363",
+                      "completedAt": "2026-11-17T17:44:30Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOQxHrDaaYhCjlxw7aOl",
+                      "name": "ready-for-review",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44140287034/job/134240914897",
+                      "completedAt": "2026-11-17T17:44:30Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOPKgmU00wANtrvH1kn9",
+                      "name": "CodeQL",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/runs/134241841490",
+                      "completedAt": "2026-11-17T17:46:01Z"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOrUDgZQRKILwG990wCG1dmUXgNfoEx7v_rUDgZQRKILwG990wCG1dmUXgNfoEx7v_rUDgZQRKILw",
+            "commit": {
+              "oid": "1fd7706772443e490b35d75fc78c55b7f933bfca",
+              "committedDate": "2026-11-17T17:22:38Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOrWG9nKeLPNMsa0IpFpfz8_ZbocreU41NrWG9nKeLPNMsa0IpFpfz8_ZbocreU41NrWG9nKeLPNM",
+            "commit": {
+              "oid": "1e20e98290245d57cab01caf50adbf0c5337aa92",
+              "committedDate": "2026-11-17T17:23:03Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOrZ1Fk-86oCIG28BZJrSewT0Vlpwo4vMNrZ1Fk-86oCIG28BZJrSewT0Vlpwo4vMNrZ1Fk-86oCI",
+            "commit": {
+              "oid": "da24f7a4585ee8d2544053eed5841f7384b5fe38",
+              "committedDate": "2026-11-17T17:23:23Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOHhJ1I0Fg2mUD9qlSc2svRcZIfSvDW0QvHhJ1I0Fg2mUD9qlSc2svRcZIfSvDW0QvHhJ1I0Fg2mU",
+            "commit": {
+              "oid": "83a116eeeb4f91e763d9eefb8552ff7d66fc5ac9",
+              "committedDate": "2026-11-17T17:23:41Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADORuf22vs3FuKFx_9d4vGxkAbV0w0n45ZDRuf22vs3FuKFx_9d4vGxkAbV0w0n45ZDRuf22vs3FuK",
+            "commit": {
+              "oid": "4ac4c419470e426615f80dccdccf2a004aa59b5e",
+              "committedDate": "2026-11-17T17:24:08Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOCoUVwBx2fu4tG_yz8sge1NBQZaC0h93yCoUVwBx2fu4tG_yz8sge1NBQZaC0h93yCoUVwBx2fu4",
+            "commit": {
+              "oid": "791de6a82373ad8d99fcdde5fbc2d0439e3f43b7",
+              "committedDate": "2026-11-17T17:24:08Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOFHQsxrIvyEqgJlOyHO_ndjGHhrTdTTpdFHQsxrIvyEqgJlOyHO_ndjGHhrTdTTpdFHQsxrIvyEq",
+            "commit": {
+              "oid": "84e7dd599db96211b4fbab837d4cf4f3032b1a26",
+              "committedDate": "2026-11-17T17:24:31Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOluC50ET9aSL0REwQcimOOhUxrMdMPrUdluC50ET9aSL0REwQcimOOhUxrMdMPrUdluC50ET9aSL",
+            "commit": {
+              "oid": "b52e7f1a1fbd7c325e1c7219dcf7a3bf605ef35e",
+              "committedDate": "2026-11-17T17:25:08Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOZNMFiyWgQmtqyqW9u_KqSvDB2v9VfmcgZNMFiyWgQmtqyqW9u_KqSvDB2v9VfmcgZNMFiyWgQmt",
+            "commit": {
+              "oid": "e5323e3b7d7851f93b5c5c85d25bd3edf8ca0dff",
+              "committedDate": "2026-11-17T17:39:16Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOBHaur51Yf_GxsFoKRkyqgP6QL48UBArdBHaur51Yf_GxsFoKRkyqgP6QL48UBArdBHaur51Yf_G",
+            "commit": {
+              "oid": "683c82ce0e88f42848d80cb627b2c7a056607a8c",
+              "committedDate": "2026-11-17T17:39:17Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOjf_ts-NxJSCmPciuXeOJiTOb2s3MX52Njf_ts-NxJSCmPciuXeOJiTOb2s3MX52Njf_ts-NxJSC",
+            "commit": {
+              "oid": "8cd7bcd35ed984b350c7341d1dde271a106dcf1f",
+              "committedDate": "2026-11-17T17:39:37Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOGe4q19Lu8jnbGUd8lzPp9fxVd6VRPpDpGe4q19Lu8jnbGUd8lzPp9fxVd6VRPpDpGe4q19Lu8jn",
+            "commit": {
+              "oid": "55d0f6d08f14d0d5569e55e1851ee24dfec756fd",
+              "committedDate": "2026-11-17T17:39:37Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOZGoKKZHbg7OadJFm_s3Fg1NHGjwaQ7YiZGoKKZHbg7OadJFm_s3Fg1NHGjwaQ7YiZGoKKZHbg7O",
+            "commit": {
+              "oid": "8ab695ea87ebea3d563e62e14743129659b9086b",
+              "committedDate": "2026-11-17T17:40:14Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOTZ5uAEdlZYVaedh1rOCf0fszdtTeLj32TZ5uAEdlZYVaedh1rOCf0fszdtTeLj32TZ5uAEdlZYV",
+            "commit": {
+              "oid": "9a2e87e095ddbd6f8bfe143817f9ded6a2ba82bd",
+              "committedDate": "2026-11-17T17:40:47Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADOPGDZPIfVAreOq5-Q3l_N9-WZjQ3l2G2sPGDZPIfVAreOq5-Q3l_N9-WZjQ3l2G2sPGDZPIfVAre",
+            "commit": {
+              "oid": "3bc3f63bc2f94f9e443cc7b418c7f56f8df68402",
+              "committedDate": "2026-11-17T17:41:09Z",
+              "author": {
+                "user": {
+                  "login": "hubot"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "ReviewRequestedEvent",
+            "id": "RRE_lADO09Yls_jeLJgLbDJpy-IzytkNkRFblc",
+            "createdAt": "2026-11-17T17:44:24Z",
+            "actor": {
+              "__typename": "User",
+              "login": "hubot"
+            }
+          },
+          {
+            "__typename": "ReviewRequestedEvent",
+            "id": "RRE_lADO3g84hbu458ZMLX0ULQ59avWNV3mSeO",
+            "createdAt": "2026-11-17T17:44:25Z",
+            "actor": {
+              "__typename": "User",
+              "login": "hubot"
+            }
+          },
+          {
+            "__typename": "ReviewRequestedEvent",
+            "id": "RRE_lADO6Pw32OJA6zzjapL34AasxoS4aDnKoJ",
+            "createdAt": "2026-11-17T17:44:26Z",
+            "actor": {
+              "__typename": "User",
+              "login": "hubot"
+            }
+          },
+          {
+            "__typename": "ReviewRequestedEvent",
+            "id": "RRE_lADOChpcEcwLP3Zy_CQxTwB2g2x2dqj1Ez",
+            "createdAt": "2026-11-17T17:44:27Z",
+            "actor": {
+              "__typename": "User",
+              "login": "hubot"
+            }
+          },
+          {
+            "__typename": "ReviewRequestedEvent",
+            "id": "RRE_lADOFpMQwE3F6ZzREpu0azfPuuaRfbmyOK",
+            "createdAt": "2026-11-17T17:44:56Z",
+            "actor": {
+              "__typename": "User",
+              "login": "hubot"
+            }
+          },
+          {
+            "__typename": "MergedEvent",
+            "id": "ME_lADO49ouuk1Dac7212pKE0f7AVv43Bgp2O",
+            "createdAt": "2026-11-17T19:18:33Z",
+            "actor": {
+              "__typename": "User",
+              "login": "octocat"
+            },
+            "commit": {
+              "oid": "6305a751db7e509668e6fba51d0a40a6af7e587d"
+            }
+          },
+          {
+            "__typename": "ClosedEvent",
+            "id": "CE_lADOA2I3tfE-qAGxGbqE5As9UfiPlMiXp2",
+            "createdAt": "2026-11-17T19:18:33Z",
+            "actor": {
+              "__typename": "User",
+              "login": "octocat"
+            }
+          }
+        ]
+      }
+    },
+    "p1": {
+      "id": "PR_kwDOBsP5anpqVBHUHyzIIp",
+      "number": 15084,
+      "updatedAt": "2026-11-17T23:35:22Z",
+      "headRefOid": "506478946ff96cdf18f3c60ee202e8c8afeb714a",
+      "reviews": {
+        "nodes": [
+          {
+            "id": "PRR_kwDOkjbH_fRqqb7pfX7x2N",
+            "state": "COMMENTED",
+            "submittedAt": "2026-11-17T19:21:27Z",
+            "author": {
+              "__typename": "Bot",
+              "login": "example-review-bot"
+            },
+            "commit": {
+              "oid": "506478946ff96cdf18f3c60ee202e8c8afeb714a"
+            }
+          },
+          {
+            "id": "PRR_kwDOfUwV0h-NLNnvl-vHtR",
+            "state": "APPROVED",
+            "submittedAt": "2026-11-17T23:34:59Z",
+            "author": {
+              "__typename": "User",
+              "login": "octocat"
+            },
+            "commit": {
+              "oid": "506478946ff96cdf18f3c60ee202e8c8afeb714a"
+            }
+          }
+        ]
+      },
+      "reviewThreads": {
+        "nodes": []
+      },
+      "comments": {
+        "nodes": [
+          {
+            "id": "IC_kwDOUsVc5rHqn4mhNZ5B31",
+            "bodyText": "Sanitized comment body 7.",
+            "url": "https://github.com/example-org/example-repo/pull/15084#issuecomment-6959329760",
+            "createdAt": "2026-11-17T19:59:13Z",
+            "author": {
+              "__typename": "Bot",
+              "login": "example-triage-bot"
+            }
+          }
+        ]
+      },
+      "commits": {
+        "nodes": [
+          {
+            "commit": {
+              "oid": "506478946ff96cdf18f3c60ee202e8c8afeb714a",
+              "statusCheckRollup": {
+                "contexts": {
+                  "nodes": [
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOVZLwZ_E3Ecv3JNSher",
+                      "name": "label-external",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423682/job/134301893981",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOiF7iTVTAQtjqbAurtR",
+                      "name": "label-external",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157425172/job/134301822054",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOnyFl-cUOo14DhF4Vc8",
+                      "name": "CodeQL-Build (go, manual, ./.github/codeql/codeql-config.yml)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423019/job/134301808019",
+                      "completedAt": "2026-11-17T19:22:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOIynXJJLGv7PQxCmncZ",
+                      "name": "label-external / label_issues",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157418611/job/134301796898",
+                      "completedAt": "2026-11-17T19:20:04Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOldIjgQC_MGThaqaA4G",
+                      "name": "build (ubuntu-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423176/job/134301808212",
+                      "completedAt": "2026-11-17T19:23:01Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOJ-r_gAlhhe1-Q-3u7C",
+                      "name": "CodeQL-Build (actions, none, security-and-quality)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423019/job/134301807492",
+                      "completedAt": "2026-11-17T19:20:50Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOiIRkRazjhzxr7vFNTs",
+                      "name": "build (windows-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423176/job/134301808632",
+                      "completedAt": "2026-11-17T19:26:00Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOlbtChFW3jUpITD9PNA",
+                      "name": "build (macos-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423176/job/134301808508",
+                      "completedAt": "2026-11-17T19:23:50Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOqdt0_3NPtQsD4F8l-M",
+                      "name": "close-from-default-branch",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423682/job/134301890954",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOskk9-7IPXmKejG7MMP",
+                      "name": "close-from-default-branch",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157425172/job/134301876291",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDO_HDJQVmaDpLDCkpPUG",
+                      "name": "close-from-default-branch / close-from-default-branch",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157418611/job/134301799894",
+                      "completedAt": "2026-11-17T19:19:57Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDO2Uz_b_xjqEjoEv60Xq",
+                      "name": "integration-tests (ubuntu-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423176/job/134301808758",
+                      "completedAt": "2026-11-17T19:20:49Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOmrpzJQrXQWArYPuBtp",
+                      "name": "integration-tests (windows-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423176/job/134301808701",
+                      "completedAt": "2026-11-17T19:21:30Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOkT32oBLchRTyciakxv",
+                      "name": "integration-tests (macos-latest)",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423176/job/134301808998",
+                      "completedAt": "2026-11-17T19:21:18Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOkcORmmK4NVA9OQ4aav",
+                      "name": "check-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423682/job/134301817872",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOIXte8-y6l6uyQZqiMK",
+                      "name": "check-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157425172/job/134301823547",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOUwcYlI5QNlNJ52U-ju",
+                      "name": "check-requirements / check-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157418611/job/134301800155",
+                      "completedAt": "2026-11-17T19:19:57Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOeu7te4QwFr9TwyRRwI",
+                      "name": "check-requirements / close-unmet-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157418611/job/134301799661",
+                      "completedAt": "2026-11-17T19:19:57Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOwoPSWHJb5uzmnbvhiq",
+                      "name": "close-unmet-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157418611/job/134301798676",
+                      "completedAt": "2026-11-17T19:19:57Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOKNCzOof7vzY4J7ZAdl",
+                      "name": "close-unmet-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423682/job/134301887785",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOSuXsNYX3YMY-956tgN",
+                      "name": "close-unmet-requirements",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157425172/job/134301902212",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDO8CZuWYggJsyTyW7Kte",
+                      "name": "close-no-help-wanted",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157418611/job/134301799935",
+                      "completedAt": "2026-11-17T19:19:57Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOTkL6FC9-MCuAO-HAK1",
+                      "name": "close-no-help-wanted / close-no-help-wanted",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423682/job/134301898972",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOCalL6kIRdKuH0YrAuZ",
+                      "name": "close-no-help-wanted / close-no-help-wanted",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157425172/job/134301883875",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOCmv3_jjP6z-YKXKDEe",
+                      "name": "ready-for-review",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157418611/job/134301888447",
+                      "completedAt": "2026-11-17T19:19:57Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOVPlG27VY72rpPzpPX9",
+                      "name": "ready-for-review / ready-for-review",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157423682/job/134301819146",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDOTQrGp6kBIMMoTkDAKW",
+                      "name": "ready-for-review / ready-for-review",
+                      "status": "COMPLETED",
+                      "conclusion": "SKIPPED",
+                      "detailsUrl": "https://github.com/example-org/example-repo/actions/runs/44157425172/job/134301823062",
+                      "completedAt": "2026-11-17T19:19:59Z"
+                    },
+                    {
+                      "__typename": "CheckRun",
+                      "id": "CR_kwDORXzN3_n2BTnLf-F2nA",
+                      "name": "CodeQL",
+                      "status": "COMPLETED",
+                      "conclusion": "SUCCESS",
+                      "detailsUrl": "https://github.com/example-org/example-repo/runs/134302266756",
+                      "completedAt": "2026-11-17T19:20:47Z"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "timelineItems": {
+        "nodes": [
+          {
+            "__typename": "PullRequestCommit",
+            "id": "PURC_lADO6dPk23biHbeG0oSoP-JAQZSQXyBq0EY36dPk23biHbeG0oSoP-JAQZSQXyBq0EY36dPk23biHbe",
+            "commit": {
+              "oid": "506478946ff96cdf18f3c60ee202e8c8afeb714a",
+              "committedDate": "2026-11-17T19:19:46Z",
+              "author": {
+                "user": {
+                  "login": "example-deps-bot[bot]"
+                }
+              }
+            }
+          },
+          {
+            "__typename": "ReviewRequestedEvent",
+            "id": "RRE_lADOs9RezbISCkscvVroiUFpXJVK1tAaoF",
+            "createdAt": "2026-11-17T19:19:51Z",
+            "actor": {
+              "__typename": "Bot",
+              "login": "example-deps-bot"
+            }
+          },
+          {
+            "__typename": "ReviewRequestedEvent",
+            "id": "RRE_lADO8c8Jy3vpvfZFponEppxO1_GGqj5Fe-",
+            "createdAt": "2026-11-17T19:19:52Z",
+            "actor": {
+              "__typename": "Bot",
+              "login": "example-deps-bot"
+            }
+          },
+          {
+            "__typename": "ReviewRequestedEvent",
+            "id": "RRE_lADOFYdWc706wpEl-kKIxTb5iAlMIqflTM",
+            "createdAt": "2026-11-17T19:19:52Z",
+            "actor": {
+              "__typename": "Bot",
+              "login": "example-deps-bot"
+            }
+          },
+          {
+            "__typename": "MergedEvent",
+            "id": "ME_lADOniNgIcyAV4x8vKkfScwp1hXwIrY4Th",
+            "createdAt": "2026-11-17T23:35:19Z",
+            "actor": {
+              "__typename": "User",
+              "login": "octocat"
+            },
+            "commit": {
+              "oid": "f4f982bc2cf9c9a235d9d93cec8b1a312e0e7769"
+            }
+          },
+          {
+            "__typename": "ClosedEvent",
+            "id": "CE_lADOUSU17HM0zi3GCyxIDvzrLoz9TsSz3a",
+            "createdAt": "2026-11-17T23:35:19Z",
+            "actor": {
+              "__typename": "User",
+              "login": "octocat"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
