@@ -17,6 +17,15 @@ export const commands = {
 	refresh: (options?: InvokeOptions) => __TAURI_INVOKE<TriggerOutcome>("refresh", undefined, options),
 	/**  Returns each sync scope's last start, last success and last error code. */
 	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ScopeSyncStatus_Serialize[]>("sync_status", undefined, options),
+	/**  Returns every stored org with its enabled flag (database only). */
+	listOrgs: (options?: InvokeOptions) => __TAURI_INVOKE<Org[]>("list_orgs", undefined, options),
+	/**
+	 *  Fetches the viewer's orgs from GitHub and stores them; new orgs start
+	 *  disabled.
+	 */
+	refreshOrgs: (options?: InvokeOptions) => __TAURI_INVOKE<Org[]>("refresh_orgs", undefined, options),
+	/**  Enables or disables syncing of one stored org. */
+	setOrgEnabled: (login: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_org_enabled", { login, enabled }, options),
 };
 
 /** Events */
@@ -49,6 +58,12 @@ export type GhStatus_Serialize = {
 	rate_limits: RateSample[],
 };
 
+/**  One stored org as the UI shows it. */
+export type Org = {
+	login: string,
+	enabled: boolean,
+};
+
 /**  One org's result inside `sync://done`. */
 export type OrgSyncResult = OrgSyncResult_Serialize | OrgSyncResult_Deserialize;
 
@@ -69,6 +84,23 @@ export type OrgSyncResult_Serialize = {
 	prs: number,
 	error: SyncErrorCode | null,
 };
+
+/**
+ *  Why an org command failed. Codes only: never raw stderr, logins,
+ *  tokens or SQL text.
+ */
+export type OrgsError = "GhMissing" | "NotAuthenticated" | "RateLimited" | "Network" | "GraphQl" | "Parse" | "Forbidden" | 
+/**
+ *  A login (an org's or the viewer's) is not a valid GitHub login; the
+ *  whole batch was refused.
+ */
+"InvalidLogin" | 
+/**  No stored org has that login. */
+"UnknownOrg" | 
+/**  More than one stored org matches that login. */
+"AmbiguousOrg" | 
+/**  Reading or writing the local database failed. */
+"Database";
 
 /**  Reply to the `ping` round-trip used to prove the typed IPC wiring. */
 export type Pong = {
