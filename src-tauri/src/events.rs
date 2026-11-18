@@ -45,21 +45,39 @@ impl SyncErrorCode {
     }
 }
 
-/// `sync://progress`: one org finished (successfully or not).
+/// Which phase of a run a `sync://progress` event reports. A run does all
+/// of `Discovery` first, then `Detail`, inside one single-flight run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum SyncPhase {
+    /// Per-org discovery: one event per enabled org. The default, so a
+    /// payload written before phases existed reads as discovery.
+    #[default]
+    Discovery,
+    /// PR detail sync: one event per detail batch.
+    Detail,
+}
+
+/// `sync://progress`: one org (discovery) or one detail batch finished,
+/// successfully or not.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
 #[tauri_specta(event_name = "sync://progress")]
 pub struct SyncProgress {
-    /// Login of the org just finished.
+    /// The phase this event reports (defaults to `Discovery` when absent).
+    #[serde(default)]
+    pub phase: SyncPhase,
+    /// Discovery: login of the org just finished. Detail: empty (detail
+    /// batches span orgs).
     pub org: String,
-    /// Orgs finished so far in this run, including this one.
+    /// Orgs (discovery) or batches (detail) finished so far in this phase,
+    /// including this one.
     pub done: u32,
-    /// Orgs in this run.
+    /// Orgs (discovery) or batches (detail) in this phase.
     pub total: u32,
-    /// PRs stored for this org (0 when it failed).
+    /// PRs stored for this org or batch (0 when it failed).
     pub prs: u32,
-    /// Orgs failed so far in this run.
+    /// Orgs or batches failed so far in this phase.
     pub failed: u32,
-    /// This org's failure, if it failed.
+    /// This org's or batch's failure, if it failed.
     pub error: Option<SyncErrorCode>,
 }
 
@@ -73,18 +91,24 @@ pub struct OrgSyncResult {
     pub error: Option<SyncErrorCode>,
 }
 
-/// `sync://done`: the run ended; emitted once per run, after `sync_state`
+/// `sync://done`: the run (discovery, then detail) ended; emitted once per run, after `sync_state`
 /// is written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
 #[tauri_specta(event_name = "sync://done")]
 pub struct SyncDone {
-    /// True when every org and the bookkeeping succeeded.
+    /// True when every org, the detail phase and the bookkeeping succeeded.
     pub ok: bool,
     pub started_at: String,
     pub finished_at: String,
     /// Run-level failure (listing orgs or writing `sync_state`).
     pub error: Option<SyncErrorCode>,
     pub orgs: Vec<OrgSyncResult>,
+    /// PRs whose detail the detail phase stored (0 when absent).
+    #[serde(default)]
+    pub detail_prs: u32,
+    /// The detail phase's first failure, if any. Discovery's stored data
+    /// is kept either way.
+    pub detail_error: Option<SyncErrorCode>,
 }
 
 /// Every typed event, for the IPC builder (and thus `bindings.ts`).

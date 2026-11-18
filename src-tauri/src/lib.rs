@@ -75,7 +75,7 @@ pub fn run() {
 /// Opens the database, manages the sync scheduler and starts the interval
 /// driver (S8).
 fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    use commands::sync::GhOrgSyncer;
+    use commands::sync::{GhDetailSyncer, GhOrgSyncer};
     use commands::triggers::{
         AppScheduler, AppSyncRunner, SharedClock, TokioSleeper, app_spawner, read_interval,
         run_interval,
@@ -88,6 +88,7 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let runner = AppSyncRunner {
         db: Arc::clone(&db),
         syncer: GhOrgSyncer(gh::client::RealGhClient),
+        detail: GhDetailSyncer(gh::client::RealGhClient),
         sink: events::TauriSink(app.handle().clone()),
     };
     let interval: Duration = read_interval(&db);

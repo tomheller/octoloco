@@ -436,7 +436,7 @@ fn s6_double_behaviour_change_shows_in_per_org_outcome() {
         let app = temp_db(&format!("o-app-{i}"));
         let rec = Recorder::default();
         let gh = GhOrgSyncer(script(&[(ACME, Fault::None), (BETA, fault)]));
-        let done = block_on(run_sync_with(&app.db, &gh, &rec, ticker(0)));
+        let done = block_on(run_sync_with(&app.db, &gh, &NoDetail, &rec, ticker(0)));
         let beta = &done.orgs[1];
         assert_eq!(beta.org, "beta");
         assert_eq!(beta.error, direct_code, "case {i}: done.orgs");
@@ -463,7 +463,7 @@ fn s6_double_db_failure_shows_as_database_code() {
     break_writes(&t.db);
     let rec = Recorder::default();
     let gh = GhOrgSyncer(script(&[(ACME, Fault::None), (BETA, Fault::None)]));
-    let done = block_on(run_sync_with(&t.db, &gh, &rec, ticker(0)));
+    let done = block_on(run_sync_with(&t.db, &gh, &NoDetail, &rec, ticker(0)));
     for o in &done.orgs {
         assert_eq!(o.error, Some(SyncErrorCode::Database), "{}", o.org);
     }
@@ -495,7 +495,7 @@ fn s6_clause_3_events_and_sync_state_match_pre_change_baseline() {
     let t = temp_db("golden");
     let rec = Recorder::default();
     let ok = GhOrgSyncer(script(&[(ACME, Fault::None), (BETA, Fault::None)]));
-    block_on(run_sync_with(&t.db, &ok, &rec, ticker(0)));
+    block_on(run_sync_with(&t.db, &ok, &NoDetail, &rec, ticker(0)));
     let after_ok = json!({
         "sync": state(&t.db, RUN_SCOPE),
         "acme": state(&t.db, &org_scope("acme")),
@@ -507,7 +507,7 @@ fn s6_clause_3_events_and_sync_state_match_pre_change_baseline() {
         (ACME, Fault::None),
         (BETA, Fault::Gh(GhError::GraphQl(vec!["x".into()]))),
     ]));
-    block_on(run_sync_with(&t.db, &bad, &rec, ticker(20)));
+    block_on(run_sync_with(&t.db, &bad, &NoDetail, &rec, ticker(20)));
     let after_bad = json!({
         "sync": state(&t.db, RUN_SCOPE),
         "acme": state(&t.db, &org_scope("acme")),
@@ -528,8 +528,13 @@ fn s6_clause_3_events_and_sync_state_match_pre_change_baseline() {
 }
 
 /// Recorded from the pre-#31 body (copied discover_org -> to_batch ->
-/// upsert_discovery) at 42b21c6 on exactly these fixtures.
-const BASELINE: &str = r#"{"after_bad":{"acme":["T22","T23",null],"beta":["T24","T05","GraphQl"],"sync":["T21","T06","GraphQl"]},"after_ok":{"acme":["T02","T03",null],"beta":["T04","T05",null],"sync":["T01","T06",null]},"events":[["sync://progress",{"done":1,"error":null,"failed":0,"org":"acme","prs":4,"total":2}],["sync://progress",{"done":2,"error":null,"failed":0,"org":"beta","prs":4,"total":2}],["sync://done",{"error":null,"finished_at":"T06","ok":true,"orgs":[{"error":null,"ok":true,"org":"acme","prs":4},{"error":null,"ok":true,"org":"beta","prs":4}],"started_at":"T01"}],["sync://progress",{"done":1,"error":null,"failed":0,"org":"acme","prs":4,"total":2}],["sync://progress",{"done":2,"error":"GraphQl","failed":1,"org":"beta","prs":0,"total":2}],["sync://done",{"error":null,"finished_at":"T26","ok":false,"orgs":[{"error":null,"ok":true,"org":"acme","prs":4},{"error":"GraphQl","ok":false,"org":"beta","prs":0}],"started_at":"T21"}]]}"#;
+/// upsert_discovery) at 42b21c6 on exactly these fixtures. #46 changed it
+/// only additively: progress gains `"phase":"Discovery"`, done gains
+/// `detail_prs`/`detail_error` (0/null: `NoDetail` has no batches), and the
+/// run's end stamp moves two ticks later (T06 -> T08, T26 -> T28) because
+/// the detail phase records its own `sync_state` row before the run ends.
+/// Per-org events and per-org `sync_state` rows are byte-for-byte the same.
+const BASELINE: &str = r#"{"after_bad":{"acme":["T22","T23",null],"beta":["T24","T05","GraphQl"],"sync":["T21","T08","GraphQl"]},"after_ok":{"acme":["T02","T03",null],"beta":["T04","T05",null],"sync":["T01","T08",null]},"events":[["sync://progress",{"done":1,"error":null,"failed":0,"org":"acme","phase":"Discovery","prs":4,"total":2}],["sync://progress",{"done":2,"error":null,"failed":0,"org":"beta","phase":"Discovery","prs":4,"total":2}],["sync://done",{"detail_error":null,"detail_prs":0,"error":null,"finished_at":"T08","ok":true,"orgs":[{"error":null,"ok":true,"org":"acme","prs":4},{"error":null,"ok":true,"org":"beta","prs":4}],"started_at":"T01"}],["sync://progress",{"done":1,"error":null,"failed":0,"org":"acme","phase":"Discovery","prs":4,"total":2}],["sync://progress",{"done":2,"error":"GraphQl","failed":1,"org":"beta","phase":"Discovery","prs":0,"total":2}],["sync://done",{"detail_error":null,"detail_prs":0,"error":null,"finished_at":"T28","ok":false,"orgs":[{"error":null,"ok":true,"org":"acme","prs":4},{"error":"GraphQl","ok":false,"org":"beta","prs":0}],"started_at":"T21"}]]}"#;
 
 // --- S5 clause 1 (#55): every EnabledOrg here comes from org rows seeded in a test Db via enabled_orgs ---
 

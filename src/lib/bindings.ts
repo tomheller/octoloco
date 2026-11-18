@@ -146,37 +146,51 @@ export type StoredSyncError =
 "Unknown";
 
 /**
- *  `sync://done`: the run ended; emitted once per run, after `sync_state`
+ *  `sync://done`: the run (discovery, then detail) ended; emitted once per run, after `sync_state`
  *  is written.
  */
 export type SyncDone = SyncDone_Serialize | SyncDone_Deserialize;
 
 /**
- *  `sync://done`: the run ended; emitted once per run, after `sync_state`
+ *  `sync://done`: the run (discovery, then detail) ended; emitted once per run, after `sync_state`
  *  is written.
  */
 export type SyncDone_Deserialize = {
-	/**  True when every org and the bookkeeping succeeded. */
+	/**  True when every org, the detail phase and the bookkeeping succeeded. */
 	ok: boolean,
 	started_at: string,
 	finished_at: string,
 	/**  Run-level failure (listing orgs or writing `sync_state`). */
 	error?: SyncErrorCode | null,
 	orgs: OrgSyncResult_Deserialize[],
+	/**  PRs whose detail the detail phase stored (0 when absent). */
+	detail_prs?: number,
+	/**
+	 *  The detail phase's first failure, if any. Discovery's stored data
+	 *  is kept either way.
+	 */
+	detail_error?: SyncErrorCode | null,
 };
 
 /**
- *  `sync://done`: the run ended; emitted once per run, after `sync_state`
+ *  `sync://done`: the run (discovery, then detail) ended; emitted once per run, after `sync_state`
  *  is written.
  */
 export type SyncDone_Serialize = {
-	/**  True when every org and the bookkeeping succeeded. */
+	/**  True when every org, the detail phase and the bookkeeping succeeded. */
 	ok: boolean,
 	started_at: string,
 	finished_at: string,
 	/**  Run-level failure (listing orgs or writing `sync_state`). */
 	error: SyncErrorCode | null,
 	orgs: OrgSyncResult_Serialize[],
+	/**  PRs whose detail the detail phase stored (0 when absent). */
+	detail_prs: number,
+	/**
+	 *  The detail phase's first failure, if any. Discovery's stored data
+	 *  is kept either way.
+	 */
+	detail_error: SyncErrorCode | null,
 };
 
 /**  Why one org (or the whole run) failed. Codes only. */
@@ -186,38 +200,76 @@ export type SyncErrorCode = "GhMissing" | "NotAuthenticated" | "RateLimited" | "
 /**  Reading or writing the local database failed. */
 "Database";
 
-/**  `sync://progress`: one org finished (successfully or not). */
+/**
+ *  Which phase of a run a `sync://progress` event reports. A run does all
+ *  of `Discovery` first, then `Detail`, inside one single-flight run.
+ */
+export type SyncPhase = 
+/**
+ *  Per-org discovery: one event per enabled org. The default, so a
+ *  payload written before phases existed reads as discovery.
+ */
+"Discovery" | 
+/**  PR detail sync: one event per detail batch. */
+"Detail";
+
+/**
+ *  `sync://progress`: one org (discovery) or one detail batch finished,
+ *  successfully or not.
+ */
 export type SyncProgress = SyncProgress_Serialize | SyncProgress_Deserialize;
 
-/**  `sync://progress`: one org finished (successfully or not). */
+/**
+ *  `sync://progress`: one org (discovery) or one detail batch finished,
+ *  successfully or not.
+ */
 export type SyncProgress_Deserialize = {
-	/**  Login of the org just finished. */
+	/**  The phase this event reports (defaults to `Discovery` when absent). */
+	phase?: SyncPhase,
+	/**
+	 *  Discovery: login of the org just finished. Detail: empty (detail
+	 *  batches span orgs).
+	 */
 	org: string,
-	/**  Orgs finished so far in this run, including this one. */
+	/**
+	 *  Orgs (discovery) or batches (detail) finished so far in this phase,
+	 *  including this one.
+	 */
 	done: number,
-	/**  Orgs in this run. */
+	/**  Orgs (discovery) or batches (detail) in this phase. */
 	total: number,
-	/**  PRs stored for this org (0 when it failed). */
+	/**  PRs stored for this org or batch (0 when it failed). */
 	prs: number,
-	/**  Orgs failed so far in this run. */
+	/**  Orgs or batches failed so far in this phase. */
 	failed: number,
-	/**  This org's failure, if it failed. */
+	/**  This org's or batch's failure, if it failed. */
 	error?: SyncErrorCode | null,
 };
 
-/**  `sync://progress`: one org finished (successfully or not). */
+/**
+ *  `sync://progress`: one org (discovery) or one detail batch finished,
+ *  successfully or not.
+ */
 export type SyncProgress_Serialize = {
-	/**  Login of the org just finished. */
+	/**  The phase this event reports (defaults to `Discovery` when absent). */
+	phase: SyncPhase,
+	/**
+	 *  Discovery: login of the org just finished. Detail: empty (detail
+	 *  batches span orgs).
+	 */
 	org: string,
-	/**  Orgs finished so far in this run, including this one. */
+	/**
+	 *  Orgs (discovery) or batches (detail) finished so far in this phase,
+	 *  including this one.
+	 */
 	done: number,
-	/**  Orgs in this run. */
+	/**  Orgs (discovery) or batches (detail) in this phase. */
 	total: number,
-	/**  PRs stored for this org (0 when it failed). */
+	/**  PRs stored for this org or batch (0 when it failed). */
 	prs: number,
-	/**  Orgs failed so far in this run. */
+	/**  Orgs or batches failed so far in this phase. */
 	failed: number,
-	/**  This org's failure, if it failed. */
+	/**  This org's or batch's failure, if it failed. */
 	error: SyncErrorCode | null,
 };
 
