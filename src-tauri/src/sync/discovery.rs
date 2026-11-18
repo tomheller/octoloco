@@ -19,10 +19,17 @@ use crate::gh::error::GhError;
 /// An org row selected for sync (S5). Only the sync module builds one, and
 /// only from a single `org` row with `enabled = 1`, so holding one means the
 /// org is enabled and `id` and `login` name the same row. Outside this
-/// module a struct literal does not compile:
+/// module a struct literal does not compile. The literal below names every
+/// field, so it is refused for privacy, not for a missing field: the
+/// `_sealed` field is private (E0451) and so is its type `Sealed`; it
+/// compiles only if both are made public.
 ///
-/// ```compile_fail
-/// let _ = octoloco_lib::sync::discovery::EnabledOrg { id: 1, login: "acme".into() };
+/// ```compile_fail,E0451
+/// let _ = octoloco_lib::sync::discovery::EnabledOrg {
+///     id: 2,
+///     login: "beta".into(),
+///     _sealed: unreachable!(),
+/// };
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnabledOrg {
