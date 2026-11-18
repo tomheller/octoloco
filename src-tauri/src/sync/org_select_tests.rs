@@ -407,3 +407,28 @@ fn gh_error_keeps_the_failing_orgs_previous_data() {
     assert_eq!(stored_prs(&t.db, "beta"), before);
     assert_eq!(stored_prs(&t.db, "acme"), all_prs("acme"));
 }
+
+// --- S5 clause 3 (#32): EnabledOrg cannot be built outside the sync module with a disabled org or a mismatched id ---
+// Outside the sync module the only ways to get an EnabledOrg are
+// `enabled_orgs` and `EnabledOrg::lookup` (a struct literal does not
+// compile: see the compile_fail doctest on `EnabledOrg`).
+
+#[test]
+fn clause3_lookup_refuses_a_disabled_org() {
+    let t = temp_db("seal-off", &[(1, "acme", true), (2, "beta", false)]);
+    assert_eq!(EnabledOrg::lookup(&t.db, 2, "beta").unwrap(), None);
+    let acme = EnabledOrg::lookup(&t.db, 1, "acme").unwrap().unwrap();
+    assert_eq!((acme.id, acme.login.as_str()), (1, "acme"));
+}
+
+#[test]
+fn clause3_lookup_refuses_an_id_that_does_not_match_its_login() {
+    let t = temp_db("seal-id", &[(1, "acme", true), (2, "beta", true)]);
+    assert_eq!(EnabledOrg::lookup(&t.db, 2, "acme").unwrap(), None);
+    assert_eq!(EnabledOrg::lookup(&t.db, 1, "beta").unwrap(), None);
+    assert_eq!(EnabledOrg::lookup(&t.db, 9, "acme").unwrap(), None);
+    assert_eq!(
+        EnabledOrg::lookup(&t.db, 2, "beta").unwrap(),
+        enabled_orgs(&t.db).unwrap().pop()
+    );
+}

@@ -542,3 +542,50 @@ describe("U7 clause 2 (#42): sync Refresh needs an enabled org", () => {
     expect(screen.queryByTestId("pick-hint")).toBeNull();
   });
 });
+
+// --- U7 clause 2 (#56): first-run stepper through the detail phase ---
+describe("U7 clause 2 (#56): first-run stepper keeps per-org text through the detail phase", () => {
+  const utc = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+  const doneEvent = (over: Record<string, unknown> = {}) => ({
+    ok: true,
+    started_at: "2026-11-18T14:59:00Z",
+    finished_at: "2026-11-18T15:00:00Z",
+    error: null,
+    orgs: [{ org: "acme", ok: true, prs: 1, error: null }],
+    ...over,
+  });
+
+  async function stepper() {
+    const api = mockApi(undefined, [], [{ login: "acme", enabled: false }]);
+    render(App, { api, formatTime: utc });
+    await screen.findByRole("heading", { level: 1, name: "Pick your orgs" });
+    const step3 = () => within(screen.getByRole("list", { name: "Setup steps" })).getAllByRole("listitem")[2];
+    await fireEvent.click(sw("acme"));
+    await waitFor(() => expect(checked("acme")).toBe("true"));
+    return { api, step3 };
+  }
+
+  it("clause 2: Detail batches never change the stepper's Syncing n/N (no unnamed org counted)", async () => {
+    const { api, step3 } = await stepper();
+    api.emitProgress({ phase: "Discovery", org: "acme", done: 1, total: 1, prs: 1, failed: 0, error: null });
+    await waitFor(() => expect(step3().textContent).toContain("Syncing 1/1"));
+    api.emitProgress({ phase: "Detail", org: "", done: 1, total: 4, prs: 5, failed: 0, error: null });
+    api.emitProgress({ phase: "Detail", org: "", done: 2, total: 4, prs: 5, failed: 0, error: null });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(step3().textContent).toContain("Syncing 1/1");
+    expect(step3().textContent).not.toContain("unnamed");
+    expect(step3().dataset.state).toBe("current");
+    api.emitDone(doneEvent({ detail_prs: 9, detail_error: null }));
+    await waitFor(() => expect(step3().dataset.state).toBe("done"));
+    expect(step3().textContent).toContain("Synced at 15:00");
+  });
+
+  it("clause 2: an old payload run (no phase) shows the same stepper text as before", async () => {
+    const { api, step3 } = await stepper();
+    api.emitProgress({ org: "acme", done: 1, total: 1, prs: 1, failed: 0, error: null });
+    await waitFor(() => expect(step3().textContent).toContain("Syncing 1/1"));
+    api.emitDone(doneEvent());
+    await waitFor(() => expect(step3().dataset.state).toBe("done"));
+    expect(step3().textContent).toContain("Synced at 15:00");
+  });
+});

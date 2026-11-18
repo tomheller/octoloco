@@ -230,3 +230,56 @@ describe("U17 clause 3 (#41): live progress on screen", () => {
     );
   });
 });
+
+// --- U7 clause 2 (#56): status screen with Detail-phase events ---
+describe("U7 clause 2 (#56): status screen keeps per-org text through the detail phase", () => {
+  const done = (over: Record<string, unknown> = {}) => ({
+    ok: true,
+    started_at: "2026-11-18T14:00:00Z",
+    finished_at: "2026-11-18T14:01:00Z",
+    error: null,
+    orgs: [
+      { org: "acme", ok: true, prs: 4, error: null },
+      { org: "beta", ok: true, prs: 2, error: null },
+    ],
+    ...over,
+  });
+
+  it("clause 2: Detail events show a separate detail line; the per-org headline and org list never gain an unnamed org", async () => {
+    const api = mockApi();
+    await openStatus(api);
+    const run = () => screen.getByTestId("sync-run").textContent;
+    api.emitProgress({ phase: "Discovery", org: "acme", done: 1, total: 2, prs: 4, failed: 0, error: null });
+    api.emitProgress({ phase: "Discovery", org: "beta", done: 2, total: 2, prs: 2, failed: 0, error: null });
+    await waitFor(() => expect(run()).toBe("Syncing 2/2"));
+    expect(screen.queryByTestId("sync-detail")).toBeNull();
+    api.emitProgress({ phase: "Detail", org: "", done: 1, total: 3, prs: 10, failed: 0, error: null });
+    await waitFor(() => expect(screen.getByTestId("sync-detail").textContent).toBe("PR details: batch 1/3"));
+    expect(run()).toBe("Syncing 2/2");
+    api.emitDone(done({ detail_prs: 25, detail_error: null }));
+    await waitFor(() => expect(run()).toBe("Synced at 14:01"));
+    expect(screen.getByTestId("sync-detail").textContent).toBe("PR details: 25 PRs updated");
+    const items = within(screen.getByTestId("org-results")).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent?.replace(/\s+/g, " ").trim())).toEqual(["acme 4 PRs", "beta 2 PRs"]);
+    expect(document.body.textContent).not.toContain("unnamed org");
+  });
+
+  it("clause 2: an old payload run (no phase, no detail fields) renders exactly as before, with no detail line", async () => {
+    const api = mockApi();
+    await openStatus(api);
+    const run = () => screen.getByTestId("sync-run").textContent;
+    api.emitProgress({ org: "acme", done: 1, total: 2, prs: 4, failed: 0, error: null });
+    await waitFor(() => expect(run()).toBe("Syncing 1/2"));
+    api.emitDone({ ok: true, started_at: "2026-11-18T14:00:00Z", finished_at: "2026-11-18T14:01:00Z", error: null, orgs: done().orgs });
+    await waitFor(() => expect(run()).toBe("Synced at 14:01"));
+    expect(screen.queryByTestId("sync-detail")).toBeNull();
+  });
+
+  it("clause 2: a detail failure is named in the headline; discovery's org rows stay", async () => {
+    const api = mockApi();
+    await openStatus(api);
+    api.emitDone(done({ ok: false, detail_prs: 0, detail_error: "RateLimited" }));
+    await waitFor(() => expect(screen.getByTestId("sync-run").textContent).toBe("Synced at 14:01; PR details failed (RateLimited)"));
+    expect(within(screen.getByTestId("org-results")).getAllByRole("listitem")).toHaveLength(2);
+  });
+});
