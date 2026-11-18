@@ -15,6 +15,8 @@
     user = null,
     theme,
     onTheme,
+    view = "inbox",
+    onNavigate = () => {},
     children,
   }: {
     pill: Pill;
@@ -23,6 +25,8 @@
     user?: string | null;
     theme: ThemeChoice;
     onTheme: (t: ThemeChoice) => void;
+    view?: "inbox" | "status";
+    onNavigate?: (v: "inbox" | "status") => void;
     children?: Snippet;
   } = $props();
 </script>
@@ -30,7 +34,7 @@
 <div class="shell">
   <TitleBar {pill} {user} {theme} {onTheme} />
   <div class="body">
-    <Sidebar {gh} />
+    <Sidebar {gh} {view} {onNavigate} />
     <main class="main" data-testid="main-slot">
       {@render children?.()}
     </main>

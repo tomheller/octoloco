@@ -4,6 +4,7 @@ import type { GhStatus_Serialize, ScopeSyncStatus_Serialize, SyncDone_Deserializ
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
+type RfR = Awaited<ReturnType<Api["refresh"]>>;
 
 export const GH_OK: GhStatus_Serialize = {
   installed: true,
@@ -20,9 +21,11 @@ export const GH_OK: GhStatus_Serialize = {
 export interface MockApi extends Api {
   gh: GhR;
   status: SsR;
+  /** What refresh() resolves to; replace with a function to control timing. */
+  refreshImpl: () => Promise<RfR>;
   emitProgress(p: SyncProgress_Deserialize): void;
   emitDone(d: SyncDone_Deserialize): void;
-  calls: { checkGh: number; syncStatus: number };
+  calls: { checkGh: number; syncStatus: number; refresh: number };
 }
 
 export function mockApi(gh: GhR = { ok: GH_OK }, rows: ScopeSyncStatus_Serialize[] = []): MockApi {
@@ -31,7 +34,8 @@ export function mockApi(gh: GhR = { ok: GH_OK }, rows: ScopeSyncStatus_Serialize
   const m: MockApi = {
     gh,
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0 },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0 },
+    refreshImpl: async () => ({ ok: "Started" }),
     async checkGh() {
       m.calls.checkGh++;
       return m.gh;
@@ -39,6 +43,10 @@ export function mockApi(gh: GhR = { ok: GH_OK }, rows: ScopeSyncStatus_Serialize
     async syncStatus() {
       m.calls.syncStatus++;
       return m.status;
+    },
+    async refresh() {
+      m.calls.refresh++;
+      return m.refreshImpl();
     },
     async onSyncProgress(cb) {
       progressCbs.push(cb);
