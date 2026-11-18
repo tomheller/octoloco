@@ -16,6 +16,8 @@
     run,
     formatTime,
     onRecheck = () => {},
+    canSync = null,
+    onPickOrgs = () => {},
   }: {
     api: Api;
     gh: GhResultIn | null;
@@ -23,7 +25,11 @@
     run: SyncRunState;
     formatTime?: (ms: number) => string;
     onRecheck?: () => void;
+    /** From the stored org list: false when no org is enabled, null if unknown. */
+    canSync?: boolean | null;
+    onPickOrgs?: () => void;
   } = $props();
+  const blocked = $derived(canSync === false);
 
   const panel = $derived(ghPanel({ phase: ghPhase, result: gh, formatTime }));
   const runView = $derived(syncRunView(run, formatTime));
@@ -52,7 +58,7 @@
   let message = $state<RefreshMessage | null>(null);
 
   async function onRefresh() {
-    if (refreshing) return; // double-click safe even before the DOM disables it
+    if (refreshing || blocked) return; // double-click safe even before the DOM disables it
     refreshing = true;
     try {
       message = refreshMessage(await api.refresh());
@@ -121,10 +127,16 @@
     <h2 id="sync-h">Sync</h2>
     <div class="row">
       <span class="headline tone-{runView.tone}" role="status" data-testid="sync-run">{runView.headline}</span>
-      <button type="button" class="primary" onclick={onRefresh} disabled={refreshing} aria-busy={refreshing}>
+      <button type="button" class="primary" onclick={onRefresh} disabled={refreshing || blocked} aria-busy={refreshing} aria-describedby={blocked ? "pick-hint" : undefined}>
         <Icon name="sync" size={14} />{refreshing ? "Refreshing…" : "Refresh"}
       </button>
     </div>
+    {#if blocked}
+      <p class="msg tone-wait" id="pick-hint" data-testid="pick-hint">
+        No org is enabled, so there is nothing to sync.
+        <button type="button" class="link" onclick={onPickOrgs}>Pick orgs</button>
+      </p>
+    {/if}
     {#if message}
       {#if message.isError}
         <p class="msg tone-fail" role="alert" data-testid="refresh-msg" data-outcome={message.outcome}>{message.text}</p>
@@ -215,6 +227,15 @@
     font: var(--t-body);
     font-weight: 500;
     cursor: pointer;
+  }
+  button.link {
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-decoration: underline;
+    display: inline;
   }
   button.primary {
     border: 0;

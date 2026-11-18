@@ -1,16 +1,22 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import type { GhEntry } from "../status/gh";
+  import type { OrgRow } from "../orgs/picker";
+  import type { View } from "./view";
 
   let {
     gh,
     view = "inbox",
     onNavigate = () => {},
+    orgs = [],
   }: {
     gh: GhEntry;
-    view?: "inbox" | "status";
-    onNavigate?: (v: "inbox" | "status") => void;
+    view?: View;
+    onNavigate?: (v: View) => void;
+    /** Rows from orgListView(); only enabled ones are listed here. */
+    orgs?: OrgRow[];
   } = $props();
+  const enabled = $derived(orgs.filter((o) => o.enabled).slice(0, 8));
 
   // Static entries from DESIGN.md "Inbox anatomy"; not wired yet.
   const NAV = [
@@ -45,7 +51,18 @@
   </div>
   <div class="group">
     <div class="label">Orgs</div>
-    <span class="empty">No orgs yet</span>
+    {#each enabled as o (o.login.toLowerCase())}
+      <span class="org">{o.label}</span>
+    {:else}
+      <span class="empty">No orgs enabled</span>
+    {/each}
+    <button
+      type="button"
+      class="item choose"
+      class:current={view === "orgs"}
+      aria-current={view === "orgs" ? "page" : undefined}
+      onclick={() => onNavigate("orgs")}
+    ><Icon name="users" />Choose orgs…</button>
   </div>
   <div class="group bottom">
     <a href="#/" class="item"><Icon name="gear" />Settings<kbd>⌘,</kbd></a>
@@ -108,6 +125,23 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--muted);
+  }
+  .org {
+    padding: var(--s-1) 10px;
+    font: var(--t-body);
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .choose {
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    text-align: left;
+  }
+  .choose.current {
+    background: var(--hover);
   }
   .empty {
     padding: 0 10px;

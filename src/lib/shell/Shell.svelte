@@ -7,6 +7,8 @@
   import type { StatusBarFacts } from "../status/bar";
   import type { GhEntry } from "../status/gh";
   import type { ThemeChoice } from "../theme";
+  import type { OrgRow } from "../orgs/picker";
+  import type { View } from "./view";
 
   let {
     pill,
@@ -17,6 +19,7 @@
     onTheme,
     view = "inbox",
     onNavigate = () => {},
+    orgs = [],
     children,
   }: {
     pill: Pill;
@@ -25,8 +28,9 @@
     user?: string | null;
     theme: ThemeChoice;
     onTheme: (t: ThemeChoice) => void;
-    view?: "inbox" | "status";
-    onNavigate?: (v: "inbox" | "status") => void;
+    view?: View;
+    onNavigate?: (v: View) => void;
+    orgs?: OrgRow[];
     children?: Snippet;
   } = $props();
 </script>
@@ -34,7 +38,7 @@
 <div class="shell">
   <TitleBar {pill} {user} {theme} {onTheme} />
   <div class="body">
-    <Sidebar {gh} {view} {onNavigate} />
+    <Sidebar {gh} {view} {onNavigate} {orgs} />
     <main class="main" data-testid="main-slot">
       {@render children?.()}
     </main>
