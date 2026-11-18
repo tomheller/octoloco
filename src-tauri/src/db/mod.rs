@@ -12,6 +12,7 @@ use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::Connection;
 use rusqlite_migration::{M, Migrations};
 
+pub mod detail;
 pub mod discovery;
 #[cfg(test)]
 mod inbox_view_tests;
@@ -52,6 +53,14 @@ pub enum DbError {
     UnknownOrg(String),
     #[error("more than one stored org matches {0:?}")]
     AmbiguousOrg(String),
+    #[error("detail for pull request {pr}: invalid {field}: {why}")]
+    InvalidDetail {
+        pr: String,
+        field: &'static str,
+        why: &'static str,
+    },
+    #[error("detail names pull request {0}, which is not stored")]
+    UnknownPr(String),
 }
 
 pub type DbResult<T> = Result<T, DbError>;
