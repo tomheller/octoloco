@@ -1,6 +1,11 @@
-//! Sync: discovery over enabled orgs (S5, S6, S7) and the scheduler (S8,
-//! S10). Owned by the sync lane.
+//! Sync: discovery over enabled orgs (S5, S6, S7), the detail loop (S2,
+//! S11, S14) and the scheduler (S8, S10). Owned by the sync lane.
 
+pub mod detail;
+#[cfg(test)]
+mod detail_test_support;
+#[cfg(test)]
+mod detail_tests;
 pub mod discovery;
 #[cfg(test)]
 mod discovery_union_tests;
@@ -11,3 +16,5 @@ pub mod scheduler;
 mod scheduler_tests;
 #[cfg(test)]
 mod sync_org_tests;
+#[cfg(test)]
+mod tx_tests;

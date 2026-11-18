@@ -1,0 +1,288 @@
+//! Detail sync loop (S2, S11, S14): fetch PR detail only for PRs that
+//! changed since their detail was last stored, in bounded batches.
+//!
+//! * Selection (S2): a stored PR is fetched when it has no recorded detail
+//!   version, when its discovered `remote_updated_at` differs from the
+//!   `updatedAt` its detail was fetched at, when its known head sha differs
+//!   from the recorded one, or when the caller names it as opened. Nothing
+//!   else reaches `gh`, so a run with nothing changed makes no gh call.
+//! * The version a PR's detail was fetched at lives in `sync_state` under
+//!   scope `detail:<node id>` (`etag` = `updatedAt`, `cursor` = head sha),
+//!   written inside the same transaction as the detail rows.
+//! * Batches (S11): at most [`MAX_BATCH`] PRs per query, via
+//!   `gh::detail::fetch_batch` (one aliased query by node id).
+//! * Transactions (S14): each batch is stored with `store_detail_then` in
+//!   one transaction whose after-hook records the versions and runs the
+//!   caller's `pr_derived` recompute. A failing batch (gh or DB) rolls back
+//!   only itself; the other batches are still fetched and stored, and the
+//!   failed PRs stay selected for the next run.
+//!
+//! Read-only against GitHub (only `GhClient::graphql` detail queries), no
+//! shell strings, and nothing here logs.
+
+use std::collections::HashSet;
+
+use rusqlite::{Connection, Transaction, params};
+
+use crate::db::detail::{
+    CheckRunRow, CommentRow, DetailBatch, EventRow, PrDetail as DetailRow, ReviewRow, ThreadRow,
+    store_detail_then,
+};
+use crate::db::{Db, DbError, DbResult};
+use crate::gh::client::GhClient;
+use crate::gh::detail::{
+    Actor, Comment, EventKind, MAX_BATCH, PrDetail, ReviewState, fetch_batch, node_id_ok,
+};
+use crate::gh::error::GhError;
+
+/// `sync_state` scope prefix for a PR's recorded detail version.
+pub const DETAIL_SCOPE_PREFIX: &str = "detail:";
+
+/// The `sync_state` scope holding `pr`'s recorded detail version.
+pub fn detail_scope(pr: &str) -> String {
+    format!("{DETAIL_SCOPE_PREFIX}{pr}")
+}
+
+/// Why one batch failed.
+#[derive(Debug, thiserror::Error)]
+pub enum DetailSyncError {
+    #[error(transparent)]
+    Gh(#[from] GhError),
+    #[error(transparent)]
+    Db(#[from] DbError),
+}
+
+/// One batch's result: the PR ids it held and how many were stored.
+#[derive(Debug)]
+pub struct BatchOutcome {
+    pub ids: Vec<String>,
+    pub result: Result<usize, DetailSyncError>,
+}
+
+/// What one detail run did.
+#[derive(Debug, Default)]
+pub struct DetailRun {
+    /// Every batch sent, in order; none holds more than [`MAX_BATCH`] ids.
+    pub batches: Vec<BatchOutcome>,
+    /// Selected PRs whose node id fails `gh::detail::node_id_ok`; never sent.
+    pub skipped: Vec<String>,
+}
+
+impl DetailRun {
+    /// PRs stored by this run.
+    pub fn stored(&self) -> usize {
+        self.batches
+            .iter()
+            .filter_map(|b| b.result.as_ref().ok())
+            .sum()
+    }
+}
+
+/// S2: the stored PRs whose detail must be fetched, opened ones first
+/// (in the given order), then changed ones by most recent update. Opened
+/// ids that are not stored are ignored; each id appears once.
+pub fn changed_prs(conn: &Connection, opened: &[String]) -> DbResult<Vec<String>> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut is_stored = conn.prepare("SELECT 1 FROM pull_request WHERE node_id = ?1")?;
+    for id in opened {
+        if is_stored.exists([id])? && seen.insert(id.clone()) {
+            out.push(id.clone());
+        }
+    }
+    let mut stmt = conn.prepare(
+        "SELECT pr.node_id FROM pull_request pr
+         LEFT JOIN sync_state s ON s.scope = ?1 || pr.node_id
+         WHERE pr.detail_fetched_at IS NULL
+            OR s.scope IS NULL
+            OR s.etag IS NOT pr.remote_updated_at
+            OR (pr.head_sha IS NOT NULL AND s.cursor IS NOT lower(pr.head_sha))
+         ORDER BY pr.remote_updated_at DESC, pr.node_id",
+    )?;
+    let rows = stmt.query_map([DETAIL_SCOPE_PREFIX], |r| r.get::<_, String>(0))?;
+    for id in rows {
+        let id = id?;
+        if seen.insert(id.clone()) {
+            out.push(id);
+        }
+    }
+    Ok(out)
+}
+
+/// Records the version (`updatedAt`, head sha) each PR's detail was
+/// fetched at. Runs inside the batch's transaction.
+fn record_versions(tx: &Transaction, prs: &[PrDetail], now: &str) -> DbResult<()> {
+    let mut stmt = tx.prepare(
+        "INSERT INTO sync_state (scope, last_started, last_success, last_error, cursor, etag)
+         VALUES (?1, ?2, ?2, NULL, ?3, ?4)
+         ON CONFLICT(scope) DO UPDATE SET
+           last_started = excluded.last_started, last_success = excluded.last_success,
+           last_error = NULL, cursor = excluded.cursor, etag = excluded.etag",
+    )?;
+    for p in prs {
+        stmt.execute(params![
+            detail_scope(&p.node_id),
+            now,
+            p.head_sha.to_ascii_lowercase(),
+            p.updated_at
+        ])?;
+    }
+    Ok(())
+}
+
+fn login(a: &Option<Actor>) -> Option<String> {
+    a.as_ref().map(|a| a.login.clone())
+}
+
+fn review_state(s: ReviewState) -> &'static str {
+    match s {
+        ReviewState::Approved => "APPROVED",
+        ReviewState::ChangesRequested => "CHANGES_REQUESTED",
+        ReviewState::Commented => "COMMENTED",
+        ReviewState::Dismissed => "DISMISSED",
+        ReviewState::Pending => "PENDING",
+    }
+}
+
+fn event_kind(k: EventKind) -> &'static str {
+    match k {
+        EventKind::CommitPushed => "COMMIT_PUSHED",
+        EventKind::ForcePushed => "FORCE_PUSHED",
+        EventKind::ReviewRequested => "REVIEW_REQUESTED",
+        EventKind::ReadyForReview => "READY_FOR_REVIEW",
+        EventKind::Merged => "MERGED",
+        EventKind::Closed => "CLOSED",
+        EventKind::Reopened => "REOPENED",
+    }
+}
+
+fn comment_row(c: &Comment) -> CommentRow {
+    CommentRow {
+        id: c.id.clone(),
+        author_login: login(&c.author),
+        body: Some(c.body.clone()),
+        url: Some(c.url.clone()),
+        created_at: c.created_at.clone(),
+    }
+}
+
+/// The db rows for one fetched PR.
+pub fn to_rows(p: &PrDetail) -> DetailRow {
+    DetailRow {
+        pr_node_id: p.node_id.clone(),
+        reviews: p
+            .reviews
+            .iter()
+            .map(|r| ReviewRow {
+                id: r.id.clone(),
+                author_login: login(&r.author),
+                state: review_state(r.state).into(),
+                commit_sha: r.commit_sha.clone(),
+                submitted_at: r.submitted_at.clone(),
+            })
+            .collect(),
+        threads: p
+            .threads
+            .iter()
+            .map(|t| ThreadRow {
+                id: t.id.clone(),
+                path: Some(t.path.clone()),
+                line: t.line,
+                is_resolved: t.is_resolved,
+                is_outdated: t.is_outdated,
+                comments: t.comments.iter().map(comment_row).collect(),
+            })
+            .collect(),
+        comments: p.comments.iter().map(comment_row).collect(),
+        check_runs: p
+            .check_runs
+            .iter()
+            .map(|c| CheckRunRow {
+                id: c.id.clone(),
+                head_sha: p.head_sha.clone(),
+                name: c.name.clone(),
+                status: Some(c.status.clone()),
+                conclusion: c.conclusion.clone(),
+                is_required: None,
+                details_url: c.details_url.clone(),
+                completed_at: c.completed_at.clone(),
+            })
+            .collect(),
+        events: p
+            .events
+            .iter()
+            .map(|e| EventRow {
+                id: e.id.clone(),
+                kind: event_kind(e.kind).into(),
+                actor_login: login(&e.actor),
+                actor_is_bot: e.actor.as_ref().is_some_and(|a| a.is_bot),
+                occurred_at: e.occurred_at.clone(),
+                head_sha: e.head_sha.clone(),
+                payload: None,
+            })
+            .collect(),
+    }
+}
+
+/// Fetches and stores one batch in one transaction (S14): detail rows, then
+/// the recorded versions and `recompute` in the after-hook, then commit.
+async fn sync_batch<C, R>(
+    c: &C,
+    db: &Db,
+    ids: &[String],
+    now: &str,
+    recompute: &R,
+) -> Result<usize, DetailSyncError>
+where
+    C: GhClient,
+    R: Fn(&Transaction, &[String]) -> DbResult<()>,
+{
+    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let fetched = fetch_batch(c, &refs).await?;
+    let batch = DetailBatch {
+        prs: fetched.iter().map(to_rows).collect(),
+    };
+    db.write(|conn| {
+        store_detail_then(conn, &batch, now, |tx, stored| {
+            record_versions(tx, &fetched, now)?;
+            recompute(tx, stored)
+        })
+    })?;
+    Ok(fetched.len())
+}
+
+/// Runs one detail sync: selects the changed and opened PRs
+/// ([`changed_prs`]), fetches them in batches of at most [`MAX_BATCH`] and
+/// stores each batch in its own transaction, calling `recompute` (the
+/// `pr_derived` recompute) inside it with the batch's PR ids. A failed
+/// batch is reported in its outcome and the loop moves on. `now` is the
+/// `YYYY-MM-DDTHH:MM:SSZ` time stamped on the stored rows.
+///
+/// Errs only if the selection itself cannot be read.
+pub async fn sync_details<C, R>(
+    c: &C,
+    db: &Db,
+    opened: &[String],
+    now: &str,
+    recompute: R,
+) -> Result<DetailRun, DbError>
+where
+    C: GhClient,
+    R: Fn(&Transaction, &[String]) -> DbResult<()>,
+{
+    let selected = db.read(|conn| changed_prs(conn, opened))?;
+    let (ok, skipped): (Vec<String>, Vec<String>) =
+        selected.into_iter().partition(|id| node_id_ok(id));
+    let mut run = DetailRun {
+        batches: Vec::new(),
+        skipped,
+    };
+    for chunk in ok.chunks(MAX_BATCH) {
+        let result = sync_batch(c, db, chunk, now, &recompute).await;
+        run.batches.push(BatchOutcome {
+            ids: chunk.to_vec(),
+            result,
+        });
+    }
+    Ok(run)
+}
