@@ -1,6 +1,6 @@
 // U7 / S5 (#42): org picker view model, pure.
 import { describe, expect, it } from "vitest";
-import { anyOrgEnabled, firstRunSteps, firstSyncSucceeded, orgListView, orgsErrorMessage, withEnabled } from "./picker";
+import { anyOrgEnabled, firstRunSteps, firstSyncStep, orgListView, orgsErrorMessage, withEnabled, type RunResultIn } from "./picker";
 
 // --- U7 clause 1 (#42): the list shown comes from list_orgs as stored ---
 describe("U7 clause 1 (#42): orgListView", () => {
@@ -84,8 +84,8 @@ describe("U7 clause 1 (#42): orgListView", () => {
   });
 });
 
-// --- U7 clause 2 (#42): failures show fixed words per typed code ---
-describe("U7 clause 2 (#42): orgsErrorMessage", () => {
+// --- U7 clause 1 (#42): a failed refresh_orgs shows fixed words per typed code ---
+describe("U7 clause 1 (#42): orgsErrorMessage", () => {
   const table: Array<[string, string]> = [
     ["GhMissing", "The GitHub CLI isn't installed. (GhMissing)"],
     ["NotAuthenticated", "gh isn't signed in. Run gh auth login, then try again. (NotAuthenticated)"],
@@ -118,8 +118,9 @@ describe("U7 clause 2 (#42): orgsErrorMessage", () => {
   });
 });
 
-// --- U7 clause 3 (#42): nothing to sync with no org enabled; first-run steps ---
-describe("U7 clause 3 (#42): anyOrgEnabled and firstRunSteps", () => {
+
+// --- U7 clause 2 (#42): nothing to sync with no org enabled ---
+describe("U7 clause 2 (#42): anyOrgEnabled", () => {
   it.each([
     ["unknown list", null, null],
     ["not an array", "x", null],
@@ -130,76 +131,102 @@ describe("U7 clause 3 (#42): anyOrgEnabled and firstRunSteps", () => {
   ])("%s", (_n, orgs, want) => {
     expect(anyOrgEnabled(orgs)).toBe(want);
   });
+});
 
-  const steps = (i: Parameters<typeof firstRunSteps>[0]) => firstRunSteps(i).map((s) => s.state);
+// --- U7 clause 3 (#42): the first-run sync step: todo, current, done, attention ---
+describe("U7 clause 3 (#42): firstSyncStep", () => {
+  const org = (login: string, ok = true) => ({ org: login, ok, prs: ok ? 1 : 0, error: ok ? null : "Forbidden" });
+  const res = (orgs: unknown[], over: Partial<RunResultIn> = {}): RunResultIn => ({
+    ok: orgs.every((o) => (o as { ok?: boolean } | null)?.ok !== false),
+    error: null,
+    orgs,
+    ...over,
+  });
+  const table: Array<[string, unknown[], string, RunResultIn | null, string]> = [
+    // no org enabled -> todo, whatever ran
+    ["no org, nothing ran", [], "idle", null, "todo"],
+    ["no org, empty-org ok run", [], "done", res([]), "todo"],
+    ["no org, failed run", [], "done", res([], { ok: false, error: "Database" }), "todo"],
+    ["no org, stalled", [], "stalled", null, "todo"],
+    ["blank logins do not count", ["", "  "], "done", res([org("a")]), "todo"],
+    // enabled, no covering run -> current
+    ["enabled, nothing ran", ["acme"], "idle", null, "current"],
+    ["enabled, run in flight", ["acme"], "syncing", null, "current"],
+    ["(a) empty-org ok run then enable", ["acme"], "done", res([]), "current"],
+    ["run covered only disabled orgs", ["acme"], "done", res([org("old")]), "current"],
+    ["(b) run covered A, now only B enabled", ["beta"], "done", res([org("acme")]), "current"],
+    ["partial coverage: A covered, A and B enabled", ["acme", "beta"], "done", res([org("acme")]), "current"],
+    // covered everything, all ok -> done
+    ["covered the one enabled org", ["acme"], "done", res([org("acme")]), "done"],
+    ["covered both enabled orgs", ["acme", "beta"], "done", res([org("acme"), org("beta")]), "done"],
+    ["covered enabled plus a disabled one", ["acme"], "done", res([org("acme"), org("old")]), "done"],
+    ["case-insensitive login match", ["Acme"], "done", res([org("acme")]), "done"],
+    ["case-insensitive login match (run reports upper case)", ["acme"], "done", res([org("ACME")]), "done"],
+    ["failed org no longer enabled is ignored", ["acme"], "done", res([org("acme"), org("gone", false)]), "done"],
+    // failures -> attention
+    ["run-level error", ["acme"], "done", res([], { ok: false, error: "Database" }), "attention"],
+    ["run-level error with coverage", ["acme"], "done", res([org("acme")], { ok: false, error: "Network" }), "attention"],
+    ["enabled org failed", ["acme"], "done", res([org("acme", false)]), "attention"],
+    ["one of two enabled failed", ["acme", "beta"], "done", res([org("acme"), org("beta", false)]), "attention"],
+    ["enabled failed, other not covered", ["acme", "beta"], "done", res([org("acme", false)]), "attention"],
+    ["ok:false unexplained with coverage", ["acme"], "done", res([org("acme")], { ok: false }), "attention"],
+    ["stalled run", ["acme"], "stalled", null, "attention"],
+    ["stalled run that covered nothing", ["acme"], "stalled", res([]), "attention"],
+    // hostile
+    ["result not an object", ["acme"], "done", "boom" as never, "current"],
+    ["orgs not an array", ["acme"], "done", { ok: true, error: null, orgs: "x" }, "current"],
+    ["junk org rows", ["acme"], "done", res([null, 7, { ok: true }] as unknown[]), "current"],
+    ["enabled not an array", "acme" as never, "done", res([org("acme")]), "todo"],
+  ];
+  it.each(table)("%s", (_n, enabled, phase, result, want) => {
+    expect(firstSyncStep(enabled, phase, result)).toBe(want);
+  });
+
+  it("a later ok run after a failed run is done (only the latest run counts)", () => {
+    expect(firstSyncStep(["acme"], "done", res([org("acme", false)]))).toBe("attention");
+    expect(firstSyncStep(["acme"], "done", res([org("acme")]))).toBe("done");
+  });
+});
+
+describe("U7 clause 3 (#42): firstRunSteps", () => {
+  const steps = (i: Parameters<typeof firstRunSteps>[0]) => firstRunSteps(i).map((s) => [s.state, s.detail]);
+  const ok = { ok: true, error: null, orgs: [{ org: "acme", ok: true }] };
+
   it.each([
-    ["nothing done", { ghState: "loading" }, ["current", "todo", "todo"]],
-    ["gh ok, no org", { ghState: "ok", enabledCount: 0 }, ["done", "current", "todo"]],
-    ["gh ok, org picked", { ghState: "ok", enabledCount: 2, runPhase: "idle" }, ["done", "done", "current"]],
-    ["syncing", { ghState: "ok", enabledCount: 2, runPhase: "syncing" }, ["done", "done", "current"]],
-    ["all done", { ghState: "ok", enabledCount: 1, runPhase: "done", runResult: { ok: true, error: null, orgs: [{ org: "acme", ok: true, prs: 3, error: null }] } }, ["done", "done", "done"]],
-    // A finished run alone is not the first sync (rejection at c558f13):
-    ["done run, no result", { ghState: "ok", enabledCount: 1, runPhase: "done" }, ["done", "done", "attention"]],
+    ["nothing done", { ghState: "loading" }, [["current", "Not checked yet"], ["todo", "No org enabled yet"], ["todo", "Waiting for an enabled org"]]],
+    ["gh ok, no org", { ghState: "ok", ghTitle: "Authenticated as tomh", enabledLogins: [] }, [["done", "Authenticated as tomh"], ["current", "No org enabled yet"], ["todo", "Waiting for an enabled org"]]],
     [
-      "ok run with an empty org list while no org is enabled",
-      { ghState: "ok", enabledCount: 0, runPhase: "done", runResult: { ok: true, error: null, orgs: [] } },
-      ["done", "current", "todo"],
+      "empty-org run before picking",
+      { ghState: "ok", enabledLogins: [], runPhase: "done", runHeadline: "Synced at 15:00", runResult: { ok: true, error: null, orgs: [] } },
+      [["done", "Not checked yet"], ["current", "No org enabled yet"], ["todo", "Waiting for an enabled org"]],
     ],
     [
-      "ok run that synced an org, but none enabled now",
-      { ghState: "ok", enabledCount: 0, runPhase: "done", runResult: { ok: true, error: null, orgs: [{ org: "acme", ok: true, prs: 3, error: null }] } },
-      ["done", "current", "todo"],
+      "empty-org run, then an org enabled: waiting, no warning",
+      { ghState: "ok", enabledLogins: ["acme"], runPhase: "done", runHeadline: "Synced at 15:00", runResult: { ok: true, error: null, orgs: [] } },
+      [["done", "Not checked yet"], ["done", "1 org enabled"], ["current", "Waiting for first sync"]],
     ],
     [
-      "ok run with an empty org list after enabling",
-      { ghState: "ok", enabledCount: 1, runPhase: "done", runResult: { ok: true, error: null, orgs: [] } },
-      ["done", "done", "attention"],
+      "syncing shows the headline",
+      { ghState: "ok", enabledLogins: ["acme", "beta"], runPhase: "syncing", runHeadline: "Syncing 1/2" },
+      [["done", "Not checked yet"], ["done", "2 orgs enabled"], ["current", "Syncing 1/2"]],
     ],
     [
-      "run-level failure",
-      { ghState: "ok", enabledCount: 1, runPhase: "done", runResult: { ok: false, error: "Database", orgs: [] } },
-      ["done", "done", "attention"],
+      "done",
+      { ghState: "ok", enabledLogins: ["acme"], runPhase: "done", runHeadline: "Synced at 15:00", runResult: ok },
+      [["done", "Not checked yet"], ["done", "1 org enabled"], ["done", "Synced at 15:00"]],
     ],
     [
-      "ok flag but a run error",
-      { ghState: "ok", enabledCount: 1, runPhase: "done", runResult: { ok: true, error: "Unknown", orgs: [{ org: "a", ok: true }] } },
-      ["done", "done", "attention"],
+      "failed",
+      { ghState: "ok", enabledLogins: ["acme"], runPhase: "done", runHeadline: "Sync failed at 15:00 (Database)", runResult: { ok: false, error: "Database", orgs: [] } },
+      [["done", "Not checked yet"], ["done", "1 org enabled"], ["attention", "Sync failed at 15:00 (Database)"]],
     ],
     [
-      "one org failed",
-      { ghState: "ok", enabledCount: 2, runPhase: "done", runResult: { ok: false, error: null, orgs: [{ org: "a", ok: true }, { org: "b", ok: false, error: "Forbidden" }] } },
-      ["done", "done", "attention"],
+      "duplicate logins by case count once",
+      { ghState: "ok", enabledLogins: ["acme", "ACME"], runPhase: "done", runResult: ok },
+      [["done", "Not checked yet"], ["done", "1 org enabled"], ["done", "Synced"]],
     ],
-    ["stalled run", { ghState: "ok", enabledCount: 1, runPhase: "stalled" }, ["done", "done", "attention"]],
-    ["stalled run, no org", { ghState: "ok", enabledCount: 0, runPhase: "stalled" }, ["done", "current", "todo"]],
-    ["gh broken but orgs picked", { ghState: "unauthenticated", enabledCount: 3 }, ["current", "done", "todo"]],
-    ["NaN count", { ghState: "ok", enabledCount: NaN }, ["done", "current", "todo"]],
-    ["null input", null, ["current", "todo", "todo"]],
+    ["null input", null, [["current", "Not checked yet"], ["todo", "No org enabled yet"], ["todo", "Waiting for an enabled org"]]],
   ] as const)("%s", (_n, input, want) => {
     expect(steps(input as never)).toEqual(want);
-  });
-
-  it.each([
-    ["null", null, false],
-    ["ok with one synced org", { ok: true, error: null, orgs: [{ ok: true }] }, true],
-    ["ok with an empty org list", { ok: true, error: null, orgs: [] }, false],
-    ["ok without orgs field", { ok: true, error: null }, false],
-    ["not ok", { ok: false, error: null, orgs: [{ ok: true }] }, false],
-    ["truthy ok", { ok: "yes", error: null, orgs: [{ ok: true }] }, false],
-    ["run error", { ok: true, error: "Database", orgs: [{ ok: true }] }, false],
-    ["a failed org", { ok: true, error: null, orgs: [{ ok: true }, { ok: false }] }, false],
-    ["junk org rows only", { ok: true, error: null, orgs: [null, 3] }, false],
-  ])("firstSyncSucceeded: %s", (_n, r, want) => {
-    expect(firstSyncSucceeded(r as never)).toBe(want);
-  });
-
-  it("the sync step says it waits for an org while none is enabled", () => {
-    const s = firstRunSteps({ ghState: "ok", enabledCount: 0, runPhase: "done", runHeadline: "Synced at 15:00", runResult: { ok: true, error: null, orgs: [] } });
-    expect(s[2]).toMatchObject({ state: "todo", detail: "Waiting for an enabled org" });
-  });
-
-  it("reuses the status pieces' text", () => {
-    const s = firstRunSteps({ ghState: "ok", ghTitle: "Authenticated as tomh", enabledCount: 1, runPhase: "syncing", runHeadline: "Syncing 1/3" });
-    expect(s.map((x) => x.detail)).toEqual(["Authenticated as tomh", "1 org enabled", "Syncing 1/3"]);
   });
 });

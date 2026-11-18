@@ -56,7 +56,7 @@
     return firstRunSteps({
       ghState: p.state,
       ghTitle: p.title,
-      enabledCount: orgView.enabledCount,
+      enabledLogins: orgView.rows.filter((o) => o.enabled && o.toggleable).map((o) => o.login),
       runPhase: run.phase,
       runResult: run.result,
       runHeadline: r.headline,

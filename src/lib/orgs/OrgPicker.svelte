@@ -51,8 +51,10 @@
     refreshing = true;
     message = null;
     try {
+      const seq = ++readSeq;
       const r = await api.refreshOrgs();
-      if ("ok" in r && Array.isArray(r.ok)) onOrgsChange(r.ok);
+      // Keeps a pending toggle's choice, like a list_orgs re-read.
+      if ("ok" in r && Array.isArray(r.ok)) applyRead(r.ok, seq);
       else message = `Couldn't refresh orgs: ${orgsErrorMessage("error" in r ? r.error : null)}`;
     } catch {
       message = `Couldn't refresh orgs: ${orgsErrorMessage(null)}`;
