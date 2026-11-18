@@ -225,3 +225,118 @@ describe("U17 clause 3 (#41): hostile actions never throw", () => {
     ).toBe("Synced");
   });
 });
+
+// --- S9 clause 1 (#56): Detail-phase events never become an org; detail progress is separate ---
+describe("S9 clause 1 (#56): Detail progress is kept apart from per-org progress", () => {
+  const det = (done: unknown, total: unknown, at: number, extra: Record<string, unknown> = {}): SyncRunAction =>
+    prog("", done, total, at, { phase: "Detail", ...extra });
+  const disc = (o: string, done: number, total: number, at: number) => prog(o, done, total, at, { phase: "Discovery" });
+
+  it("clause 1: Detail events after discovery add no unnamed org to seen", () => {
+    const s = fold([disc("acme", 1, 2, T0), disc("beta", 2, 2, T0 + 1), det(1, 5, T0 + 2), det(2, 5, T0 + 3)]);
+    expect(s.seen).toEqual(["acme", "beta"]);
+    expect(s.seen).not.toContain("(unnamed org)");
+    expect(s.done).toBe(2);
+    expect(s.total).toBe(2);
+    expect(s.failed).toBe(0);
+  });
+
+  it("clause 1: Detail counts (batches) are exposed as detail progress, not org counts", () => {
+    const s = fold([disc("acme", 1, 3, T0), det(2, 7, T0 + 1, { failed: 1 })]);
+    expect(s.detail).toEqual({ done: 2, total: 7, failed: 1 });
+    expect(s.done).toBe(1);
+    expect(s.total).toBe(3);
+    expect(s.failed).toBe(0);
+    const v = view(s);
+    expect(v.headline).toBe("Syncing 1/3");
+    expect(v.detail).toBe("PR details: batch 2/7");
+  });
+
+  it("clause 1: a run that starts with a Detail event has no seen org and no org total", () => {
+    const s = fold([det(1, 4, T0)]);
+    expect(s.phase).toBe("syncing");
+    expect(s.seen).toEqual([]);
+    expect(s.done).toBe(0);
+    expect(s.total).toBeNull();
+    expect(s.detail).toEqual({ done: 1, total: 4, failed: 0 });
+    expect(view(s).headline).toBe("Syncing");
+  });
+
+  it("clause 1: detail progress never goes backwards and clamps n > N", () => {
+    expect(fold([det(3, 5, T0), det(1, 5, T0 + 1)]).detail).toEqual({ done: 3, total: 5, failed: 0 });
+    expect(fold([det(9, 5, T0)]).detail?.done).toBe(5);
+  });
+
+  it("clause 1: an unknown phase is not an org either; it only keeps the run alive", () => {
+    const s = fold([disc("acme", 1, 2, T0), prog("", 1, 9, T0 + 5, { phase: "Mystery" })]);
+    expect(s.seen).toEqual(["acme"]);
+    expect(s.total).toBe(2);
+    expect(s.detail).toBeNull();
+    expect(s.lastEventAt).toBe(T0 + 5);
+  });
+
+  it("clause 1: Detail events keep a run from stalling", () => {
+    const s = fold([disc("acme", 1, 1, T0), det(1, 2, T0 + 50_000), { type: "tick", at: T0 + 100_000, staleMs: 60_000 }]);
+    expect(s.phase).toBe("syncing");
+  });
+
+  it("clause 1: done keeps detail_prs and detail_error; a detail failure is called out", () => {
+    const ok = fold([det(1, 1, T0), doneEv([org("acme")], T0 + 1, { detail_prs: 12, detail_error: null })]);
+    expect(ok.result?.detail).toEqual({ prs: 12, error: null });
+    expect(view(ok)).toMatchObject({ headline: "Synced at 14:01", tone: "ok", detail: "PR details: 12 PRs updated" });
+    const bad = fold([doneEv([org("acme")], T0 + 1, { ok: false, detail_prs: 0, detail_error: "RateLimited" })]);
+    expect(view(bad)).toMatchObject({ headline: "Synced at 14:01; PR details failed (RateLimited)", tone: "attn" });
+    expect(view(bad).rows.map((r) => r.org)).toEqual(["acme"]);
+  });
+
+  it("clause 1: a new run after done clears the previous run's detail progress", () => {
+    const s = fold([det(2, 2, T0), doneEv([org("acme")], T0 + 1), disc("acme", 1, 1, T0 + 2)]);
+    expect(s.detail).toBeNull();
+    expect(view(s).detail).toBeUndefined();
+  });
+});
+
+// --- U7 clause 2 (#56): Discovery-only runs and old payloads render exactly as before ---
+describe("U7 clause 2 (#56): Discovery-only and phase-less payloads render as before", () => {
+  const runs: Array<[string, SyncRunAction[]]> = [
+    ["progress mid-run", [prog("acme", 1, 3, T0), prog("beta", 2, 3, T0 + 1)]],
+    ["N/N before done", [prog("a", 1, 2, T0), prog("b", 2, 2, T0 + 1)]],
+    ["done all ok", [prog("acme", 1, 1, T0), doneEv([org("acme")], T0 + 2)]],
+    ["done with a failed org", [prog("acme", 1, 2, T0), doneEv([org("acme"), org("beta", false, "Forbidden")], T0 + 2, { ok: false })]],
+    ["done with a run error", [doneEv([], T0 + 2, { ok: false, error: "Database" })]],
+  ];
+  const withPhase = (as: SyncRunAction[]): SyncRunAction[] =>
+    as.map((a) => (a.type === "progress" ? { ...a, payload: { ...(a.payload as object), phase: "Discovery" } } : a));
+  const withZeroDetail = (as: SyncRunAction[]): SyncRunAction[] =>
+    as.map((a) => (a.type === "done" ? { ...a, payload: { ...(a.payload as object), detail_prs: 0, detail_error: null } } : a));
+  const expected: Record<string, [string, string]> = {
+    "progress mid-run": ["Syncing 2/3", "needs"],
+    "N/N before done": ["Syncing 2/2", "needs"],
+    "done all ok": ["Synced at 14:01", "ok"],
+    "done with a failed org": ["Synced at 14:01: 1 of 2 orgs failed", "attn"],
+    "done with a run error": ["Sync failed at 14:01 (Database)", "attn"],
+  };
+
+  it.each(runs)("clause 2: old payload without phase (%s): same headline, tone, seen and no detail line", (name, as) => {
+    const s = fold(as);
+    const v = view(s);
+    expect([v.headline, v.tone]).toEqual(expected[name]);
+    expect(v).not.toHaveProperty("detail");
+    expect(s.detail).toBeNull();
+    expect(s.seen).not.toContain("(unnamed org)");
+  });
+
+  it.each(runs)("clause 2: phase Discovery (%s) renders identically to the old payload", (_n, as) => {
+    const old = fold(as);
+    const now = fold(withPhase(as));
+    expect(view(now)).toEqual(view(old));
+    expect(now.seen).toEqual(old.seen);
+    expect([now.done, now.total, now.failed]).toEqual([old.done, old.total, old.failed]);
+  });
+
+  it.each(runs)("clause 2: a Discovery-only run with detail_prs 0 keeps the same headline and tone (%s)", (_n, as) => {
+    const old = view(fold(as));
+    const now = view(fold(withZeroDetail(withPhase(as))));
+    expect([now.headline, now.tone, now.rows]).toEqual([old.headline, old.tone, old.rows]);
+  });
+});

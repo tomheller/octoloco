@@ -7,6 +7,12 @@
 // within a run (the count never goes backwards), n > N, NaN, unknown error
 // codes. The backend sends each run's progress in order and then its done
 // once (run_sync_with), so a progress after a done always starts a new run.
+//
+// Phases (#56): a run does per-org Discovery, then PR Detail in batches.
+// Detail events carry org "" and count batches, so they never touch the
+// per-org fields (seen/done/total/failed); they feed `detail` instead. A
+// payload without `phase` (written before phases existed) is Discovery.
+import type { SyncPhase } from "../bindings";
 import { asArray, code, finite, isObj, localHhMm, safeTime } from "./pill";
 
 export const DEFAULT_STALE_MS = 5 * 60_000;
@@ -22,6 +28,20 @@ export interface OrgResult {
   error: string | null;
 }
 
+/** Detail-phase progress (batches, not orgs). */
+export interface DetailProgress {
+  done: number;
+  total: number | null;
+  failed: number;
+}
+
+/** What the done event says about the detail phase; null for a payload
+ *  without detail fields (an old payload). */
+export interface DetailResult {
+  prs: number;
+  error: string | null;
+}
+
 export interface SyncRunState {
   phase: "idle" | "syncing" | "done" | "stalled";
   done: number;
@@ -29,10 +49,18 @@ export interface SyncRunState {
   failed: number;
   /** Orgs seen in this run's progress events. */
   seen: string[];
+  /** Detail-phase progress of this run; null until a Detail event arrives. */
+  detail: DetailProgress | null;
   lastEventAt: number | null;
   startedAt: number | null;
   /** Set when phase is "done". */
-  result: { ok: boolean; error: string | null; finishedAt: number | null; orgs: OrgResult[] } | null;
+  result: {
+    ok: boolean;
+    error: string | null;
+    finishedAt: number | null;
+    orgs: OrgResult[];
+    detail?: DetailResult | null;
+  } | null;
   /** When the last done arrived. */
   doneAt: number | null;
 }
@@ -48,6 +76,7 @@ export const initialSyncRun: SyncRunState = {
   total: null,
   failed: 0,
   seen: [],
+  detail: null,
   lastEventAt: null,
   startedAt: null,
   result: null,
@@ -56,6 +85,14 @@ export const initialSyncRun: SyncRunState = {
 
 function orgName(v: unknown): string {
   return typeof v === "string" && LOGIN.test(v) ? v : "(unnamed org)";
+}
+
+/** The event's phase: absent or null reads as Discovery (old payloads);
+ *  an unrecognised value is null and the event only refreshes liveness. */
+function phaseOf(v: unknown): SyncPhase | null {
+  if (v === undefined || v === null || v === "Discovery") return "Discovery";
+  if (v === "Detail") return "Detail";
+  return null;
 }
 
 function count(v: unknown): number | null {
@@ -98,10 +135,13 @@ function reduce(s: SyncRunState, a: SyncRunAction): SyncRunState {
   if (!p) return s;
 
   if (a.type === "progress") {
-    const org = orgName(p.org);
     const fresh = s.phase !== "syncing" && s.phase !== "stalled";
     // A progress after a done (or before any run) starts a fresh run.
     const prev = fresh ? { ...initialSyncRun, startedAt: at } : s;
+    const phase = phaseOf(p.phase);
+    if (phase === null) return { ...prev, phase: "syncing", lastEventAt: at, result: null };
+    if (phase === "Detail") return { ...prev, phase: "syncing", detail: detailStep(prev.detail, p), lastEventAt: at, result: null };
+    const org = orgName(p.org);
     const totalIn = count(p.total);
     const total = totalIn !== null && totalIn > 0 && totalIn <= MAX_ORGS ? totalIn : prev.total;
     const seen = prev.seen.includes(org) ? prev.seen : [...prev.seen, org];
@@ -124,15 +164,28 @@ function reduce(s: SyncRunState, a: SyncRunAction): SyncRunState {
     }
     const runErr = errCode(p.error);
     const ok = p.ok === true && runErr === null && orgs.every((o) => o.ok);
+    const hasDetail = (p.detail_prs !== undefined && p.detail_prs !== null) || (p.detail_error !== undefined && p.detail_error !== null);
+    const detail = hasDetail ? { prs: count(p.detail_prs) ?? 0, error: errCode(p.detail_error) } : null;
     return {
       ...initialSyncRun,
       phase: "done",
       lastEventAt: at,
-      result: { ok, error: runErr, finishedAt: isoMs(p.finished_at), orgs },
+      result: { ok, error: runErr, finishedAt: isoMs(p.finished_at), orgs, detail },
       doneAt: at,
     };
   }
   return s;
+}
+
+/** Fold one Detail event into the detail progress; never goes backwards. */
+function detailStep(prev: DetailProgress | null, p: Record<string, unknown>): DetailProgress {
+  const d = prev ?? { done: 0, total: null, failed: 0 };
+  const totalIn = count(p.total);
+  const total = totalIn !== null && totalIn > 0 && totalIn <= MAX_ORGS ? totalIn : d.total;
+  let done = Math.max(d.done, count(p.done) ?? 0);
+  if (total !== null) done = Math.min(done, total);
+  const failed = Math.max(d.failed, Math.min(count(p.failed) ?? 0, done));
+  return { done, total, failed };
 }
 
 function staleMsOf(a: { staleMs?: unknown }): number {
@@ -144,6 +197,10 @@ export interface SyncRunView {
   headline: string;
   tone: "needs" | "ok" | "attn" | "wait" | "neutral";
   rows: OrgResult[];
+  /** Detail-phase line, separate from the per-org headline; absent when the
+   *  run has no detail phase to show, so Discovery-only runs and old
+   *  payloads give exactly the view they always did. */
+  detail?: string;
 }
 
 /** Display text for a run. Pure; never throws. */
@@ -155,6 +212,7 @@ export function syncRunView(s: SyncRunState, formatTime: (ms: number) => string 
         headline: s.total !== null ? `Syncing ${s.done}/${s.total}` : "Syncing",
         tone: "needs",
         rows: [],
+        ...detailLine(s.detail),
       };
     case "stalled": {
       const t = safeTime(s.lastEventAt, formatTime);
@@ -170,11 +228,19 @@ export function syncRunView(s: SyncRunState, formatTime: (ms: number) => string 
       const failed = rows.filter((o) => !o.ok).length;
       const t = safeTime(r?.finishedAt ?? s.doneAt, formatTime);
       const when = t ? ` at ${t}` : "";
-      if (r?.error) return { headline: `Sync failed${when} (${r.error})`, tone: "attn", rows };
-      if (failed) return { headline: `Synced${when}: ${failed} of ${rows.length} orgs failed`, tone: "attn", rows };
-      return { headline: `Synced${when}`, tone: "ok", rows };
+      const d = isObj(r?.detail) ? (r.detail as DetailResult) : null;
+      const detail = d && !d.error ? { detail: `PR details: ${d.prs} ${d.prs === 1 ? "PR" : "PRs"} updated` } : {};
+      if (r?.error) return { headline: `Sync failed${when} (${r.error})`, tone: "attn", rows, ...detail };
+      if (failed) return { headline: `Synced${when}: ${failed} of ${rows.length} orgs failed`, tone: "attn", rows, ...detail };
+      if (d?.error) return { headline: `Synced${when}; PR details failed (${d.error})`, tone: "attn", rows };
+      return { headline: `Synced${when}`, tone: "ok", rows, ...detail };
     }
     default:
       return { headline: "No sync this session yet.", tone: "neutral", rows: [] };
   }
+}
+
+function detailLine(d: DetailProgress | null): { detail?: string } {
+  if (!isObj(d)) return {};
+  return { detail: d.total !== null ? `PR details: batch ${d.done}/${d.total}` : "PR details: syncing" };
 }
