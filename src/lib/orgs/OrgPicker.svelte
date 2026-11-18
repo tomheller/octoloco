@@ -23,7 +23,24 @@
     onOpenStatus?: () => void;
   } = $props();
 
+  const STEP_ICON = { done: "cc", current: "pend", todo: "pend", attention: "warn" } as const;
+  const STEP_WORD = { done: "done", current: "current", todo: "todo", attention: "needs attention" } as const;
+
   const view = $derived(orgListView(orgs));
+  // Toggles still in flight, with the value the user chose. A list_orgs
+  // re-read that lands while another toggle is pending keeps that choice,
+  // and an older re-read never overwrites a newer one.
+  let chosen: Record<string, boolean> = {};
+  let readSeq = 0;
+  let appliedSeq = 0;
+
+  function applyRead(list: Org[], seq: number) {
+    if (seq < appliedSeq) return; // a newer re-read already landed
+    appliedSeq = seq;
+    let next = list;
+    for (const [login, enabled] of Object.entries(chosen)) next = withEnabled(next, login, enabled);
+    onOrgsChange(next);
+  }
   let loading = $state(false);
   let refreshing = $state(false);
   let pending = $state<Record<string, boolean>>({});
@@ -64,6 +81,7 @@
   async function toggle(login: string, enabled: boolean, label: string) {
     if (pending[login]) return; // double-click safe even before the DOM disables it
     pending = { ...pending, [login]: true };
+    chosen = { ...chosen, [login]: enabled };
     message = null;
     onOrgsChange(withEnabled(orgs ?? [], login, enabled));
     let failed: unknown = null;
@@ -73,13 +91,16 @@
     } catch {
       failed = "Unknown";
     }
+    const { [login]: _c, ...restChosen } = chosen;
+    chosen = restChosen;
     if (failed !== null) {
       onOrgsChange(withEnabled(orgs ?? [], login, !enabled));
       message = `Couldn't ${enabled ? "enable" : "disable"} ${label}: ${orgsErrorMessage(failed)}`;
     } else {
       try {
+        const seq = ++readSeq;
         const r = await api.listOrgs();
-        if ("ok" in r && Array.isArray(r.ok)) onOrgsChange(r.ok);
+        if ("ok" in r && Array.isArray(r.ok)) applyRead(r.ok, seq);
       } catch {
         // keep the confirmed optimistic state
       }
@@ -101,7 +122,7 @@
     <ol class="steps" aria-label="Setup steps">
       {#each steps as s, i (s.id)}
         <li class="step {s.state}" data-step={s.id} data-state={s.state} aria-current={s.state === "current" ? "step" : undefined}>
-          <span class="num"><Icon name={s.state === "done" ? "cc" : "pend"} size={14} />Step {i + 1} · {s.state}</span>
+          <span class="num"><Icon name={STEP_ICON[s.state]} size={14} />Step {i + 1} · {STEP_WORD[s.state]}</span>
           <b>{s.title}</b>
           <span class="detail">{s.detail}</span>
           {#if s.id !== "orgs"}
@@ -203,6 +224,12 @@
   }
   .step.done .num {
     color: var(--ok-fg);
+  }
+  .step.attention {
+    box-shadow: inset 0 0 0 1px var(--attn-fg);
+  }
+  .step.attention .num {
+    color: var(--attn-fg);
   }
   .detail {
     font-size: 12px;

@@ -58,6 +58,7 @@
       ghTitle: p.title,
       enabledCount: orgView.enabledCount,
       runPhase: run.phase,
+      runResult: run.result,
       runHeadline: r.headline,
     });
   });

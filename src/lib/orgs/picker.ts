@@ -101,7 +101,7 @@ export function withEnabled<T extends OrgIn>(orgs: readonly T[], login: string, 
   return orgs.map((o) => (o.login === login ? { ...o, enabled } : o));
 }
 
-export type StepState = "done" | "current" | "todo";
+export type StepState = "done" | "current" | "todo" | "attention";
 
 export interface Step {
   id: "gh" | "orgs" | "sync";
@@ -110,23 +110,49 @@ export interface Step {
   state: StepState;
 }
 
+/** The parts of a finished run (syncRunReducer's result) the stepper reads. */
+export interface RunResultIn {
+  ok?: unknown;
+  error?: unknown;
+  orgs?: unknown;
+}
+
+/**
+ * Whether a finished run counts as the first sync: it succeeded (sync://done
+ * ok, no run-level error, no failed org) and at least one org synced. The
+ * backend still runs interval/focus syncs with no org enabled and reports
+ * them ok with an empty org list; those do not count.
+ */
+export function firstSyncSucceeded(result: RunResultIn | null | undefined): boolean {
+  if (typeof result !== "object" || result === null) return false;
+  if (result.ok !== true || (result.error !== null && result.error !== undefined)) return false;
+  const orgs = Array.isArray(result.orgs) ? (result.orgs as unknown[]) : [];
+  const valid = orgs.filter((o): o is { ok?: unknown } => typeof o === "object" && o !== null);
+  return valid.length > 0 && valid.every((o) => o.ok === true);
+}
+
 /**
  * First-run stepper (U7): gh check, org pick, first sync. Inputs are the
  * outputs of the existing status pieces (ghPanel state/title and the sync
- * run phase/headline), so nothing is re-derived here.
+ * run phase/result/headline), so nothing is re-derived here. The sync step
+ * is done only after a successful run that synced an org while one is
+ * enabled; a failed or stalled run needs attention.
  */
 export function firstRunSteps(input: {
   ghState?: string | null;
   ghTitle?: string | null;
   enabledCount?: number | null;
   runPhase?: string | null;
+  runResult?: RunResultIn | null;
   runHeadline?: string | null;
 }): Step[] {
   const i = typeof input === "object" && input !== null ? input : {};
   const ghDone = i.ghState === "ok";
   const n = typeof i.enabledCount === "number" && Number.isFinite(i.enabledCount) ? Math.max(0, Math.floor(i.enabledCount)) : 0;
   const orgsDone = n > 0;
-  const syncDone = i.runPhase === "done";
+  const ran = i.runPhase === "done" || i.runPhase === "stalled";
+  const syncDone = orgsDone && i.runPhase === "done" && firstSyncSucceeded(i.runResult);
+  const syncAttention = orgsDone && ran && !syncDone;
   const text = (v: unknown, d: string) => (typeof v === "string" && v ? v : d);
   const state = (done: boolean, ready: boolean): StepState => (done ? "done" : ready ? "current" : "todo");
   return [
@@ -140,8 +166,8 @@ export function firstRunSteps(input: {
     {
       id: "sync",
       title: "First sync",
-      detail: text(i.runHeadline, "Not started"),
-      state: state(syncDone, ghDone && orgsDone),
+      detail: orgsDone ? text(i.runHeadline, "Not started") : "Waiting for an enabled org",
+      state: syncAttention ? "attention" : state(syncDone, ghDone && orgsDone),
     },
   ];
 }
