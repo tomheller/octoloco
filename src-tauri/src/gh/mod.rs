@@ -3,6 +3,9 @@
 pub mod allowlist;
 pub mod check;
 pub mod client;
+pub mod detail;
+#[cfg(test)]
+mod detail_tests;
 pub mod discovery;
 #[cfg(test)]
 mod discovery_tests;

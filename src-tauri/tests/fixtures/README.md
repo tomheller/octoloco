@@ -34,3 +34,26 @@ real shape (`O_kgDO...`), descriptions are neutral, and avatar/API URLs are
 rebuilt from the fake login and id. The REST shape (array of org objects
 with `login`, `id`, `node_id`, `url`, ...) is kept. Further pages, when
 recorded, are `user_orgs_2.json`, ... (`FixtureGhClient` key `user_orgs_N`).
+
+## PR detail batch (S11)
+
+`detail_batch.json` is one batched detail response: `detail::batch_query(2)`
+sent with two PR node ids as variables, recorded from two public merged PRs
+(one human-authored with review threads, one bot-authored). Record it with
+an argument array, never a shell string. From a small script (not a shell
+line), spawn `gh` with exactly these arguments, one array element each:
+
+    ["api", "graphql", "-f", "query=" + batch_query(2), "-F", "id0=" + ID_A, "-F", "id1=" + ID_B]
+
+where `batch_query(2)` is the text `detail::batch_query(2)` returns and
+`ID_A`, `ID_B` are PR node ids that pass `detail::node_id_ok`.
+
+Every id is a variable (`$id0: ID!`, ...), one alias per PR (`p0`, `p1`).
+Then sanitize: logins become `octocat`, `hubot`, `example-review-bot`,
+`example-deps-bot`, `example-triage-bot` (bots keep `__typename: "Bot"`),
+node ids keep their prefix (`PR_kwDO`, `PRR_`, `PRRT_`, `PRRC_`, `IC_`,
+`CR_` ...) with a fake body, commit oids become fake 40-hex shas used
+consistently, comment bodies become `Sanitized comment body N.`, file paths
+become `src/example_N.ts`, and URLs point at `example-org/example-repo`.
+Timestamps, check names, review states and the overall shape are kept.
+The sanitized PR ids are the ones `detail_tests.rs` asks for.

@@ -1,0 +1,519 @@
+//! Detail fetch (S11): one GraphQL query fetches a bounded batch of PRs by
+//! node id, one alias (`p0`, `p1`, ...) per PR. The query text depends only
+//! on the batch size; every node id travels as a `$idN: ID!` variable and is
+//! checked against a pinned alphabet before anything reaches `gh`.
+
+use super::{client::GhClient, error::GhError};
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::HashSet;
+
+/// Most PRs fetched by one query. Per PR the query asks for at most
+/// 50 reviews, 50 threads x 20 comments, 50 comments, 100 checks and 100
+/// timeline items, so a batch stays far below GitHub's node limit.
+pub const MAX_BATCH: usize = 10;
+
+/// Upper bound on node id length; real ids are a few dozen bytes.
+pub const NODE_ID_MAX_LEN: usize = 128;
+
+/// The pinned node id alphabet: ASCII letters, digits, `_`, `-` (new
+/// `PR_kwDO...` ids, base64url) and `+`, `/` (legacy base64 ids), with at
+/// most two `=` and only as trailing padding. The first byte must be a
+/// letter, so a value is never a flag, a sign, a number, or an `@file`.
+pub fn node_id_ok(id: &str) -> bool {
+    let b = id.as_bytes();
+    let body = b.iter().rposition(|&x| x != b'=').map_or(0, |i| i + 1);
+    (1..=NODE_ID_MAX_LEN).contains(&b.len())
+        && body > 0
+        && b.len() - body <= 2
+        && b[0].is_ascii_alphabetic()
+        && b[..body]
+            .iter()
+            .all(|&c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'+' | b'/'))
+        // gh `-F` would type these spellings instead of sending a string.
+        && !matches!(id, "true" | "false" | "null")
+}
+
+/// The fields fetched for every PR. Read-only selection set; no node id
+/// or other caller value ever appears in it.
+pub const DETAIL_FRAGMENT: &str = "fragment PrDetail on PullRequest { \
+id number updatedAt headRefOid \
+reviews(first: 50) { nodes { id state submittedAt \
+author { __typename login } commit { oid } } } \
+reviewThreads(first: 50) { nodes { id path line isResolved isOutdated \
+comments(first: 20) { nodes { id bodyText url createdAt author { __typename login } } } } } \
+comments(first: 50) { nodes { id bodyText url createdAt author { __typename login } } } \
+commits(last: 1) { nodes { commit { oid statusCheckRollup { \
+contexts(first: 100) { nodes { __typename \
+... on CheckRun { id name status conclusion detailsUrl completedAt } } } } } } } \
+timelineItems(last: 100, itemTypes: [PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT, \
+REVIEW_REQUESTED_EVENT, READY_FOR_REVIEW_EVENT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT]) { \
+nodes { __typename \
+... on PullRequestCommit { id commit { oid committedDate author { user { login } } } } \
+... on HeadRefForcePushedEvent { id createdAt actor { __typename login } afterCommit { oid } } \
+... on ReviewRequestedEvent { id createdAt actor { __typename login } } \
+... on ReadyForReviewEvent { id createdAt actor { __typename login } } \
+... on MergedEvent { id createdAt actor { __typename login } commit { oid } } \
+... on ClosedEvent { id createdAt actor { __typename login } } \
+... on ReopenedEvent { id createdAt actor { __typename login } } } } }";
+
+/// The response alias for the PR at `i` in the batch.
+pub fn alias(i: usize) -> String {
+    format!("p{i}")
+}
+
+/// The query for a batch of `n` PRs: `$id0..$id{n-1}` declared as `ID!`,
+/// one `pN: node(id: $idN) { ...PrDetail }` alias each.
+pub fn batch_query(n: usize) -> Result<String, GhError> {
+    if !(1..=MAX_BATCH).contains(&n) {
+        return Err(GhError::Forbidden(format!(
+            "detail batch must hold 1..={MAX_BATCH} PRs"
+        )));
+    }
+    let decls: Vec<String> = (0..n).map(|i| format!("$id{i}: ID!")).collect();
+    let fields: Vec<String> = (0..n)
+        .map(|i| format!("{}: node(id: $id{i}) {{ ...PrDetail }}", alias(i)))
+        .collect();
+    Ok(format!(
+        "query({}) {{ {} }} {DETAIL_FRAGMENT}",
+        decls.join(", "),
+        fields.join(" ")
+    ))
+}
+
+/// Query and variables for a batch. Refuses (with nothing built) an empty
+/// or oversized batch, a duplicate, or any id outside the pinned alphabet.
+pub fn batch_request(ids: &[&str]) -> Result<(String, Vec<(String, String)>), GhError> {
+    let query = batch_query(ids.len())?;
+    let mut seen = HashSet::new();
+    let mut vars = Vec::with_capacity(ids.len());
+    for (i, id) in ids.iter().enumerate() {
+        if !node_id_ok(id) {
+            return Err(GhError::Forbidden(
+                "node id outside the pinned alphabet".into(),
+            ));
+        }
+        if !seen.insert(*id) {
+            return Err(GhError::Forbidden("duplicate node id in a batch".into()));
+        }
+        vars.push((format!("id{i}"), id.to_string()));
+    }
+    Ok((query, vars))
+}
+
+/// A user, bot or other actor; `is_bot` is true for GitHub `Bot` actors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Actor {
+    pub login: String,
+    pub is_bot: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ReviewState {
+    Approved,
+    ChangesRequested,
+    Commented,
+    Dismissed,
+    Pending,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Review {
+    pub id: String,
+    /// `None` for a deleted account.
+    pub author: Option<Actor>,
+    pub state: ReviewState,
+    /// The commit the review was made against.
+    pub commit_sha: Option<String>,
+    /// `None` while the review is pending.
+    pub submitted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    pub id: String,
+    pub author: Option<Actor>,
+    pub body: String,
+    pub url: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Thread {
+    pub id: String,
+    pub path: String,
+    /// `None` for an outdated thread whose line no longer exists.
+    pub line: Option<i64>,
+    pub is_resolved: bool,
+    pub is_outdated: bool,
+    pub comments: Vec<Comment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckRun {
+    pub id: String,
+    pub name: String,
+    /// QUEUED | IN_PROGRESS | COMPLETED | ... as GitHub sends it.
+    pub status: String,
+    pub conclusion: Option<String>,
+    pub details_url: Option<String>,
+    pub completed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventKind {
+    CommitPushed,
+    ForcePushed,
+    ReviewRequested,
+    ReadyForReview,
+    Merged,
+    Closed,
+    Reopened,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimelineEvent {
+    pub id: String,
+    pub kind: EventKind,
+    pub actor: Option<Actor>,
+    pub occurred_at: String,
+    /// The commit the event points at, when it has one.
+    pub head_sha: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrDetail {
+    pub node_id: String,
+    pub number: u64,
+    pub updated_at: String,
+    pub head_sha: String,
+    pub reviews: Vec<Review>,
+    pub threads: Vec<Thread>,
+    /// PR-level (issue) comments.
+    pub comments: Vec<Comment>,
+    /// Check runs on the head commit (status contexts are not check runs).
+    pub check_runs: Vec<CheckRun>,
+    pub events: Vec<TimelineEvent>,
+}
+
+// Wire shapes. List entries are non-optional: a null entry is a Parse
+// error, never skipped and never a panic.
+
+/// A GraphQL node id field: present, a string, non-empty.
+fn node_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let s = String::deserialize(d)?;
+    if s.trim().is_empty() {
+        return Err(serde::de::Error::custom("empty node id"));
+    }
+    Ok(s)
+}
+
+#[derive(Deserialize)]
+struct Nodes<T> {
+    nodes: Vec<T>,
+}
+#[derive(Deserialize)]
+struct WireActor {
+    #[serde(rename = "__typename")]
+    typename: String,
+    login: String,
+}
+impl From<WireActor> for Actor {
+    fn from(a: WireActor) -> Self {
+        Actor {
+            is_bot: a.typename == "Bot",
+            login: a.login,
+        }
+    }
+}
+#[derive(Deserialize)]
+struct Oid {
+    oid: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireReview {
+    #[serde(deserialize_with = "node_id")]
+    id: String,
+    state: ReviewState,
+    submitted_at: Option<String>,
+    author: Option<WireActor>,
+    commit: Option<Oid>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireComment {
+    #[serde(deserialize_with = "node_id")]
+    id: String,
+    body_text: String,
+    url: String,
+    created_at: String,
+    author: Option<WireActor>,
+}
+impl From<WireComment> for Comment {
+    fn from(c: WireComment) -> Self {
+        Comment {
+            id: c.id,
+            author: c.author.map(Actor::from),
+            body: c.body_text,
+            url: c.url,
+            created_at: c.created_at,
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireThread {
+    #[serde(deserialize_with = "node_id")]
+    id: String,
+    path: String,
+    line: Option<i64>,
+    is_resolved: bool,
+    is_outdated: bool,
+    comments: Nodes<WireComment>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireCheckRun {
+    #[serde(deserialize_with = "node_id")]
+    id: String,
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+    details_url: Option<String>,
+    completed_at: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(tag = "__typename")]
+enum WireContext {
+    CheckRun(WireCheckRun),
+    /// Commit statuses (and any future context type) are not check runs.
+    #[serde(other)]
+    Other,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireRollup {
+    contexts: Nodes<WireContext>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireHeadCommit {
+    status_check_rollup: Option<WireRollup>,
+}
+#[derive(Deserialize)]
+struct WirePrCommit {
+    commit: WireHeadCommit,
+}
+#[derive(Deserialize)]
+struct WireUser {
+    login: String,
+}
+#[derive(Deserialize)]
+struct WireGitActor {
+    user: Option<WireUser>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireTimelineCommit {
+    oid: String,
+    committed_date: String,
+    author: Option<WireGitActor>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireEvent {
+    #[serde(deserialize_with = "node_id")]
+    id: String,
+    created_at: String,
+    actor: Option<WireActor>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireForcePush {
+    #[serde(flatten)]
+    ev: WireEvent,
+    after_commit: Option<Oid>,
+}
+#[derive(Deserialize)]
+struct WireMerged {
+    #[serde(flatten)]
+    ev: WireEvent,
+    commit: Option<Oid>,
+}
+#[derive(Deserialize)]
+struct WirePushedCommit {
+    #[serde(deserialize_with = "node_id")]
+    id: String,
+    commit: WireTimelineCommit,
+}
+#[derive(Deserialize)]
+#[serde(tag = "__typename")]
+enum WireTimelineItem {
+    PullRequestCommit(WirePushedCommit),
+    HeadRefForcePushedEvent(WireForcePush),
+    ReviewRequestedEvent(WireEvent),
+    ReadyForReviewEvent(WireEvent),
+    MergedEvent(WireMerged),
+    ClosedEvent(WireEvent),
+    ReopenedEvent(WireEvent),
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WirePr {
+    #[serde(deserialize_with = "node_id")]
+    id: String,
+    number: u64,
+    updated_at: String,
+    head_ref_oid: String,
+    reviews: Nodes<WireReview>,
+    review_threads: Nodes<WireThread>,
+    comments: Nodes<WireComment>,
+    commits: Nodes<WirePrCommit>,
+    timeline_items: Nodes<WireTimelineItem>,
+}
+
+fn event(ev: WireEvent, kind: EventKind, head_sha: Option<String>) -> TimelineEvent {
+    TimelineEvent {
+        id: ev.id,
+        kind,
+        actor: ev.actor.map(Actor::from),
+        occurred_at: ev.created_at,
+        head_sha,
+    }
+}
+
+impl From<WireTimelineItem> for TimelineEvent {
+    fn from(t: WireTimelineItem) -> Self {
+        use EventKind as K;
+        match t {
+            WireTimelineItem::PullRequestCommit(c) => TimelineEvent {
+                id: c.id,
+                kind: K::CommitPushed,
+                actor: c.commit.author.and_then(|a| a.user).map(|u| Actor {
+                    login: u.login,
+                    is_bot: false,
+                }),
+                occurred_at: c.commit.committed_date,
+                head_sha: Some(c.commit.oid),
+            },
+            WireTimelineItem::HeadRefForcePushedEvent(f) => {
+                event(f.ev, K::ForcePushed, f.after_commit.map(|o| o.oid))
+            }
+            WireTimelineItem::ReviewRequestedEvent(e) => event(e, K::ReviewRequested, None),
+            WireTimelineItem::ReadyForReviewEvent(e) => event(e, K::ReadyForReview, None),
+            WireTimelineItem::MergedEvent(m) => event(m.ev, K::Merged, m.commit.map(|o| o.oid)),
+            WireTimelineItem::ClosedEvent(e) => event(e, K::Closed, None),
+            WireTimelineItem::ReopenedEvent(e) => event(e, K::Reopened, None),
+        }
+    }
+}
+
+impl From<WirePr> for PrDetail {
+    fn from(w: WirePr) -> Self {
+        let head = w.commits.nodes.into_iter().next_back();
+        let check_runs = head
+            .and_then(|c| c.commit.status_check_rollup)
+            .map(|r| r.contexts.nodes)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|c| match c {
+                WireContext::CheckRun(r) => Some(CheckRun {
+                    id: r.id,
+                    name: r.name,
+                    status: r.status,
+                    conclusion: r.conclusion,
+                    details_url: r.details_url,
+                    completed_at: r.completed_at,
+                }),
+                WireContext::Other => None,
+            })
+            .collect();
+        PrDetail {
+            node_id: w.id,
+            number: w.number,
+            updated_at: w.updated_at,
+            head_sha: w.head_ref_oid,
+            reviews: w
+                .reviews
+                .nodes
+                .into_iter()
+                .map(|r| Review {
+                    id: r.id,
+                    author: r.author.map(Actor::from),
+                    state: r.state,
+                    commit_sha: r.commit.map(|c| c.oid),
+                    submitted_at: r.submitted_at,
+                })
+                .collect(),
+            threads: w
+                .review_threads
+                .nodes
+                .into_iter()
+                .map(|t| Thread {
+                    id: t.id,
+                    path: t.path,
+                    line: t.line,
+                    is_resolved: t.is_resolved,
+                    is_outdated: t.is_outdated,
+                    comments: t.comments.nodes.into_iter().map(Comment::from).collect(),
+                })
+                .collect(),
+            comments: w.comments.nodes.into_iter().map(Comment::from).collect(),
+            check_runs,
+            events: w
+                .timeline_items
+                .nodes
+                .into_iter()
+                .map(TimelineEvent::from)
+                .collect(),
+        }
+    }
+}
+
+fn parse_err<T>(msg: String) -> Result<T, GhError> {
+    Err(GhError::Parse(msg))
+}
+
+/// Parse a batch response for `ids` (in request order) into one `PrDetail`
+/// per id. A GraphQL `errors` array is `GraphQl`; a missing `data` object,
+/// a missing or null alias, an alias whose PR id differs from the one asked
+/// for, an unexpected extra alias, or any wrong shape is `Parse`.
+pub fn parse_batch(ids: &[&str], v: &Value) -> Result<Vec<PrDetail>, GhError> {
+    if let Some(errs) = v.get("errors").and_then(Value::as_array) {
+        return Err(GhError::GraphQl(
+            errs.iter().map(|e| e.to_string()).collect(),
+        ));
+    }
+    let Some(data) = v.get("data").and_then(Value::as_object) else {
+        return parse_err("detail response has no data object".into());
+    };
+    let wanted: HashSet<String> = (0..ids.len()).map(alias).collect();
+    if let Some(extra) = data.keys().find(|k| !wanted.contains(*k)) {
+        return parse_err(format!("unexpected alias {extra} in detail response"));
+    }
+    let mut out = Vec::with_capacity(ids.len());
+    for (i, id) in ids.iter().enumerate() {
+        let a = alias(i);
+        let node = match data.get(&a) {
+            None => return parse_err(format!("PR {id} ({a}) missing from response")),
+            Some(Value::Null) => return parse_err(format!("PR {id} ({a}) is null")),
+            Some(n) => n,
+        };
+        let pr = WirePr::deserialize(node).map_err(|e| GhError::Parse(format!("{a}: {e}")))?;
+        if pr.id != *id {
+            return parse_err(format!("{a} holds PR {} but {id} was asked for", pr.id));
+        }
+        out.push(PrDetail::from(pr));
+    }
+    Ok(out)
+}
+
+/// Fetch one batch: validate the ids, send one query, parse every alias.
+/// An invalid batch is refused before `gh` is called.
+pub async fn fetch_batch<C: GhClient>(c: &C, ids: &[&str]) -> Result<Vec<PrDetail>, GhError> {
+    let (query, vars) = batch_request(ids)?;
+    let refs: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    parse_batch(ids, &c.graphql(&query, &refs).await?)
+}

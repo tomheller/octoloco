@@ -6,7 +6,7 @@ use super::{
     runner,
 };
 use serde_json::Value;
-use std::collections::HashMap;
+use std::{collections::HashMap, ffi::OsString};
 
 /// Teams requested per page (GitHub's maximum).
 pub const TEAMS_PAGE_SIZE: usize = 100;
@@ -41,6 +41,22 @@ pub fn graphql_args(query: &str, vars: &[(&str, &str)]) -> Vec<String> {
     a
 }
 
+/// What `RealGhClient::graphql` does, with the parent environment explicit
+/// (tests inject a PATH whose `gh` is a logging fake).
+pub(crate) async fn real_graphql(
+    query: &str,
+    vars: &[(&str, &str)],
+    parent: HashMap<OsString, OsString>,
+) -> Result<Value, GhError> {
+    let v = parse(&runner::run_env(&graphql_args(query, vars), parent).await?)?;
+    match v.get("errors").and_then(Value::as_array) {
+        Some(errs) => Err(GhError::GraphQl(
+            errs.iter().map(|e| e.to_string()).collect(),
+        )),
+        None => Ok(v),
+    }
+}
+
 pub struct RealGhClient;
 
 impl GhClient for RealGhClient {
@@ -51,13 +67,7 @@ impl GhClient for RealGhClient {
         parse(&runner::run(&args(&["api", "user"])).await?)
     }
     async fn graphql(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError> {
-        let v = parse(&runner::run(&graphql_args(query, vars)).await?)?;
-        match v.get("errors").and_then(Value::as_array) {
-            Some(errs) => Err(GhError::GraphQl(
-                errs.iter().map(|e| e.to_string()).collect(),
-            )),
-            None => Ok(v),
-        }
+        real_graphql(query, vars, std::env::vars_os().collect()).await
     }
     async fn rate_limit(&self) -> Result<Value, GhError> {
         parse(&runner::run(&args(&["api", "rate_limit"])).await?)
