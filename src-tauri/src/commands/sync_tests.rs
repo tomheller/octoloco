@@ -147,7 +147,7 @@ fn s9_run_emits_progress_per_org_then_one_done() {
     );
     let rec = Recorder::new(&t.db);
     let s = syncer(&[("acme", Fake::Ok(3)), ("beta", Fake::Network)]);
-    let done = block_on(run_sync_with(&t.db, &s, &rec, ticker()));
+    let done = block_on(run_sync_with(&t.db, &s, &NoDetail, &rec, ticker()));
 
     assert_eq!(
         rec.names(),
@@ -157,15 +157,23 @@ fn s9_run_emits_progress_per_org_then_one_done() {
     let p = rec.payloads();
     assert_eq!(
         p[0],
-        json!({"org": "acme", "done": 1, "total": 2, "prs": 3, "failed": 0, "error": null})
+        json!({"phase": "Discovery", "org": "acme", "done": 1, "total": 2, "prs": 3, "failed": 0, "error": null})
     );
     assert_eq!(
         p[1],
-        json!({"org": "beta", "done": 2, "total": 2, "prs": 0, "failed": 1, "error": "Network"})
+        json!({"phase": "Discovery", "org": "beta", "done": 2, "total": 2, "prs": 0, "failed": 1, "error": "Network"})
     );
     assert_eq!(
         keys(&p[2]),
-        ["error", "finished_at", "ok", "orgs", "started_at"]
+        [
+            "detail_error",
+            "detail_prs",
+            "error",
+            "finished_at",
+            "ok",
+            "orgs",
+            "started_at"
+        ]
     );
     assert_eq!(p[2]["ok"], json!(false));
     assert_eq!(p[2]["error"], Value::Null, "org failures are per org");
@@ -186,6 +194,7 @@ fn s9_all_ok_run_reports_ok_done() {
     let done = block_on(run_sync_with(
         &t.db,
         &syncer(&[("acme", Fake::Ok(2))]),
+        &NoDetail,
         &rec,
         ticker(),
     ));
@@ -198,7 +207,13 @@ fn s9_all_ok_run_reports_ok_done() {
 fn s9_run_with_no_orgs_still_emits_done() {
     let t = temp_db("none", &[]);
     let rec = Recorder::new(&t.db);
-    let done = block_on(run_sync_with(&t.db, &syncer(&[]), &rec, ticker()));
+    let done = block_on(run_sync_with(
+        &t.db,
+        &syncer(&[]),
+        &NoDetail,
+        &rec,
+        ticker(),
+    ));
     assert_eq!(rec.names(), ["sync://done"]);
     assert!(done.ok);
     assert!(done.orgs.is_empty());
@@ -209,7 +224,7 @@ fn s9_event_payloads_carry_codes_not_secrets() {
     let t = temp_db("leak", &[(1, "acme", true), (2, "beta", true)]);
     let rec = Recorder::new(&t.db);
     let s = syncer(&[("acme", Fake::Network), ("beta", Fake::MissingNode)]);
-    block_on(run_sync_with(&t.db, &s, &rec, ticker()));
+    block_on(run_sync_with(&t.db, &s, &NoDetail, &rec, ticker()));
     let all = serde_json::to_string(&rec.payloads()).unwrap();
     assert!(!all.contains("SECRET"), "leak in {all}");
     assert!(all.contains("\"MissingNodeId\""), "{all}");
@@ -230,7 +245,7 @@ fn s9_real_gh_syncer_maps_gh_failure_to_a_code() {
     let gh = GhOrgSyncer(FixtureGhClient {
         files: HashMap::new(),
     });
-    let done = block_on(run_sync_with(&t.db, &gh, &rec, ticker()));
+    let done = block_on(run_sync_with(&t.db, &gh, &NoDetail, &rec, ticker()));
     assert_eq!(done.orgs[0].error, Some(SyncErrorCode::Parse));
     let all = serde_json::to_string(&rec.payloads()).unwrap();
     assert!(!all.contains("fixture"), "raw gh error text leaked: {all}");
@@ -267,8 +282,9 @@ fn s9_successful_run_stores_sync_state_for_run_and_each_org() {
     let t = temp_db("state-ok", &[(1, "acme", true), (2, "beta", true)]);
     let rec = Recorder::new(&t.db);
     let s = syncer(&[("acme", Fake::Ok(1)), ("beta", Fake::Ok(0))]);
-    block_on(run_sync_with(&t.db, &s, &rec, ticker()));
-    // T01 run start; acme T02..T03; beta T04..T05; run end T06.
+    block_on(run_sync_with(&t.db, &s, &NoDetail, &rec, ticker()));
+    // T01 run start; acme T02..T03; beta T04..T05; detail T06..T07; run
+    // end T08.
     assert_eq!(
         row(&t.db, "discovery:acme"),
         (Some("T02".into()), Some("T03".into()), None)
@@ -279,7 +295,7 @@ fn s9_successful_run_stores_sync_state_for_run_and_each_org() {
     );
     assert_eq!(
         row(&t.db, RUN_SCOPE),
-        (Some("T01".into()), Some("T06".into()), None)
+        (Some("T01".into()), Some("T08".into()), None)
     );
 }
 
@@ -290,6 +306,7 @@ fn s9_failed_run_stores_error_and_keeps_last_success() {
     block_on(run_sync_with(
         &t.db,
         &syncer(&[("acme", Fake::Ok(1))]),
+        &NoDetail,
         &rec,
         ticker(),
     ));
@@ -297,6 +314,7 @@ fn s9_failed_run_stores_error_and_keeps_last_success() {
     block_on(run_sync_with(
         &t.db,
         &syncer(&[("acme", Fake::Network)]),
+        &NoDetail,
         &rec,
         clock,
     ));
@@ -307,12 +325,13 @@ fn s9_failed_run_stores_error_and_keeps_last_success() {
     );
     assert_eq!(
         row(&t.db, RUN_SCOPE),
-        (Some("U".into()), Some("T04".into()), Some("Network".into()))
+        (Some("U".into()), Some("T06".into()), Some("Network".into()))
     );
     // A later success clears the error.
     block_on(run_sync_with(
         &t.db,
         &syncer(&[("acme", Fake::Ok(1))]),
+        &NoDetail,
         &rec,
         || "V".to_string(),
     ));
@@ -329,6 +348,7 @@ fn s9_sync_state_is_written_before_done_is_emitted() {
     block_on(run_sync_with(
         &t.db,
         &syncer(&[("acme", Fake::Network)]),
+        &NoDetail,
         &rec,
         ticker(),
     ));
@@ -350,7 +370,13 @@ fn s9_run_that_cannot_list_orgs_is_still_recorded() {
     })
     .unwrap();
     let rec = Recorder::new(&t.db);
-    let done = block_on(run_sync_with(&t.db, &syncer(&[]), &rec, ticker()));
+    let done = block_on(run_sync_with(
+        &t.db,
+        &syncer(&[]),
+        &NoDetail,
+        &rec,
+        ticker(),
+    ));
     assert!(!done.ok);
     assert_eq!(done.error, Some(SyncErrorCode::Database));
     assert_eq!(rec.names(), ["sync://done"]);
