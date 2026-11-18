@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::gh::discovery::SEARCH_QUERY;
-use crate::sync::discovery::sync_org;
+use crate::sync::discovery::{enabled_orgs, sync_org};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -28,11 +28,25 @@ fn q(o: Org, kind: &str) -> String {
     format!("is:pr is:open org:{} {kind}:@me", o.1)
 }
 
-fn enabled(o: Org) -> EnabledOrg {
-    EnabledOrg {
-        id: o.0,
-        login: o.1.into(),
-    }
+/// An org as the sync lane hands it out (S5, #55: never built here).
+type Seeded = EnabledOrg;
+
+/// The `EnabledOrg` for `o`, as `enabled_orgs` returns it from `db`'s
+/// seeded org rows (enabled = 1, id and login from `o`). Nothing here
+/// builds the type itself; the match reads only its Debug form, so it
+/// holds once the type's fields are sealed.
+fn enabled(db: &Db, o: Org) -> Seeded {
+    let (id, login) = (format!("id: {},", o.0), format!("login: {:?}", o.1));
+    let all = enabled_orgs(db).expect("enabled_orgs reads the seeded org rows");
+    let mut hits = all.into_iter().filter(|e| {
+        let d = format!("{e:?}");
+        d.contains(&id) && d.contains(&login)
+    });
+    let org = hits
+        .next()
+        .unwrap_or_else(|| panic!("org {} ({}) is not an enabled org row", o.0, o.1));
+    assert!(hits.next().is_none(), "org {} matched twice", o.0);
+    org
 }
 
 /// One search hit; `id` empty makes a hit without a node id.
@@ -245,7 +259,7 @@ fn both(tag: &str, org: Org, fault: Fault, prior: Option<Fault>, broken: bool) -
         let t = temp_db(&format!("{tag}-{side}"));
         if let Some(p) = &prior {
             let warm = script(&[(org, p.clone())]);
-            block_on(sync_org(&warm, &t.db, &enabled(org))).unwrap();
+            block_on(sync_org(&warm, &t.db, &enabled(&t.db, org))).unwrap();
         }
         if broken {
             break_writes(&t.db);
@@ -253,10 +267,10 @@ fn both(tag: &str, org: Org, fault: Fault, prior: Option<Fault>, broken: bool) -
         let s = script(&[(org, fault.clone())]);
         let (result, calls) = if via_app {
             let app = GhOrgSyncer(s);
-            let r = block_on(OrgSyncer::sync_org(&app, &t.db, &enabled(org)));
+            let r = block_on(OrgSyncer::sync_org(&app, &t.db, &enabled(&t.db, org)));
             (r, app.0.calls())
         } else {
-            let r = block_on(sync_org(&s, &t.db, &enabled(org)));
+            let r = block_on(sync_org(&s, &t.db, &enabled(&t.db, org)));
             (r, s.calls())
         };
         (format!("{result:?}"), calls, stored(&t.db))
@@ -413,7 +427,7 @@ fn s6_double_behaviour_change_shows_in_per_org_outcome() {
         let direct = block_on(sync_org(
             &script(&[(BETA, fault.clone())]),
             &lib.db,
-            &enabled(BETA),
+            &enabled(&lib.db, BETA),
         ));
         let direct_code = direct.as_ref().err().map(SyncErrorCode::from);
         assert_eq!(direct_code, want, "case {i}: sync_org itself");
@@ -458,7 +472,7 @@ fn s6_double_db_failure_shows_as_database_code() {
     let direct = block_on(sync_org(
         &script(&[(ACME, Fault::None)]),
         &lib.db,
-        &enabled(ACME),
+        &enabled(&lib.db, ACME),
     ));
     assert!(matches!(direct, Err(OrgSyncError::Db(_))), "{direct:?}");
 }
@@ -516,3 +530,54 @@ fn s6_clause_3_events_and_sync_state_match_pre_change_baseline() {
 /// Recorded from the pre-#31 body (copied discover_org -> to_batch ->
 /// upsert_discovery) at 42b21c6 on exactly these fixtures.
 const BASELINE: &str = r#"{"after_bad":{"acme":["T22","T23",null],"beta":["T24","T05","GraphQl"],"sync":["T21","T06","GraphQl"]},"after_ok":{"acme":["T02","T03",null],"beta":["T04","T05",null],"sync":["T01","T06",null]},"events":[["sync://progress",{"done":1,"error":null,"failed":0,"org":"acme","prs":4,"total":2}],["sync://progress",{"done":2,"error":null,"failed":0,"org":"beta","prs":4,"total":2}],["sync://done",{"error":null,"finished_at":"T06","ok":true,"orgs":[{"error":null,"ok":true,"org":"acme","prs":4},{"error":null,"ok":true,"org":"beta","prs":4}],"started_at":"T01"}],["sync://progress",{"done":1,"error":null,"failed":0,"org":"acme","prs":4,"total":2}],["sync://progress",{"done":2,"error":"GraphQl","failed":1,"org":"beta","prs":0,"total":2}],["sync://done",{"error":null,"finished_at":"T26","ok":false,"orgs":[{"error":null,"ok":true,"org":"acme","prs":4},{"error":"GraphQl","ok":false,"org":"beta","prs":0}],"started_at":"T21"}]]}"#;
+
+// --- S5 clause 1 (#55): every EnabledOrg here comes from org rows seeded in a test Db via enabled_orgs ---
+
+/// The helper hands out exactly what `enabled_orgs` returns for the seeded
+/// rows, and nothing for an org row that is not enabled: an org can only
+/// reach these tests by being an enabled row in the test Db.
+#[test]
+fn s5_clause_1_test_orgs_come_from_enabled_orgs_on_seeded_rows() {
+    let t = temp_db("s5-c1");
+    assert_eq!(
+        vec![enabled(&t.db, ACME), enabled(&t.db, BETA)],
+        enabled_orgs(&t.db).unwrap()
+    );
+    t.db.write(|c| {
+        c.execute("UPDATE org SET enabled = 0 WHERE id = ?1", [BETA.0])?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(enabled_orgs(&t.db).unwrap(), vec![enabled(&t.db, ACME)]);
+    let beta = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| enabled(&t.db, BETA)));
+    assert!(
+        beta.is_err(),
+        "a disabled org row must not yield an EnabledOrg"
+    );
+}
+
+// --- S5 clause 2 (#55): the same tests keep their meaning: same call counts, org ids and logins ---
+
+/// The seeded orgs carry the ids and logins the fixtures always used
+/// (acme = 1, beta = 2), and one seeded org drives sync_org to the same
+/// four gh calls and Ok(4) as before. The unchanged assertions of
+/// s6_gh_org_syncer_is_sync_org_on_every_path,
+/// s6_gh_org_syncer_returns_sync_orgs_distinct_count_and_calls,
+/// s6_gh_org_syncer_failure_leaves_prior_rows_untouched,
+/// s6_double_behaviour_change_shows_in_per_org_outcome,
+/// s6_double_db_failure_shows_as_database_code and
+/// s6_clause_3_events_and_sync_state_match_pre_change_baseline carry the rest.
+#[test]
+fn s5_clause_2_seeded_orgs_keep_ids_logins_and_call_counts() {
+    let t = temp_db("s5-c2");
+    for (o, id, login) in [(ACME, 1, "acme"), (BETA, 2, "beta")] {
+        let d = format!("{:?}", enabled(&t.db, o));
+        assert!(d.contains(&format!("id: {id},")), "{d}");
+        assert!(d.contains(&format!("login: {login:?}")), "{d}");
+    }
+    let s = script(&[(BETA, Fault::None)]);
+    let r = block_on(sync_org(&s, &t.db, &enabled(&t.db, BETA)));
+    assert_eq!(format!("{r:?}"), "Ok(4)");
+    assert_eq!(s.calls().len(), 4);
+    assert!(s.calls().iter().all(|(q, _)| q.contains("org:beta ")));
+}
