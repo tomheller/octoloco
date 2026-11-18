@@ -1,0 +1,9 @@
+/* Global base. Colours come only from design/tokens.css variables. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--t-body);
+}

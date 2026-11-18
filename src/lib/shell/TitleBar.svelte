@@ -1,0 +1,178 @@
+<script lang="ts">
+  import Icon from "./Icon.svelte";
+  import type { Pill } from "../status/pill";
+  import { THEMES, type ThemeChoice } from "../theme";
+
+  let {
+    pill,
+    user = null,
+    theme,
+    onTheme,
+  }: {
+    pill: Pill;
+    user?: string | null;
+    theme: ThemeChoice;
+    onTheme: (t: ThemeChoice) => void;
+  } = $props();
+
+  const THEME_ICON: Record<ThemeChoice, string> = { system: "monitor", light: "sun", dark: "moon" };
+  const initials = $derived(user ? user.slice(0, 2).toUpperCase() : "?");
+</script>
+
+<header class="titlebar">
+  <div class="brand">
+    <span class="logo"><Icon name="mark" size={16} /></span>Octoloco
+  </div>
+  <label class="search">
+    <Icon name="search" />
+    <input type="search" placeholder="Search pull requests, repos, people" aria-label="Search pull requests" disabled />
+    <kbd>/</kbd>
+  </label>
+  <div class="right">
+    <span
+      class="pill tone-{pill.tone}"
+      role="status"
+      aria-live="polite"
+      data-testid="sync-pill"
+      data-kind={pill.kind}
+    >
+      <Icon name={pill.icon} size={13} />{pill.label}
+    </span>
+    <div class="theme" role="group" aria-label="Theme">
+      {#each THEMES as t (t)}
+        <button
+          type="button"
+          aria-pressed={theme === t}
+          aria-label="{t} theme"
+          title="{t} theme"
+          onclick={() => onTheme(t)}
+        >
+          <Icon name={THEME_ICON[t]} size={13} />
+        </button>
+      {/each}
+    </div>
+    <span class="avatar" aria-label={user ? `Signed in as ${user}` : "Not signed in"}>{initials}</span>
+  </div>
+</header>
+
+<style>
+  .titlebar {
+    height: var(--titlebar-h);
+    flex: 0 0 var(--titlebar-h);
+    display: flex;
+    align-items: center;
+    gap: var(--s-4);
+    padding: 0 var(--s-4);
+    background: var(--rail);
+    border-bottom: 1px solid var(--border);
+    box-sizing: border-box;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    width: 200px;
+    font: var(--t-heading);
+    font-size: 14px;
+    color: var(--text);
+  }
+  .logo {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--r-sm);
+    background: var(--primary);
+    color: var(--on-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .search {
+    flex: 1 1 auto;
+    max-width: 520px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    padding: 0 10px;
+    border-radius: var(--r-md);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    box-sizing: border-box;
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font: var(--t-body);
+    color: var(--text);
+  }
+  kbd {
+    font: var(--t-mono);
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: var(--r-xs);
+    border: 1px solid var(--border-2);
+    background: var(--kbd);
+    color: var(--text-2);
+  }
+  .right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: var(--r-pill);
+    font: var(--t-chip);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .tone-neutral { background: var(--neutral-bg); color: var(--neutral-fg); }
+  .tone-needs { background: var(--needs-bg); color: var(--needs-fg); }
+  .tone-wait { background: var(--wait-bg); color: var(--wait-fg); }
+  .tone-attn { background: var(--attn-bg); color: var(--attn-fg); }
+  .tone-fail { background: var(--fail-bg); color: var(--fail-fg); }
+  .theme {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .theme button {
+    width: 26px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .theme button[aria-pressed="true"] {
+    background: var(--sel);
+    color: var(--text);
+  }
+  .avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--neutral-bg);
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: var(--t-label);
+    font-size: 10.5px;
+  }
+</style>
