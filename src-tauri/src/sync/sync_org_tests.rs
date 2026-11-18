@@ -33,11 +33,12 @@ struct EnabledOrgSpec {
 }
 
 impl EnabledOrgSpec {
-    fn enabled(&self) -> EnabledOrg {
-        EnabledOrg {
-            id: self.id,
-            login: self.login.into(),
-        }
+    /// The org as the sync module hands it out (enabled, id and login of
+    /// one row); only `EnabledOrg::lookup` and `enabled_orgs` build one.
+    fn enabled(&self, db: &Db) -> EnabledOrg {
+        EnabledOrg::lookup(db, self.id, self.login)
+            .unwrap()
+            .unwrap()
     }
     fn q(&self, kind: &str) -> String {
         format!("is:pr is:open org:{} {kind}:@me", self.login)
@@ -297,7 +298,7 @@ fn sync_org_alone_runs_one_orgs_searches_merge_and_upsert() {
     let t = temp_db("alone");
     let gh = Pages::with(vec![org_pages(ACME, "v1"), org_pages(BETA, "v1")]);
 
-    let got = block_on(sync_org(&gh, &t.db, &BETA.enabled()));
+    let got = block_on(sync_org(&gh, &t.db, &BETA.enabled(&t.db)));
 
     assert_eq!(outcome_str(&got), "ok 4");
     assert_eq!(gh.calls(), org_calls(BETA));
@@ -337,10 +338,10 @@ fn sync_org_returns_the_orgs_outcome() {
     let t = temp_db("outcome");
     let gh = Pages::with(vec![org_pages(ACME, "v1")]);
     assert_eq!(
-        outcome_str(&block_on(sync_org(&gh, &t.db, &ACME.enabled()))),
+        outcome_str(&block_on(sync_org(&gh, &t.db, &ACME.enabled(&t.db)))),
         "ok 4"
     );
-    let r = block_on(sync_org(&gh, &t.db, &BETA.enabled()));
+    let r = block_on(sync_org(&gh, &t.db, &BETA.enabled(&t.db)));
     assert!(
         matches!(r, Err(OrgSyncError::Gh(GhError::Parse(_)))),
         "{r:?}"
@@ -377,7 +378,7 @@ fn discover_enabled_equals_a_loop_over_sync_org() {
     let sb: Vec<(EnabledOrg, String)> =
         b.iter().map(|(o, r)| (o.clone(), outcome_str(r))).collect();
     assert_eq!(sa, sb);
-    assert_eq!(sa[0], (ACME.enabled(), "ok 4".to_string()));
+    assert_eq!(sa[0], (ACME.enabled(&ta.db), "ok 4".to_string()));
     assert!(sa[1].1.starts_with("err Gh(Parse("), "{sa:?}");
 
     assert_eq!(ga.calls(), gb.calls());
@@ -392,31 +393,25 @@ fn discover_enabled_equals_a_loop_over_sync_org() {
     assert!(org_rows(&ta.db, BETA.id).is_empty());
 }
 
-/// Structural: the per-org pass (search, merge, upsert) appears once in
-/// discovery.rs, inside sync_org, and discover_enabled calls sync_org and
-/// none of the three steps itself.
+// --- S6 clause 2 (#32): discover_enabled goes through sync_org, shown by behaviour ---
+
+/// discover_enabled enters sync_org once per enabled org, in id order, with
+/// the org it reports; the probe sits inside sync_org, so an inlined or
+/// renamed copy of the pass would leave it empty whatever the source says.
 #[test]
-fn discover_enabled_has_no_per_org_body_of_its_own() {
-    let src = include_str!("discovery.rs");
-    for step in ["discover_org(c,", "to_batch(&found)", ".upsert_discovery("] {
-        assert_eq!(src.matches(step).count(), 1, "{step} should appear once");
-    }
-    let so = src
-        .find("pub async fn sync_org")
-        .expect("sync_org is pub async");
-    let de = src
-        .find("pub async fn discover_enabled")
-        .expect("discover_enabled");
-    let sync_org_body = &src[so..de];
-    let enabled_body = &src[de..];
-    for step in ["discover_org(", "to_batch(", "upsert_discovery("] {
-        assert!(sync_org_body.contains(step), "sync_org lacks {step}");
-        assert!(
-            !enabled_body.contains(step),
-            "discover_enabled repeats {step}"
-        );
-    }
-    assert!(enabled_body.contains("sync_org(c, db, &org)"));
+fn clause2_discover_enabled_enters_sync_org_once_per_enabled_org() {
+    let t = temp_db("trace");
+    let gh = Pages::with(vec![org_pages(ACME, "v1"), org_pages(BETA, "v1")]);
+    trace::take();
+    let out = block_on(discover_enabled(&gh, &t.db)).unwrap();
+    let reported: Vec<EnabledOrg> = out.iter().map(|o| o.org.clone()).collect();
+    assert_eq!(trace::take(), reported);
+    assert_eq!(reported, [ACME.enabled(&t.db), BETA.enabled(&t.db)]);
+    // Disabled orgs never reach sync_org.
+    t.db.write(|c| Ok(c.execute("UPDATE org SET enabled = 0 WHERE id = 1", [])?))
+        .unwrap();
+    block_on(discover_enabled(&gh, &t.db)).unwrap();
+    assert_eq!(trace::take(), [BETA.enabled(&t.db)]);
 }
 
 // --- S6 clause 3 (#29): a failure in sync_org leaves that org's data untouched ---
@@ -429,7 +424,7 @@ fn assert_failure_leaves_data(tag: &str, break_it: impl FnOnce(&mut Vec<Page>, &
     let seed = Pages::with(vec![org_pages(ACME, "v1"), org_pages(BETA, "v1")]);
     for o in [ACME, BETA] {
         assert_eq!(
-            outcome_str(&block_on(sync_org(&seed, &t.db, &o.enabled()))),
+            outcome_str(&block_on(sync_org(&seed, &t.db, &o.enabled(&t.db)))),
             "ok 4"
         );
     }
@@ -443,7 +438,7 @@ fn assert_failure_leaves_data(tag: &str, break_it: impl FnOnce(&mut Vec<Page>, &
     let mut v2 = org_pages(ACME, "v2");
     break_it(&mut v2, &t.db);
     let gh = Pages::with(vec![v2]);
-    let r = block_on(sync_org(&gh, &t.db, &ACME.enabled()));
+    let r = block_on(sync_org(&gh, &t.db, &ACME.enabled(&t.db)));
     assert!(r.is_err(), "{tag}: expected failure, got {r:?}");
 
     assert_eq!(org_rows(&t.db, ACME.id), before_a, "{tag}: acme changed");
@@ -494,14 +489,61 @@ fn db_failure_mid_batch_leaves_org_untouched() {
 fn successful_rerun_does_rewrite_the_org() {
     let t = temp_db("control");
     let seed = Pages::with(vec![org_pages(ACME, "v1")]);
-    block_on(sync_org(&seed, &t.db, &ACME.enabled())).unwrap();
+    block_on(sync_org(&seed, &t.db, &ACME.enabled(&t.db))).unwrap();
     let before = org_rows(&t.db, ACME.id);
     let gh = Pages::with(vec![org_pages(ACME, "v2")]);
     assert_eq!(
-        outcome_str(&block_on(sync_org(&gh, &t.db, &ACME.enabled()))),
+        outcome_str(&block_on(sync_org(&gh, &t.db, &ACME.enabled(&t.db)))),
         "ok 4"
     );
     let after = org_rows(&t.db, ACME.id);
     assert_ne!(after, before);
     assert!(after.iter().any(|r| r.contains("PR 1 v2")), "{after:?}");
+}
+
+// --- S6 clause 1 (#32): a successful sync_org leaves every other org's rows byte-identical ---
+
+/// Seeds acme and beta, then a successful v2 rerun of acme: acme changes,
+/// beta's rows (incl. fetch timestamps) and its org row stay byte-identical.
+#[test]
+fn clause1_successful_sync_org_leaves_other_orgs_rows_byte_identical() {
+    let t = temp_db("others");
+    let seed = Pages::with(vec![org_pages(ACME, "v1"), org_pages(BETA, "v1")]);
+    for o in [ACME, BETA] {
+        block_on(sync_org(&seed, &t.db, &o.enabled(&t.db))).unwrap();
+    }
+    // Beta's own org row, every column, as stored.
+    let org_row = |db: &Db| -> Vec<String> {
+        db.read(|c| {
+            Ok(c.query_row("SELECT * FROM org WHERE id = 2", [], |r| {
+                (0..r.as_ref().column_count())
+                    .map(|i| {
+                        r.get::<_, rusqlite::types::Value>(i)
+                            .map(|v| format!("{v:?}"))
+                    })
+                    .collect()
+            })?)
+        })
+        .unwrap()
+    };
+    let beta_before = (org_rows(&t.db, BETA.id), org_row(&t.db));
+    let acme_before = org_rows(&t.db, ACME.id);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+
+    let gh = Pages::with(vec![org_pages(ACME, "v2")]);
+    assert_eq!(
+        outcome_str(&block_on(sync_org(&gh, &t.db, &ACME.enabled(&t.db)))),
+        "ok 4"
+    );
+    assert_ne!(
+        org_rows(&t.db, ACME.id),
+        acme_before,
+        "acme was not rewritten"
+    );
+    assert_eq!(beta_before.0.len(), 1 + 4 + 8 + 4);
+    assert_eq!(
+        (org_rows(&t.db, BETA.id), org_row(&t.db)),
+        beta_before,
+        "beta changed"
+    );
 }

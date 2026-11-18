@@ -16,11 +16,33 @@ use crate::gh::client::GhClient;
 use crate::gh::discovery::{DiscoveredPr, OrgDiscovery, PrState, Reviewer, discover_org};
 use crate::gh::error::GhError;
 
-/// An org row selected for sync.
+/// An org row selected for sync (S5). Only the sync module builds one, and
+/// only from a single `org` row with `enabled = 1`, so holding one means the
+/// org is enabled and `id` and `login` name the same row. Outside this
+/// module a struct literal does not compile:
+///
+/// ```compile_fail
+/// let _ = octoloco_lib::sync::discovery::EnabledOrg { id: 1, login: "acme".into() };
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnabledOrg {
     pub id: i64,
     pub login: String,
+    _sealed: Sealed,
+}
+
+/// Private field type: keeps `EnabledOrg` literals inside this module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Sealed;
+
+impl EnabledOrg {
+    /// The enabled org whose row has this `id` and this `login`; `None` when
+    /// no such row exists, it is disabled, or the id and login disagree.
+    pub fn lookup(db: &Db, id: i64, login: &str) -> Result<Option<EnabledOrg>, DbError> {
+        Ok(enabled_orgs(db)?
+            .into_iter()
+            .find(|o| o.id == id && o.login == login))
+    }
 }
 
 /// Why one org's discovery failed.
@@ -50,6 +72,7 @@ pub fn enabled_orgs(db: &Db) -> Result<Vec<EnabledOrg>, DbError> {
             Ok(EnabledOrg {
                 id: r.get(0)?,
                 login: r.get(1)?,
+                _sealed: Sealed,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -209,6 +232,8 @@ pub async fn sync_org<C: GhClient>(
     db: &Db,
     org: &EnabledOrg,
 ) -> Result<usize, OrgSyncError> {
+    #[cfg(test)]
+    trace::entered(org);
     let found = discover_org(c, &org.login).await?;
     let batch = to_batch(&found)?;
     db.upsert_discovery(org.id, &batch)?;
@@ -226,4 +251,23 @@ pub async fn discover_enabled<C: GhClient>(c: &C, db: &Db) -> Result<Vec<OrgOutc
         out.push(OrgOutcome { org, result });
     }
     Ok(out)
+}
+
+/// Test-only probe: records each `sync_org` entry on this thread, so tests
+/// can see which path a pass went through by behaviour, not source text.
+#[cfg(test)]
+pub(crate) mod trace {
+    use super::EnabledOrg;
+    use std::cell::RefCell;
+
+    thread_local!(static ENTERED: RefCell<Vec<EnabledOrg>> = const { RefCell::new(Vec::new()) });
+
+    pub(crate) fn entered(org: &EnabledOrg) {
+        ENTERED.with(|e| e.borrow_mut().push(org.clone()));
+    }
+
+    /// The orgs `sync_org` was entered with since the last call; clears.
+    pub(crate) fn take() -> Vec<EnabledOrg> {
+        ENTERED.with(|e| std::mem::take(&mut *e.borrow_mut()))
+    }
 }
