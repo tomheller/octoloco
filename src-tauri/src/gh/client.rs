@@ -1,6 +1,10 @@
 //! `GhClient`: a real impl that spawns gh and a fixture impl for tests.
 
-use super::{error::GhError, runner};
+use super::{
+    error::GhError,
+    orgs::{self, OrgsClient},
+    runner,
+};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -64,6 +68,12 @@ impl GhClient for RealGhClient {
     }
 }
 
+impl OrgsClient for RealGhClient {
+    async fn viewer_orgs_page(&self, page: u32) -> Result<Value, GhError> {
+        orgs::run_orgs_page(page).await
+    }
+}
+
 /// Reads recorded JSON keyed by operation name ("viewer", "rate_limit", ...).
 pub struct FixtureGhClient {
     pub files: HashMap<String, String>,
@@ -97,6 +107,18 @@ impl GhClient for FixtureGhClient {
             "my_teams".to_string()
         } else {
             format!("my_teams_{page}")
+        };
+        parse(&self.get(&key)?)
+    }
+}
+
+impl OrgsClient for FixtureGhClient {
+    async fn viewer_orgs_page(&self, page: u32) -> Result<Value, GhError> {
+        // Page 1 is "user_orgs", later pages "user_orgs_2", ...
+        let key = if page <= 1 {
+            "user_orgs".to_string()
+        } else {
+            format!("user_orgs_{page}")
         };
         parse(&self.get(&key)?)
     }

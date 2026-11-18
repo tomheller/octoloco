@@ -56,7 +56,7 @@ impl SearchKind {
 /// A GitHub login: 1-39 ASCII alphanumerics or single inner hyphens.
 /// Anything else (spaces, `:`, `@`, quotes, extra qualifiers) is refused so
 /// an org name can never add or change a search qualifier.
-fn login_ok(s: &str) -> bool {
+pub(crate) fn login_ok(s: &str) -> bool {
     (1..=39).contains(&s.len())
         && !s.starts_with('-')
         && !s.ends_with('-')
