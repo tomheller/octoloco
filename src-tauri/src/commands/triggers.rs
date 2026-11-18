@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::commands::sync::{GhOrgSyncer, run_sync};
+use crate::commands::sync::{GhDetailSyncer, GhOrgSyncer, run_sync};
 use crate::db::Db;
 use crate::events::TauriSink;
 use crate::gh::client::RealGhClient;
@@ -202,12 +202,13 @@ impl SharedClock {
     }
 }
 
-/// The app's sync runner: one [`run_sync`] over the real gh client, emitting
-/// through Tauri. Concrete (no generic client) so its future is provably
+/// The app's sync runner: one [`run_sync`] (discovery, then detail, in the
+/// same run) over the real gh client, emitting through Tauri. Concrete (no generic client) so its future is provably
 /// `Send`.
 pub struct AppSyncRunner {
     pub db: Arc<Db>,
     pub syncer: GhOrgSyncer<RealGhClient>,
+    pub detail: GhDetailSyncer<RealGhClient>,
     pub sink: TauriSink<tauri::Wry>,
 }
 
@@ -217,7 +218,7 @@ impl SyncRunner for AppSyncRunner {
     // The trait requires this future to be `Send`; the compiler checks it
     // here and `app_sync_runner_future_is_send` checks it again.
     async fn run(&self) -> Result<(), Self::Error> {
-        run_sync(&self.db, &self.syncer, &self.sink).await;
+        run_sync(&self.db, &self.syncer, &self.detail, &self.sink).await;
         Ok(())
     }
 }
