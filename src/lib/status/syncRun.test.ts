@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_STALE_MS,
-  STRAGGLER_MS,
   initialSyncRun,
   syncRunReducer,
   syncRunView,
@@ -69,6 +68,16 @@ describe("U17 clause 3 (#41): done lists each org's result", () => {
     const v = view(fold([doneEv([org("acme")], T0)]));
     expect(v.headline).toBe("Synced at 14:01");
     expect(v.tone).toBe("ok");
+  });
+
+  it.each([
+    ["raw text", "fatal: database is locked at /home/tom/.local/octoloco.db"],
+    ["unknown code", "Kaboom"],
+    ["object", { message: "boom" }],
+  ])("a run-level error given as %s renders as Unknown", (_n, err) => {
+    const v = view(fold([doneEv([], T0, { ok: false, error: err })]));
+    expect(v.headline).toBe("Sync failed at 14:01 (Unknown)");
+    expect(JSON.stringify(v)).not.toMatch(/fatal|database is locked|Kaboom|boom/);
   });
 
   it("a run-level error shows its code", () => {
@@ -147,20 +156,45 @@ describe("U17 clause 3 (#41): Syncing never sticks", () => {
     expect(view(twice)).toEqual(view(once));
   });
 
-  it("a straggling progress after done (same run) does not restart Syncing", () => {
-    const s = fold([prog("a", 1, 2, T0), doneEv([org("a"), org("b")], T0 + 10), prog("b", 2, 2, T0 + 20)]);
-    expect(s.phase).toBe("done");
+  // The backend sends a run's progress in order, then its done once
+  // (run_sync_with), so any progress after a done belongs to a new run.
+  // Manual refresh and refocus have no cooldown: a new run can start at once.
+  it.each([0, 1, 1000, 3000, 4999, 5000, 60_000])("a new two-org run %sms after a done shows Syncing 1/2 at its first progress", (gap) => {
+    let s = fold([prog("a", 1, 2, T0), prog("b", 2, 2, T0 + 1), doneEv([org("a"), org("b")], T0 + 2)]);
+    s = syncRunReducer(s, prog("a", 1, 2, T0 + 2 + gap));
+    expect(s.phase).toBe("syncing");
+    expect(view(s).headline).toBe("Syncing 1/2");
+    s = syncRunReducer(s, prog("b", 2, 2, T0 + 3 + gap));
+    expect(view(s).headline).toBe("Syncing 2/2");
   });
 
-  it("a progress after the straggler window starts a new run", () => {
-    const s = fold([doneEv([org("a")], T0), prog("a", 1, 4, T0 + STRAGGLER_MS)]);
-    expect(view(s).headline).toBe("Syncing 1/4");
+  it.each([0, 1000, 4999])("a new one-org run %sms after a done shows Syncing 1/1", (gap) => {
+    const s = fold([prog("a", 1, 1, T0), doneEv([org("a")], T0 + 1), prog("a", 1, 1, T0 + 1 + gap)]);
+    expect(s.phase).toBe("syncing");
+    expect(view(s).headline).toBe("Syncing 1/1");
   });
 
-  it("a progress for a new org right after done starts a new run with fresh counts", () => {
-    const s = fold([prog("a", 2, 2, T0), doneEv([org("a")], T0 + 1), prog("z", 1, 5, T0 + 2)]);
-    expect(view(s).headline).toBe("Syncing 1/5");
-    expect(s.seen).toEqual(["z"]);
+  it("a progress after done always starts a fresh run with counts reset", () => {
+    const s = fold([
+      prog("a", 3, 3, T0, { failed: 2 }),
+      prog("b", 3, 3, T0 + 1),
+      prog("c", 3, 3, T0 + 2),
+      doneEv([org("a", false, "Network"), org("b", false, "Network"), org("c")], T0 + 3, { ok: false }),
+      prog("c", 1, 5, T0 + 4),
+    ]);
+    expect(s.phase).toBe("syncing");
+    expect(s.done).toBe(1);
+    expect(s.total).toBe(5);
+    expect(s.failed).toBe(0);
+    expect(s.seen).toEqual(["c"]);
+    expect(s.result).toBeNull();
+    expect(s.startedAt).toBe(T0 + 4);
+    expect(view(s)).toEqual({ headline: "Syncing 1/5", tone: "needs", rows: [] });
+  });
+
+  it("a fresh run's smaller total is not capped by the old run", () => {
+    const s = fold([prog("a", 4, 4, T0), doneEv([org("a")], T0 + 1), prog("a", 1, 2, T0 + 2)]);
+    expect(view(s).headline).toBe("Syncing 1/2");
   });
 });
 

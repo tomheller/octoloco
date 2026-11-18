@@ -191,6 +191,30 @@ describe("U17 clause 3 (#41): live progress on screen", () => {
     expect(document.body.textContent).not.toContain("SamlRequired");
   });
 
+  it("a new run right after a done shows Syncing 1/N at its first progress", async () => {
+    const api = mockApi();
+    let now = Date.UTC(2026, 10, 18, 10, 0);
+    await openStatus(api, { clock: () => now });
+    const run = () => screen.getByTestId("sync-run").textContent;
+    api.emitProgress({ org: "a", done: 1, total: 2, prs: 1, failed: 0, error: null });
+    api.emitProgress({ org: "b", done: 2, total: 2, prs: 1, failed: 0, error: null });
+    api.emitDone({
+      ok: true,
+      started_at: "2026-11-18T10:00:00Z",
+      finished_at: "2026-11-18T10:01:00Z",
+      error: null,
+      orgs: [
+        { org: "a", ok: true, prs: 1, error: null },
+        { org: "b", ok: true, prs: 1, error: null },
+      ],
+    });
+    await waitFor(() => expect(run()).toBe("Synced at 10:01"));
+    now += 3_000;
+    api.emitProgress({ org: "a", done: 1, total: 2, prs: 1, failed: 0, error: null });
+    await waitFor(() => expect(run()).toBe("Syncing 1/2"));
+    expect(screen.queryByTestId("org-results")).toBeNull();
+  });
+
   it("a missed done event stalls via the injected clock instead of sticking", async () => {
     const api = mockApi();
     let now = Date.UTC(2026, 10, 18, 14, 0);

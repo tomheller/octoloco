@@ -4,13 +4,12 @@
 // after `staleMs` without an event the run is marked stalled.
 //
 // Robust to: duplicate progress (idempotent per org), out-of-order progress
-// (the count never goes backwards), a straggling progress after done (ignored
-// for orgs the done already reported), n > N, NaN, unknown error codes.
+// within a run (the count never goes backwards), n > N, NaN, unknown error
+// codes. The backend sends each run's progress in order and then its done
+// once (run_sync_with), so a progress after a done always starts a new run.
 import { asArray, code, finite, isObj, localHhMm, safeTime } from "./pill";
 
 export const DEFAULT_STALE_MS = 5 * 60_000;
-/** A progress for an org the last done reported, this soon after it, is a straggler. */
-export const STRAGGLER_MS = 5_000;
 
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const MAX_ORGS = 100_000;
@@ -34,9 +33,8 @@ export interface SyncRunState {
   startedAt: number | null;
   /** Set when phase is "done". */
   result: { ok: boolean; error: string | null; finishedAt: number | null; orgs: OrgResult[] } | null;
-  /** When the last done arrived (for straggler detection). */
+  /** When the last done arrived. */
   doneAt: number | null;
-  doneOrgs: string[];
 }
 
 export type SyncRunAction =
@@ -54,7 +52,6 @@ export const initialSyncRun: SyncRunState = {
   startedAt: null,
   result: null,
   doneAt: null,
-  doneOrgs: [],
 };
 
 function orgName(v: unknown): string {
@@ -102,10 +99,9 @@ function reduce(s: SyncRunState, a: SyncRunAction): SyncRunState {
 
   if (a.type === "progress") {
     const org = orgName(p.org);
-    const straggler = s.doneAt !== null && at - s.doneAt < STRAGGLER_MS && s.doneOrgs.includes(org);
-    if (straggler) return s;
     const fresh = s.phase !== "syncing" && s.phase !== "stalled";
-    const prev = fresh ? { ...initialSyncRun, startedAt: at, doneAt: s.doneAt, doneOrgs: s.doneOrgs } : s;
+    // A progress after a done (or before any run) starts a fresh run.
+    const prev = fresh ? { ...initialSyncRun, startedAt: at } : s;
     const totalIn = count(p.total);
     const total = totalIn !== null && totalIn > 0 && totalIn <= MAX_ORGS ? totalIn : prev.total;
     const seen = prev.seen.includes(org) ? prev.seen : [...prev.seen, org];
@@ -134,7 +130,6 @@ function reduce(s: SyncRunState, a: SyncRunAction): SyncRunState {
       lastEventAt: at,
       result: { ok, error: runErr, finishedAt: isoMs(p.finished_at), orgs },
       doneAt: at,
-      doneOrgs: [...names],
     };
   }
   return s;
