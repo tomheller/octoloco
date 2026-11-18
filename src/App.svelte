@@ -5,12 +5,18 @@
   import { onMount } from "svelte";
   import Shell from "./lib/shell/Shell.svelte";
   import StatusScreen from "./lib/status/StatusScreen.svelte";
+  import OrgPicker from "./lib/orgs/OrgPicker.svelte";
+  import { anyOrgEnabled, firstRunSteps, orgListView } from "./lib/orgs/picker";
+  import { ghPanel } from "./lib/status/ghPanel";
+  import { syncRunView } from "./lib/status/syncRun";
+  import type { Org } from "./lib/bindings";
+  import type { View } from "./lib/shell/view";
   import { tauriApi, type Api } from "./lib/api";
   import { statusPill, type GhResultIn, type ScopeRowIn, type SyncEventIn } from "./lib/status/pill";
   import { statusBar } from "./lib/status/bar";
   import { ghEntry } from "./lib/status/gh";
   import type { GhPhase } from "./lib/status/ghPanel";
-  import { DEFAULT_STALE_MS, initialSyncRun, syncRunReducer, type SyncRunAction } from "./lib/status/syncRun";
+  import { DEFAULT_STALE_MS, initialSyncRun, syncRunReducer, type SyncRunAction, type SyncRunState } from "./lib/status/syncRun";
   import { applyTheme, loadTheme, setTheme, type ThemeChoice } from "./lib/theme";
 
   let {
@@ -38,7 +44,40 @@
   let theme = $state<ThemeChoice>(loadTheme());
   let ghPhase = $state<GhPhase>("idle");
   let run = $state(initialSyncRun);
-  let view = $state<"inbox" | "status">("inbox");
+  /** The run state right after the last done event; the stepper reads it so
+   *  a later run in flight never undoes a finished first sync. */
+  let lastFinished = $state<SyncRunState | null>(null);
+  let view = $state<View>("inbox");
+  /** Stored orgs as list_orgs last returned them; null until known. */
+  let orgs = $state<Org[] | null>(null);
+
+  const orgView = $derived(orgListView(orgs));
+  const canSync = $derived(anyOrgEnabled(orgs));
+  const steps = $derived.by(() => {
+    const p = ghPanel({ phase: ghPhase, result: gh, formatTime });
+    const r = syncRunView(run, formatTime);
+    return firstRunSteps({
+      ghState: p.state,
+      ghTitle: p.title,
+      enabledLogins: orgView.rows.filter((o) => o.enabled && o.toggleable).map((o) => o.login),
+      runPhase: run.phase,
+      runResult: lastFinished?.result ?? null,
+      runHeadline: r.headline,
+      finishedHeadline: lastFinished ? syncRunView(lastFinished, formatTime).headline : null,
+    });
+  });
+
+  // First run (U7): when the stored list has no enabled org, open the picker.
+  async function loadOrgs() {
+    try {
+      const r = await api.listOrgs();
+      if (!("ok" in r) || !Array.isArray(r.ok)) return;
+      orgs = r.ok;
+      if (anyOrgEnabled(r.ok) === false && view === "inbox") view = "orgs";
+    } catch {
+      // unknown: leave the current view
+    }
+  }
 
   const input = $derived({ gh, scopes, events, online, now, formatTime });
   const pill = $derived(statusPill(input));
@@ -56,6 +95,7 @@
     events = [...events, e].slice(-MAX_EVENTS);
     now = Date.now();
     dispatch({ type: e.type, payload: e.payload, at: clock() });
+    if (e.type === "done" && run.phase === "done") lastFinished = run;
   }
 
   // Each call settles on its own, so one failing never hides the other.
@@ -89,6 +129,7 @@
       }),
     );
     loadStatus().catch(() => {});
+    loadOrgs();
 
     const setOnline = () => (online = true);
     const setOffline = () => (online = false);
@@ -109,9 +150,20 @@
   });
 </script>
 
-<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)}>
+<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}>
   {#if view === "status"}
-    <StatusScreen {api} {gh} {ghPhase} {run} {formatTime} onRecheck={() => loadStatus().catch(() => {})} />
+    <StatusScreen
+      {api}
+      {gh}
+      {ghPhase}
+      {run}
+      {formatTime}
+      {canSync}
+      onRecheck={() => loadStatus().catch(() => {})}
+      onPickOrgs={() => (view = "orgs")}
+    />
+  {:else if view === "orgs"}
+    <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else}
     <section class="placeholder" aria-label="Inbox">
       <h1>Inbox</h1>

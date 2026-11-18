@@ -1,10 +1,12 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { GhStatus_Serialize, ScopeSyncStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize } from "../bindings";
+import type { GhStatus_Serialize, Org, OrgsError, ScopeSyncStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
 type RfR = Awaited<ReturnType<Api["refresh"]>>;
+type OrgsR = Awaited<ReturnType<Api["listOrgs"]>>;
+type SetR = Awaited<ReturnType<Api["setOrgEnabled"]>>;
 
 export const GH_OK: GhStatus_Serialize = {
   installed: true,
@@ -25,16 +27,66 @@ export interface MockApi extends Api {
   refreshImpl: () => Promise<RfR>;
   emitProgress(p: SyncProgress_Deserialize): void;
   emitDone(d: SyncDone_Deserialize): void;
-  calls: { checkGh: number; syncStatus: number; refresh: number };
+  /** The mock's "database": survives remounts that reuse this mock. */
+  db: Org[];
+  /** Orgs GitHub would return to refreshOrgs (new ones stored disabled). */
+  remoteOrgs: string[];
+  /** Override to fail or delay org commands. */
+  listOrgsImpl: () => Promise<OrgsR>;
+  refreshOrgsImpl: () => Promise<OrgsR>;
+  setOrgEnabledImpl: (login: string, enabled: boolean) => Promise<SetR>;
+  calls: {
+    checkGh: number;
+    syncStatus: number;
+    refresh: number;
+    listOrgs: number;
+    refreshOrgs: number;
+    setOrgEnabled: Array<[string, boolean]>;
+  };
 }
 
-export function mockApi(gh: GhR = { ok: GH_OK }, rows: ScopeSyncStatus_Serialize[] = []): MockApi {
+/** Default stored orgs: one enabled, so the app does not open first-run. */
+export const ORGS_DEFAULT: Org[] = [{ login: "acme", enabled: true }];
+
+export function mockApi(
+  gh: GhR = { ok: GH_OK },
+  rows: ScopeSyncStatus_Serialize[] = [],
+  orgs: Org[] = ORGS_DEFAULT,
+): MockApi {
   const progressCbs: Array<(p: SyncProgress_Deserialize) => void> = [];
   const doneCbs: Array<(d: SyncDone_Deserialize) => void> = [];
   const m: MockApi = {
     gh,
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0 },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [] },
+    db: orgs.map((o) => ({ ...o })),
+    remoteOrgs: [],
+    listOrgsImpl: async () => ({ ok: m.db.map((o) => ({ ...o })) }),
+    refreshOrgsImpl: async () => {
+      for (const login of m.remoteOrgs) {
+        if (!m.db.some((o) => o.login.toLowerCase() === login.toLowerCase())) m.db.push({ login, enabled: false });
+      }
+      return { ok: m.db.map((o) => ({ ...o })) };
+    },
+    setOrgEnabledImpl: async (login, enabled) => {
+      const hit = m.db.filter((o) => o.login.toLowerCase() === login.toLowerCase());
+      if (hit.length === 0) return { error: "UnknownOrg" as OrgsError };
+      if (hit.length > 1) return { error: "AmbiguousOrg" as OrgsError };
+      hit[0].enabled = enabled;
+      return { ok: null };
+    },
+    async listOrgs() {
+      m.calls.listOrgs++;
+      return m.listOrgsImpl();
+    },
+    async refreshOrgs() {
+      m.calls.refreshOrgs++;
+      return m.refreshOrgsImpl();
+    },
+    async setOrgEnabled(login, enabled) {
+      m.calls.setOrgEnabled.push([login, enabled]);
+      return m.setOrgEnabledImpl(login, enabled);
+    },
     refreshImpl: async () => ({ ok: "Started" }),
     async checkGh() {
       m.calls.checkGh++;

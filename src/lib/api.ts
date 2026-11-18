@@ -7,6 +7,8 @@ import {
   events,
   type CheckGhError,
   type GhStatus_Serialize,
+  type Org,
+  type OrgsError,
   type ScopeSyncStatus_Serialize,
   type SyncDone_Deserialize,
   type SyncProgress_Deserialize,
@@ -22,6 +24,12 @@ export interface Api {
   syncStatus(): Promise<Result<ScopeSyncStatus_Serialize[], SyncStatusError>>;
   /** Starts one sync now; refusals are outcomes, not errors. */
   refresh(): Promise<Result<TriggerOutcome, never>>;
+  /** Stored orgs, from the local database only. */
+  listOrgs(): Promise<Result<Org[], OrgsError>>;
+  /** Fetches the viewer's orgs through gh; new orgs are stored disabled. */
+  refreshOrgs(): Promise<Result<Org[], OrgsError>>;
+  /** Enables or disables syncing of one stored org. */
+  setOrgEnabled(login: string, enabled: boolean): Promise<Result<null, OrgsError>>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -34,6 +42,19 @@ const CHECK_GH_CODES: readonly CheckGhError[] = [
   "GraphQl",
   "Parse",
   "Forbidden",
+];
+const ORGS_CODES: readonly OrgsError[] = [
+  "GhMissing",
+  "NotAuthenticated",
+  "RateLimited",
+  "Network",
+  "GraphQl",
+  "Parse",
+  "Forbidden",
+  "InvalidLogin",
+  "UnknownOrg",
+  "AmbiguousOrg",
+  "Database",
 ];
 const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
 
@@ -53,6 +74,9 @@ export const tauriApi: Api = {
   checkGh: () => call(() => commands.checkGh(), CHECK_GH_CODES),
   syncStatus: () => call(() => commands.syncStatus(), SYNC_STATUS_CODES),
   refresh: () => call(() => commands.refresh(), [] as never[]),
+  listOrgs: () => call(() => commands.listOrgs(), ORGS_CODES),
+  refreshOrgs: () => call(() => commands.refreshOrgs(), ORGS_CODES),
+  setOrgEnabled: (login, enabled) => call(() => commands.setOrgEnabled(login, enabled), ORGS_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
 };
