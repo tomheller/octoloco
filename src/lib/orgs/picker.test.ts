@@ -164,7 +164,12 @@ describe("U7 clause 3 (#42): firstSyncStep", () => {
     ["case-insensitive login match (run reports upper case)", ["acme"], "done", res([org("ACME")]), "done"],
     ["failed org no longer enabled is ignored", ["acme"], "done", res([org("acme"), org("gone", false)]), "done"],
     // failures -> attention
-    ["run-level error", ["acme"], "done", res([], { ok: false, error: "Database" }), "attention"],
+    // coverage first: a run that covered no enabled org is never a failure
+    ["run-level error, no coverage (empty-org run)", ["acme"], "done", res([], { ok: false, error: "Database" }), "current"],
+    ["run-level error, no coverage, ok:true", ["acme"], "done", res([], { ok: true, error: "Database" }), "current"],
+    ["run-level error, only a disabled org covered", ["acme"], "done", res([org("old")], { ok: false, error: "Network" }), "current"],
+    ["ok:false, no error, no coverage", ["acme"], "done", res([], { ok: false }), "current"],
+    ["run-level error, partial coverage", ["acme", "beta"], "done", res([org("acme")], { ok: false, error: "Database" }), "attention"],
     ["run-level error with coverage", ["acme"], "done", res([org("acme")], { ok: false, error: "Network" }), "attention"],
     ["enabled org failed", ["acme"], "done", res([org("acme", false)]), "attention"],
     ["one of two enabled failed", ["acme", "beta"], "done", res([org("acme"), org("beta", false)]), "attention"],
@@ -180,6 +185,15 @@ describe("U7 clause 3 (#42): firstSyncStep", () => {
   ];
   it.each(table)("%s", (_n, enabled, phase, result, want) => {
     expect(firstSyncStep(enabled, phase, result)).toBe(want);
+  });
+
+  it.each([
+    ["done stays done while a later run is in flight", "syncing", res([org("acme")]), "done"],
+    ["attention turns current while a retry is in flight", "syncing", res([org("acme", false)]), "current"],
+    ["partial coverage with a run in flight is current", "syncing", null, "current"],
+    ["a stall beats an earlier done", "stalled", res([org("acme")]), "attention"],
+  ] as const)("%s", (_n, phase, last, want) => {
+    expect(firstSyncStep(["acme"], phase, last)).toBe(want);
   });
 
   it("a later ok run after a failed run is done (only the latest run counts)", () => {
@@ -212,12 +226,19 @@ describe("U7 clause 3 (#42): firstRunSteps", () => {
     ],
     [
       "done",
-      { ghState: "ok", enabledLogins: ["acme"], runPhase: "done", runHeadline: "Synced at 15:00", runResult: ok },
+      { ghState: "ok", enabledLogins: ["acme"], runPhase: "done", runHeadline: "Synced at 15:00", finishedHeadline: "Synced at 15:00", runResult: ok },
       [["done", "Not checked yet"], ["done", "1 org enabled"], ["done", "Synced at 15:00"]],
     ],
     [
       "failed",
-      { ghState: "ok", enabledLogins: ["acme"], runPhase: "done", runHeadline: "Sync failed at 15:00 (Database)", runResult: { ok: false, error: "Database", orgs: [] } },
+      {
+        ghState: "ok",
+        enabledLogins: ["acme"],
+        runPhase: "done",
+        runHeadline: "Sync failed at 15:00 (Database)",
+        finishedHeadline: "Sync failed at 15:00 (Database)",
+        runResult: { ok: false, error: "Database", orgs: [{ org: "acme", ok: true }] },
+      },
       [["done", "Not checked yet"], ["done", "1 org enabled"], ["attention", "Sync failed at 15:00 (Database)"]],
     ],
     [
@@ -228,5 +249,70 @@ describe("U7 clause 3 (#42): firstRunSteps", () => {
     ["null input", null, [["current", "Not checked yet"], ["todo", "No org enabled yet"], ["todo", "Waiting for an enabled org"]]],
   ] as const)("%s", (_n, input, want) => {
     expect(steps(input as never)).toEqual(want);
+  });
+});
+
+// --- U7 clause 3 (#42): brute-force comparison with a reference written from the clause text ---
+describe("U7 clause 3 (#42): firstSyncStep matches the clause over every combination", () => {
+  // The clause: todo while no org is enabled; current once one is until a
+  // successful run covered every enabled org; done after that run and still
+  // done while a later run is in flight; attention after a failed run that
+  // covered an enabled org, a failed enabled org, or a stalled run; a run that
+  // covered none of the enabled orgs never counts as done or as a failure,
+  // even with a run-level error. A failed org no longer enabled is ignored, so
+  // an ok:false explained only by such an org is not a failure.
+  type Outcome = "absent" | "ok" | "failed";
+  type Last = { ok: boolean; error: string | null; per: Record<"a" | "b", Outcome> } | null;
+
+  function reference(enabled: Array<"a" | "b">, phase: string, last: Last): string {
+    if (enabled.length === 0) return "todo";
+    if (phase === "stalled") return "attention";
+    let finished: string;
+    if (last === null) finished = "current";
+    else {
+      const covered = enabled.filter((o) => last.per[o] !== "absent");
+      const failedEnabled = covered.some((o) => last.per[o] === "failed");
+      const anyOrgFailed = (["a", "b"] as const).some((o) => last.per[o] === "failed");
+      const runFailed = last.error !== null || (!last.ok && !anyOrgFailed);
+      if (covered.length === 0) finished = "current";
+      else if (failedEnabled || runFailed) finished = "attention";
+      else if (covered.length === enabled.length) finished = "done";
+      else finished = "current";
+    }
+    if (phase === "syncing" && finished !== "done") return "current";
+    return finished;
+  }
+
+  const enabledSets: Array<Array<"a" | "b">> = [[], ["a"], ["b"], ["a", "b"]];
+  const phases = ["idle", "syncing", "done", "stalled"];
+  const outcomes: Outcome[] = ["absent", "ok", "failed"];
+  const lasts: Last[] = [null];
+  for (const ok of [true, false])
+    for (const error of [null, "Database"])
+      for (const a of outcomes) for (const b of outcomes) lasts.push({ ok, error, per: { a, b } });
+
+  it("agrees on all combinations", () => {
+    const mismatches: string[] = [];
+    let n = 0;
+    for (const enabled of enabledSets)
+      for (const phase of phases)
+        for (const last of lasts) {
+          n++;
+          const result =
+            last === null
+              ? null
+              : {
+                  ok: last.ok,
+                  error: last.error,
+                  orgs: (["a", "b"] as const)
+                    .filter((o) => last.per[o] !== "absent")
+                    .map((o) => ({ org: o, ok: last.per[o] === "ok", prs: 0, error: last.per[o] === "ok" ? null : "Forbidden" })),
+                };
+          const got = firstSyncStep(enabled, phase, result);
+          const want = reference(enabled, phase, last);
+          if (got !== want) mismatches.push(`${JSON.stringify({ enabled, phase, last })}: got ${got}, want ${want}`);
+        }
+    expect(n).toBe(4 * 4 * 37);
+    expect(mismatches).toEqual([]);
   });
 });

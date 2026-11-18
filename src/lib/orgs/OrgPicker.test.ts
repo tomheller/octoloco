@@ -266,7 +266,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
 
   it("a failed run needs attention; a later ok run is done", async () => {
     const { api, step3 } = await picker([{ login: "acme", enabled: true }]);
-    api.emitDone(doneEvent([], { ok: false, error: "Database" }));
+    api.emitDone(doneEvent([okOrg("acme")], { ok: false, error: "Database" }));
     await waitFor(() => expect(step3().dataset.state).toBe("attention"));
     expect(step3().textContent).toContain("Step 3 · needs attention");
     expect(step3().textContent).toContain("Sync failed at 15:00 (Database)");
@@ -285,6 +285,53 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
     await waitFor(() => expect(step3().dataset.state).toBe("attention"));
     await toggle("beta", "false");
     await waitFor(() => expect(step3().dataset.state).toBe("done"));
+  });
+
+  it("empty-org run with a run-level error, then enabling the first org: current, no warning", async () => {
+    const { api, step3, toggle } = await picker([{ login: "acme", enabled: false }]);
+    api.emitDone(doneEvent([], { ok: false, error: "Database" }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(step3().dataset.state).toBe("todo");
+    await toggle("acme", "true");
+    await waitFor(() => expect(step3().dataset.state).toBe("current"));
+    expect(step3().textContent).toContain("Waiting for first sync");
+    expect(step3().textContent).not.toContain("needs attention");
+    expect(step3().textContent).not.toContain("Database");
+  });
+
+  it("done stays done while a later run is in flight", async () => {
+    const { api, step3 } = await picker([
+      { login: "acme", enabled: true },
+      { login: "beta", enabled: true },
+    ]);
+    api.emitDone(doneEvent([okOrg("acme"), okOrg("beta")]));
+    await waitFor(() => expect(step3().dataset.state).toBe("done"));
+    api.emitProgress(progress("acme", 1, 2));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(step3().dataset.state).toBe("done");
+    expect(step3().textContent).toContain("Synced at 15:00");
+    expect(step3().textContent).not.toContain("Syncing");
+    api.emitDone(doneEvent([okOrg("acme"), okOrg("beta")]));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(step3().dataset.state).toBe("done");
+  });
+
+  it("done, then a later finished run that fails an enabled org: attention", async () => {
+    const { api, step3 } = await picker([{ login: "acme", enabled: true }]);
+    api.emitDone(doneEvent([okOrg("acme")]));
+    await waitFor(() => expect(step3().dataset.state).toBe("done"));
+    api.emitProgress(progress("acme", 1, 1));
+    api.emitDone(doneEvent([badOrg("acme")]));
+    await waitFor(() => expect(step3().dataset.state).toBe("attention"));
+    expect(step3().textContent).toContain("needs attention");
+  });
+
+  it("done, then a later run-level failure that covered no enabled org keeps step 3 current, not attention", async () => {
+    const { api, step3 } = await picker([{ login: "acme", enabled: true }]);
+    api.emitDone(doneEvent([okOrg("acme")]));
+    await waitFor(() => expect(step3().dataset.state).toBe("done"));
+    api.emitDone(doneEvent([], { ok: false, error: "Database" }));
+    await waitFor(() => expect(step3().dataset.state).toBe("current"));
   });
 
   it("a stalled run needs attention", async () => {

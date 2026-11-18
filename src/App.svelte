@@ -16,7 +16,7 @@
   import { statusBar } from "./lib/status/bar";
   import { ghEntry } from "./lib/status/gh";
   import type { GhPhase } from "./lib/status/ghPanel";
-  import { DEFAULT_STALE_MS, initialSyncRun, syncRunReducer, type SyncRunAction } from "./lib/status/syncRun";
+  import { DEFAULT_STALE_MS, initialSyncRun, syncRunReducer, type SyncRunAction, type SyncRunState } from "./lib/status/syncRun";
   import { applyTheme, loadTheme, setTheme, type ThemeChoice } from "./lib/theme";
 
   let {
@@ -44,6 +44,9 @@
   let theme = $state<ThemeChoice>(loadTheme());
   let ghPhase = $state<GhPhase>("idle");
   let run = $state(initialSyncRun);
+  /** The run state right after the last done event; the stepper reads it so
+   *  a later run in flight never undoes a finished first sync. */
+  let lastFinished = $state<SyncRunState | null>(null);
   let view = $state<View>("inbox");
   /** Stored orgs as list_orgs last returned them; null until known. */
   let orgs = $state<Org[] | null>(null);
@@ -58,8 +61,9 @@
       ghTitle: p.title,
       enabledLogins: orgView.rows.filter((o) => o.enabled && o.toggleable).map((o) => o.login),
       runPhase: run.phase,
-      runResult: run.result,
+      runResult: lastFinished?.result ?? null,
       runHeadline: r.headline,
+      finishedHeadline: lastFinished ? syncRunView(lastFinished, formatTime).headline : null,
     });
   });
 
@@ -91,6 +95,7 @@
     events = [...events, e].slice(-MAX_EVENTS);
     now = Date.now();
     dispatch({ type: e.type, payload: e.payload, at: clock() });
+    if (e.type === "done" && run.phase === "done") lastFinished = run;
   }
 
   // Each call settles on its own, so one failing never hides the other.

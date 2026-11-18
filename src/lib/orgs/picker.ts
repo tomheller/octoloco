@@ -121,24 +121,26 @@ export interface RunResultIn {
 export type SyncStepState = "todo" | "current" | "done" | "attention";
 
 /**
- * U7 clause 3: the first-run sync step from the enabled org logins and the
- * latest run.
+ * U7 clause 3: the first-run sync step, from the enabled org logins, the
+ * live run's phase and the last FINISHED run's result (kept across a later
+ * run in flight). Coverage comes first:
  * - no org enabled -> todo
- * - a stalled run -> attention
- * - a run-level error -> attention
- * - an enabled org failed in the latest run -> attention (a failed org that
- *   is no longer enabled is ignored)
- * - ok:false with no error and no failed org listed -> attention if the run
- *   covered an enabled org (nothing else explains it)
- * - a run that covered every enabled org, all ok -> done
- * - otherwise (no run yet, a run in flight, partial coverage, or a run that
- *   covered none of the enabled orgs such as the empty-org run) -> current
+ * - the live run stalled -> attention
+ * - no finished run, or one that covered none of the enabled orgs (the
+ *   empty-org run), -> current, whatever its run error or ok flag
+ * - it covered an enabled org and: an enabled org failed, or it reported a
+ *   run-level error, or ok:false that no failed org explains -> attention
+ *   (a failed org that is no longer enabled is ignored)
+ * - it covered every enabled org, all ok -> done
+ * - otherwise (partial coverage) -> current
+ * A run in flight never changes a done step; it turns any other step into
+ * current until it finishes.
  * Logins compare ignoring case, as GitHub logins do.
  */
 export function firstSyncStep(
   enabled: readonly unknown[] | null | undefined,
   runPhase: unknown,
-  result: RunResultIn | null | undefined,
+  lastFinished: RunResultIn | null | undefined,
 ): SyncStepState {
   const on = new Set(
     (Array.isArray(enabled) ? enabled : [])
@@ -147,9 +149,13 @@ export function firstSyncStep(
   );
   if (on.size === 0) return "todo";
   if (runPhase === "stalled") return "attention";
-  if (runPhase !== "done" || typeof result !== "object" || result === null) return "current";
-  if (result.error !== null && result.error !== undefined) return "attention";
+  const finished = finishedState(on, lastFinished);
+  if (runPhase === "syncing" && finished !== "done") return "current";
+  return finished;
+}
 
+function finishedState(on: Set<string>, result: RunResultIn | null | undefined): SyncStepState {
+  if (typeof result !== "object" || result === null) return "current";
   const rows = (Array.isArray(result.orgs) ? (result.orgs as unknown[]) : []).filter(
     (o): o is { org?: unknown; ok?: unknown } => typeof o === "object" && o !== null,
   );
@@ -162,8 +168,9 @@ export function firstSyncStep(
     if (!on.has(key)) continue; // not enabled now: ignore it
     covered.set(key, (covered.get(key) ?? true) && r.ok === true);
   }
+  if (covered.size === 0) return "current"; // coverage first: e.g. the empty-org run
   if ([...covered.values()].some((ok) => !ok)) return "attention";
-  if (covered.size === 0) return "current"; // e.g. the empty-org run
+  if (result.error !== null && result.error !== undefined) return "attention";
   if (result.ok !== true && !anyFailed) return "attention";
   return covered.size === on.size ? "done" : "current";
 }
@@ -171,15 +178,20 @@ export function firstSyncStep(
 /**
  * First-run stepper (U7): gh check, org pick, first sync. Inputs are the
  * outputs of the existing status pieces (ghPanel state/title, the stored
- * enabled orgs and the sync run's phase/result/headline).
+ * enabled orgs, the live run's phase/headline and the last finished run's
+ * result/headline).
  */
 export function firstRunSteps(input: {
   ghState?: string | null;
   ghTitle?: string | null;
   enabledLogins?: readonly unknown[] | null;
   runPhase?: string | null;
+  /** The last finished run's result (kept while a later run is in flight). */
   runResult?: RunResultIn | null;
+  /** The live run's headline (Syncing n/N, stalled message, ...). */
   runHeadline?: string | null;
+  /** The last finished run's headline (Synced at hh:mm, Sync failed ...). */
+  finishedHeadline?: string | null;
 }): Step[] {
   const i = typeof input === "object" && input !== null ? input : {};
   const ghDone = i.ghState === "ok";
@@ -190,15 +202,11 @@ export function firstRunSteps(input: {
   const orgsDone = n > 0;
   const sync = firstSyncStep(logins, i.runPhase, i.runResult);
   const text = (v: unknown, d: string) => (typeof v === "string" && v ? v : d);
-  const state = (done: boolean, ready: boolean): StepState => (done ? "done" : ready ? "current" : "todo");
-  const syncDetail =
-    sync === "todo"
-      ? "Waiting for an enabled org"
-      : sync === "current"
-        ? i.runPhase === "syncing"
-          ? text(i.runHeadline, "Syncing")
-          : "Waiting for first sync"
-        : text(i.runHeadline, sync === "done" ? "Synced" : "Sync needs attention");
+  let syncDetail: string;
+  if (sync === "todo") syncDetail = "Waiting for an enabled org";
+  else if (sync === "current") syncDetail = i.runPhase === "syncing" ? text(i.runHeadline, "Syncing") : "Waiting for first sync";
+  else if (sync === "attention" && i.runPhase === "stalled") syncDetail = text(i.runHeadline, "Sync needs attention");
+  else syncDetail = text(i.finishedHeadline, sync === "done" ? "Synced" : "Sync needs attention");
   return [
     { id: "gh", title: "Check the GitHub CLI", detail: text(i.ghTitle, "Not checked yet"), state: state(ghDone, true) },
     {
@@ -209,4 +217,8 @@ export function firstRunSteps(input: {
     },
     { id: "sync", title: "First sync", detail: syncDetail, state: sync },
   ];
+}
+
+function state(done: boolean, ready: boolean): StepState {
+  return done ? "done" : ready ? "current" : "todo";
 }
