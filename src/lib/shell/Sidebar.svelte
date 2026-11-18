@@ -2,7 +2,15 @@
   import Icon from "./Icon.svelte";
   import type { GhEntry } from "../status/gh";
 
-  let { gh }: { gh: GhEntry } = $props();
+  let {
+    gh,
+    view = "inbox",
+    onNavigate = () => {},
+  }: {
+    gh: GhEntry;
+    view?: "inbox" | "status";
+    onNavigate?: (v: "inbox" | "status") => void;
+  } = $props();
 
   // Static entries from DESIGN.md "Inbox anatomy"; not wired yet.
   const NAV = [
@@ -18,7 +26,19 @@
 <nav class="sidebar" aria-label="Primary">
   <div class="group">
     {#each NAV as n, i (n.label)}
-      <a href="#/" class="item" class:current={i === 0} aria-current={i === 0 ? "page" : undefined}>
+      {@const current = i === 0 && view === "inbox"}
+      <a
+        href="#/"
+        class="item"
+        class:current
+        aria-current={current ? "page" : undefined}
+        onclick={(e) => {
+          if (i === 0) {
+            e.preventDefault();
+            onNavigate("inbox");
+          }
+        }}
+      >
         <Icon name={n.icon} />{n.label}
       </a>
     {/each}
@@ -29,9 +49,15 @@
   </div>
   <div class="group bottom">
     <a href="#/" class="item"><Icon name="gear" />Settings<kbd>⌘,</kbd></a>
-    <div class="gh tone-{gh.tone}" data-testid="gh-status">
-      <span class="glyph"><Icon name={GH_ICON[gh.tone]} size={13} /></span>{gh.label}
-    </div>
+    <button
+      type="button"
+      class="gh tone-{gh.tone}"
+      class:current={view === "status"}
+      data-testid="gh-status"
+      aria-label="Open sync and gh status"
+      aria-current={view === "status" ? "page" : undefined}
+      onclick={() => onNavigate("status")}
+    ><span class="glyph"><Icon name={GH_ICON[gh.tone]} size={13} /></span>{gh.label}</button>
   </div>
 </nav>
 
@@ -100,13 +126,23 @@
     color: var(--text-2);
   }
   .gh {
+    border: 0;
+    background: transparent;
+    border-radius: var(--r-md);
+    cursor: pointer;
+    text-align: left;
     display: flex;
     align-items: center;
     gap: var(--s-2);
-    padding: var(--s-2) 10px 0;
+    padding: var(--s-2) 10px var(--s-1);
     font: var(--t-body);
     font-size: 11.5px;
     color: var(--muted);
+  }
+  .gh:hover,
+  .gh.current {
+    background: var(--hover);
+    color: var(--text-2);
   }
   .glyph {
     display: inline-flex;

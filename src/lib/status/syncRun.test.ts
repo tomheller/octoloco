@@ -1,0 +1,193 @@
+// S9 / U19 (#41): the live sync run reducer and its display.
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_STALE_MS,
+  STRAGGLER_MS,
+  initialSyncRun,
+  syncRunReducer,
+  syncRunView,
+  type SyncRunAction,
+  type SyncRunState,
+} from "./syncRun";
+
+const utc = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+const T0 = Date.UTC(2026, 10, 18, 14, 0);
+
+const prog = (org: unknown, done: unknown, total: unknown, at: number, extra: Record<string, unknown> = {}): SyncRunAction => ({
+  type: "progress",
+  payload: { org, done, total, prs: 1, failed: 0, error: null, ...extra },
+  at,
+});
+const doneEv = (orgs: unknown[], at: number, extra: Record<string, unknown> = {}): SyncRunAction => ({
+  type: "done",
+  payload: { ok: true, started_at: "2026-11-18T14:00:00Z", finished_at: "2026-11-18T14:01:00Z", error: null, orgs, ...extra },
+  at,
+});
+const org = (name: string, ok = true, error: unknown = null, prs = 3) => ({ org: name, ok, prs, error });
+const fold = (actions: SyncRunAction[], s: SyncRunState = initialSyncRun) => actions.reduce(syncRunReducer, s);
+const view = (s: SyncRunState) => syncRunView(s, utc);
+
+// --- U17 clause 3 (#41): progress events drive Syncing n/N ---
+describe("U17 clause 3 (#41): progress drives Syncing n/N", () => {
+  const table: Array<[string, SyncRunAction[], string]> = [
+    ["idle before any event", [], "No sync this session yet."],
+    ["first progress", [prog("acme", 1, 3, T0)], "Syncing 1/3"],
+    ["second progress", [prog("acme", 1, 3, T0), prog("beta", 2, 3, T0 + 1)], "Syncing 2/3"],
+    ["N/N before done stays syncing", [prog("a", 1, 2, T0), prog("b", 2, 2, T0 + 1)], "Syncing 2/2"],
+    ["duplicate progress is idempotent", [prog("acme", 1, 3, T0), prog("acme", 1, 3, T0 + 1)], "Syncing 1/3"],
+    ["out-of-order progress never goes backwards", [prog("b", 2, 3, T0), prog("a", 1, 3, T0 + 1)], "Syncing 2/3"],
+    ["n > N clamps to N", [prog("a", 9, 3, T0)], "Syncing 3/3"],
+    ["NaN counts fall back to orgs seen", [prog("a", NaN, NaN, T0), prog("b", NaN, NaN, T0 + 1)], "Syncing"],
+    ["NaN done with a total uses orgs seen", [prog("a", NaN, 4, T0), prog("b", "x", 4, T0 + 1)], "Syncing 2/4"],
+    ["negative counts", [prog("a", -1, 3, T0)], "Syncing 1/3"],
+    ["huge total is ignored", [prog("a", 1, 1e12, T0)], "Syncing"],
+    ["later valid total replaces a bad one", [prog("a", 1, -1, T0), prog("b", 2, 5, T0 + 1)], "Syncing 2/5"],
+  ];
+  it.each(table)("%s", (_n, actions, headline) => {
+    expect(view(fold(actions)).headline).toBe(headline);
+  });
+});
+
+// --- U17 clause 3 (#41): the done event lists each org with its error code only ---
+describe("U17 clause 3 (#41): done lists each org's result", () => {
+  it("lists ok orgs with PR counts and failed orgs with their typed code", () => {
+    const s = fold([
+      prog("acme", 1, 3, T0),
+      doneEv([org("acme"), org("lumen-labs", false, "Forbidden"), org("beta", false, "RateLimited")], T0 + 10, { ok: false }),
+    ]);
+    const v = view(s);
+    expect(v.headline).toBe("Synced at 14:01: 2 of 3 orgs failed");
+    expect(v.tone).toBe("attn");
+    expect(v.rows).toEqual([
+      { org: "acme", ok: true, prs: 3, error: null },
+      { org: "lumen-labs", ok: false, prs: 0, error: "Forbidden" },
+      { org: "beta", ok: false, prs: 0, error: "RateLimited" },
+    ]);
+  });
+
+  it("all ok", () => {
+    const v = view(fold([doneEv([org("acme")], T0)]));
+    expect(v.headline).toBe("Synced at 14:01");
+    expect(v.tone).toBe("ok");
+  });
+
+  it("a run-level error shows its code", () => {
+    expect(view(fold([doneEv([], T0, { ok: false, error: "Database" })])).headline).toBe("Sync failed at 14:01 (Database)");
+  });
+
+  it.each([
+    ["unknown code", "Kaboom", "Unknown"],
+    ["raw text", "error: HTTP 403 for https://api.github.com?token=ghp_x", "Unknown"],
+    ["object code", { Code: "Forbidden" }, "Forbidden"],
+    ["failed without a code", null, "Unknown"],
+  ])("org error: %s -> %s", (_n, err, want) => {
+    const v = view(fold([doneEv([org("acme", false, err)], T0, { ok: false })]));
+    expect(v.rows[0].error).toBe(want);
+    expect(JSON.stringify(v)).not.toContain("ghp_");
+  });
+
+  it("odd org names, duplicates and junk rows are sanitised", () => {
+    const v = view(
+      fold([doneEv([org("acme"), org("acme"), null, 7, org("<img src=x>", false, "Network"), { org: "x", ok: "yes", prs: NaN }], T0)]),
+    );
+    expect(v.rows).toEqual([
+      { org: "acme", ok: true, prs: 3, error: null },
+      { org: "(unnamed org)", ok: false, prs: 0, error: "Network" },
+      { org: "x", ok: false, prs: 0, error: "Unknown" },
+    ]);
+  });
+
+  it("an ok flag with a failed org is still reported as a failure", () => {
+    expect(view(fold([doneEv([org("a", false, "Network")], T0, { ok: true })])).tone).toBe("attn");
+  });
+});
+
+// --- U17 clause 3 (#41): missed, duplicate and out-of-order done events ---
+describe("U17 clause 3 (#41): Syncing never sticks", () => {
+  it("a missed done event stalls after the staleness timeout (injected clock)", () => {
+    let s = fold([prog("a", 1, 3, T0)]);
+    s = syncRunReducer(s, { type: "tick", at: T0 + DEFAULT_STALE_MS - 1 });
+    expect(view(s).headline).toBe("Syncing 1/3");
+    s = syncRunReducer(s, { type: "tick", at: T0 + DEFAULT_STALE_MS });
+    expect(s.phase).toBe("stalled");
+    expect(view(s).headline).toBe("No sync update since 14:00; the run may have stopped.");
+  });
+
+  it("a custom staleMs is honoured; bad values fall back to the default", () => {
+    const s = fold([prog("a", 1, 3, T0)]);
+    expect(syncRunReducer(s, { type: "tick", at: T0 + 1000, staleMs: 1000 }).phase).toBe("stalled");
+    expect(syncRunReducer(s, { type: "tick", at: T0 + 1000, staleMs: NaN }).phase).toBe("syncing");
+    expect(syncRunReducer(s, { type: "tick", at: T0 + 1000, staleMs: -5 }).phase).toBe("syncing");
+  });
+
+  it("each progress resets the staleness clock", () => {
+    let s = fold([prog("a", 1, 3, T0), prog("b", 2, 3, T0 + DEFAULT_STALE_MS - 10)]);
+    s = syncRunReducer(s, { type: "tick", at: T0 + DEFAULT_STALE_MS + 10 });
+    expect(s.phase).toBe("syncing");
+  });
+
+  it("a stalled run resumes on progress and finishes on done", () => {
+    let s = fold([prog("a", 1, 3, T0), { type: "tick", at: T0 + DEFAULT_STALE_MS }]);
+    expect(s.phase).toBe("stalled");
+    s = syncRunReducer(s, prog("b", 2, 3, T0 + DEFAULT_STALE_MS + 1));
+    expect(view(s).headline).toBe("Syncing 2/3");
+    s = syncRunReducer(s, doneEv([org("a"), org("b"), org("c")], T0 + DEFAULT_STALE_MS + 2));
+    expect(s.phase).toBe("done");
+  });
+
+  it("ticks never stall an idle or done run", () => {
+    expect(syncRunReducer(initialSyncRun, { type: "tick", at: T0 + 1e9 }).phase).toBe("idle");
+    const d = fold([doneEv([org("a")], T0)]);
+    expect(syncRunReducer(d, { type: "tick", at: T0 + 1e9 }).phase).toBe("done");
+  });
+
+  it("a duplicate done is harmless", () => {
+    const once = fold([prog("a", 1, 1, T0), doneEv([org("a")], T0 + 1)]);
+    const twice = syncRunReducer(once, doneEv([org("a")], T0 + 2));
+    expect(view(twice)).toEqual(view(once));
+  });
+
+  it("a straggling progress after done (same run) does not restart Syncing", () => {
+    const s = fold([prog("a", 1, 2, T0), doneEv([org("a"), org("b")], T0 + 10), prog("b", 2, 2, T0 + 20)]);
+    expect(s.phase).toBe("done");
+  });
+
+  it("a progress after the straggler window starts a new run", () => {
+    const s = fold([doneEv([org("a")], T0), prog("a", 1, 4, T0 + STRAGGLER_MS)]);
+    expect(view(s).headline).toBe("Syncing 1/4");
+  });
+
+  it("a progress for a new org right after done starts a new run with fresh counts", () => {
+    const s = fold([prog("a", 2, 2, T0), doneEv([org("a")], T0 + 1), prog("z", 1, 5, T0 + 2)]);
+    expect(view(s).headline).toBe("Syncing 1/5");
+    expect(s.seen).toEqual(["z"]);
+  });
+});
+
+// --- U17 clause 3 (#41): hostile actions ---
+describe("U17 clause 3 (#41): hostile actions never throw", () => {
+  it.each([
+    ["null action", null],
+    ["no time", { type: "progress", payload: { org: "a", done: 1, total: 2 } }],
+    ["NaN time", { type: "tick", at: NaN }],
+    ["payload null", { type: "progress", payload: null, at: T0 }],
+    ["payload string", { type: "done", payload: "boom", at: T0 }],
+    ["unknown type", { type: "explode", payload: {}, at: T0 }],
+  ])("%s leaves the state unchanged", (_n, a) => {
+    expect(syncRunReducer(initialSyncRun, a as SyncRunAction)).toBe(initialSyncRun);
+  });
+
+  it("a null state is treated as idle", () => {
+    expect(syncRunReducer(null as unknown as SyncRunState, prog("a", 1, 2, T0)).phase).toBe("syncing");
+    expect(syncRunView(null as unknown as SyncRunState).headline).toBe("No sync this session yet.");
+  });
+
+  it("a throwing formatter drops the time", () => {
+    const s = fold([doneEv([org("a")], T0)]);
+    expect(
+      syncRunView(s, () => {
+        throw new Error("tz");
+      }).headline,
+    ).toBe("Synced");
+  });
+});
