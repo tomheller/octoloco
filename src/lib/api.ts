@@ -5,7 +5,11 @@
 import {
   commands,
   events,
+  type Bucket,
   type CheckGhError,
+  type InboxError,
+  type InboxRow_Serialize,
+  type InboxTally,
   type GhStatus_Serialize,
   type Org,
   type OrgsError,
@@ -30,6 +34,10 @@ export interface Api {
   refreshOrgs(): Promise<Result<Org[], OrgsError>>;
   /** Enables or disables syncing of one stored org. */
   setOrgEnabled(login: string, enabled: boolean): Promise<Result<null, OrgsError>>;
+  /** One inbox bucket from the local database (never starts gh); repoId null = every repo. */
+  inboxList(bucket: Bucket, repoId: number | null): Promise<Result<InboxRow_Serialize[], InboxError>>;
+  /** Every bucket's count from the local database (never starts gh). */
+  inboxCounts(): Promise<Result<InboxTally, InboxError>>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -56,6 +64,7 @@ const ORGS_CODES: readonly OrgsError[] = [
   "AmbiguousOrg",
   "Database",
 ];
+export const INBOX_CODES: readonly InboxError[] = ["MissingMe", "Database"];
 const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
 
 export function toCode<E extends string>(err: unknown, known: readonly E[]): E | "Unknown" {
@@ -77,6 +86,8 @@ export const tauriApi: Api = {
   listOrgs: () => call(() => commands.listOrgs(), ORGS_CODES),
   refreshOrgs: () => call(() => commands.refreshOrgs(), ORGS_CODES),
   setOrgEnabled: (login, enabled) => call(() => commands.setOrgEnabled(login, enabled), ORGS_CODES),
+  inboxList: (bucket, repoId) => call(() => commands.inboxList(bucket, repoId), INBOX_CODES),
+  inboxCounts: () => call(() => commands.inboxCounts(), INBOX_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
 };

@@ -1,0 +1,365 @@
+// U1 / U3 / U6 (#73): the Inbox screen in jsdom. The App is rendered with the
+// mock Api (no Tauri, no network, no gh); the inbox store loads through the
+// Api wrapper only, and the App's own central keymap is attached to window.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { flushSync } from "svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "../../App.svelte";
+import type { Bucket, InboxError, InboxRow_Serialize, InboxTally } from "../bindings";
+import { createKeymap } from "../keyboard/keymap";
+import { mockApi, type MockApi } from "../shell/mockApi";
+import { inboxRow } from "./fixtures";
+import Inbox from "./Inbox.svelte";
+import { createInboxScreen, type InboxScreenState } from "./screen";
+import { rowKey } from "./virtual";
+
+const NOW = Date.parse("2026-11-18T13:00:00Z"); // fixture rows were updated 3h earlier
+
+const A = inboxRow({
+  node_id: "PR_A",
+  number: 11,
+  title: "Fix login redirect",
+  author_login: "mona",
+  reason: "REVIEW_REQUESTED",
+  ci_state: "FAILURE",
+  review_decision: "CHANGES_REQUESTED",
+  additions: 10,
+  deletions: 2,
+});
+const P = inboxRow({
+  node_id: "PR_P",
+  number: 12,
+  title: "Pinned rollout",
+  reason: "MENTIONED",
+  pinned: true,
+  ci_state: null,
+  review_decision: null,
+  additions: null,
+  deletions: null,
+});
+const W = inboxRow({ node_id: "PR_W", number: 13, title: "Waiting on reviewers", reason: "AWAITING_REVIEWERS", bucket: "WAITING" });
+const D = inboxRow({ node_id: "PR_D", number: 14, title: "Merged last week", reason: "READY_TO_MERGE" });
+
+const TALLY: InboxTally = { needs_me: 5, pinned: 1, waiting: 1, done: 1 };
+
+function seeded(rows: Partial<Record<Bucket, InboxRow_Serialize[]>> = { NeedsMe: [A, P], Pinned: [P], Waiting: [W], Done: [D] }, tally: InboxTally = TALLY): MockApi {
+  const api = mockApi();
+  api.inbox = { rows, tally };
+  return api;
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+const DONE = { ok: true, started_at: "2026-11-18T14:00:00Z", finished_at: "2026-11-18T14:01:00Z", error: null, orgs: [] };
+
+const listbox = () => screen.getByRole("listbox", { name: "Inbox" });
+const options = () => screen.queryAllByRole("option");
+const optionKeys = () => options().map((o) => o.dataset.key);
+const selectedKeys = () => options().filter((o) => o.getAttribute("aria-selected") === "true").map((o) => o.dataset.key);
+const focusedKey = () => {
+  const id = listbox().getAttribute("aria-activedescendant");
+  return id ? document.getElementById(id)?.dataset.key ?? null : null;
+};
+const press = (key: string, target: Element | Document | Window = document.body) => {
+  fireEvent.keyDown(target, { key });
+  flushSync();
+};
+
+async function renderApp(api: MockApi) {
+  render(App, { api });
+  await waitFor(() => expect(screen.queryByTestId("inbox-loading")).toBeNull());
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+// --- U1 clause 1 (#73): loads through the wrapper, renders sections, chips, headline ---
+describe("U1 clause 1 (#73): Inbox loads each bucket and the tally through the Api wrapper", () => {
+  it("clause 1: calls inbox_list for each of the four buckets and inbox_counts through the wrapper, nothing else", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const api = seeded();
+    await renderApp(api);
+    expect([...api.calls.inboxList].sort()).toEqual(
+      ([["Done", null], ["NeedsMe", null], ["Pinned", null], ["Waiting", null]] as const).map((x) => [...x]),
+    );
+    expect(api.calls.inboxCounts).toBe(1);
+    expect(api.calls.refresh).toBe(0); // loading the inbox never starts a sync
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("clause 1: the screen modules import only types from the bindings and never Tauri, so only the Api wrapper is called", () => {
+    for (const f of ["./screen.ts", "./Inbox.svelte", "./InboxDetail.svelte", "./rowMeta.ts"]) {
+      const src = readFileSync(fileURLToPath(new URL(f, import.meta.url)), "utf8");
+      expect(src).not.toMatch(/@tauri-apps/);
+      expect(src).not.toMatch(/\bcommands\b\s*[.,}]/);
+      for (const m of src.matchAll(/import\s+(type\s+)?[^;]*from\s+"([^"]*bindings)"/g)) expect(m[1]).toBe("type ");
+    }
+  });
+
+  it("clause 1: renders only what the wrapper returned: one option per returned row, ids from the lists", async () => {
+    const api = seeded();
+    await renderApp(api);
+    // Waiting and Done start collapsed: their headers show, their rows do not.
+    expect(optionKeys()).toEqual([rowKey("NeedsMe", "PR_A"), rowKey("NeedsMe", "PR_P"), rowKey("Pinned", "PR_P")]);
+    // A sync-done refresh re-reads the wrapper and shows only the new lists.
+    api.inbox = { rows: { NeedsMe: [A] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+    api.emitDone(DONE);
+    await waitFor(() => expect(optionKeys()).toEqual([rowKey("NeedsMe", "PR_A")]));
+    expect(screen.queryByText("Pinned rollout")).toBeNull();
+  });
+
+  it("clause 1: sections in order with tally counts, reason chips with icon + label + tokens, N left from the tally", async () => {
+    await renderApp(seeded());
+    const headers = screen.getAllByTestId("section-header");
+    expect(headers.map((h) => h.dataset.section)).toEqual(["NeedsMe", "Pinned", "Waiting", "Done"]);
+    expect(headers.map((h) => within(h).getByTestId("section-count").textContent)).toEqual(["5", "1", "1", "1"]);
+    expect(headers.map((h) => within(h).getByRole("button").getAttribute("aria-expanded"))).toEqual(["true", "true", "false", "false"]);
+
+    const head = screen.getByTestId("inbox-headline");
+    expect(head.dataset.kind).toBe("left");
+    expect(head.textContent?.replace(/\s+/g, " ").trim()).toBe("5 left"); // tally, not the 2 listed rows
+    expect(screen.queryByTestId("inbox-zero")).toBeNull();
+
+    const a = options().find((o) => o.dataset.key === rowKey("NeedsMe", "PR_A"))!;
+    const chip = within(a).getByTestId("reason-chip");
+    expect(chip.textContent?.trim()).toBe("Review requested");
+    expect(chip.dataset.icon).toBe("eye");
+    expect(chip.querySelector("svg path")?.getAttribute("d")).toBeTruthy();
+    expect(chip.getAttribute("style")).toContain("var(--needs-bg)");
+    expect(chip.getAttribute("style")).toContain("var(--needs-fg)");
+    expect(chip.getAttribute("style")).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(within(a).getByTestId("row-ref").textContent).toBe("acme/app#11");
+    expect(within(a).getByTestId("row-title").textContent).toBe("Fix login redirect");
+    expect(within(a).getByTestId("row-author").textContent).toBe("mona");
+    const ci = within(a).getByTestId("row-ci");
+    expect([ci.dataset.state, ci.textContent]).toEqual(["fail", "CI failing"]); // shape + text, not colour alone
+    const rv = within(a).getByTestId("row-review");
+    expect([rv.dataset.state, rv.textContent]).toEqual(["changes", "Changes requested"]);
+    expect(within(a).getByTestId("row-add").textContent).toBe("+10");
+    expect(within(a).getByTestId("row-del").textContent).toBe("−2");
+
+    // A row without stored CI / review / diff shows the no-CI dash and nothing else.
+    const p = options().find((o) => o.dataset.key === rowKey("NeedsMe", "PR_P"))!;
+    expect(within(p).getByTestId("row-ci").dataset.state).toBe("none");
+    expect(within(p).queryByTestId("row-review")).toBeNull();
+    expect(within(p).queryByTestId("row-add")).toBeNull();
+    expect(within(p).getByTestId("reason-chip").textContent?.trim()).toBe("Mentioned");
+  });
+
+  it("clause 1: a pinned PR appears in Pinned and in Needs me, as two rows with one selection", async () => {
+    await renderApp(seeded());
+    const copies = options().filter((o) => o.dataset.id === "PR_P");
+    expect(copies.map((o) => o.dataset.key)).toEqual([rowKey("NeedsMe", "PR_P"), rowKey("Pinned", "PR_P")]);
+    await fireEvent.click(within(copies[1]).getByTestId("row-title"));
+    expect(selectedKeys()).toEqual([rowKey("NeedsMe", "PR_P"), rowKey("Pinned", "PR_P")]);
+  });
+
+  it("clause 1: collapsed Waiting and Done expand from their header and show their rows", async () => {
+    await renderApp(seeded());
+    const waiting = screen.getAllByTestId("section-header").find((h) => h.dataset.section === "Waiting")!;
+    await fireEvent.click(within(waiting).getByRole("button"));
+    expect(optionKeys()).toContain(rowKey("Waiting", "PR_W"));
+    expect(within(options().find((o) => o.dataset.id === "PR_W")!).getByTestId("reason-chip").textContent?.trim()).toBe("Awaiting reviewers");
+  });
+
+  it("clause 1 (U6): at inbox zero the headline says Inbox zero and the Needs me section shows the empty state", async () => {
+    await renderApp(seeded({ Pinned: [P] }, { needs_me: 0, pinned: 1, waiting: 0, done: 0 }));
+    expect(screen.getByTestId("inbox-headline").dataset.kind).toBe("inbox-zero");
+    expect(screen.getByTestId("inbox-headline").textContent).toBe("Inbox zero");
+    const zero = screen.getByTestId("inbox-zero");
+    expect(zero.textContent).toMatch(/Nothing needs you right now/);
+    // The empty state sits right under the Needs me header, before Pinned.
+    const order = [...listbox().querySelectorAll("[data-key]")].map((e) => (e as HTMLElement).dataset.key);
+    expect(order.slice(0, 3)).toEqual(["section:NeedsMe", "empty:NeedsMe", "section:Pinned"]);
+    expect(optionKeys()).toEqual([rowKey("Pinned", "PR_P")]);
+  });
+});
+
+// --- U1 clause 2 (#73): j/k across sections, Enter opens once, selection survives refresh ---
+describe("U1 clause 2 (#73): keyboard selection with the central keymap on window", () => {
+  it("clause 2: j and k move the selection across sections, skipping headers", async () => {
+    await renderApp(seeded());
+    press("j");
+    expect(focusedKey()).toBe(rowKey("NeedsMe", "PR_A"));
+    expect(selectedKeys()).toEqual([rowKey("NeedsMe", "PR_A")]);
+    press("j");
+    expect(focusedKey()).toBe(rowKey("NeedsMe", "PR_P"));
+    press("j"); // over the Pinned header into the next section
+    expect(focusedKey()).toBe(rowKey("Pinned", "PR_P"));
+    expect(selectedKeys()).toEqual([rowKey("NeedsMe", "PR_P"), rowKey("Pinned", "PR_P")]);
+    press("j"); // clamped at the end (Waiting and Done are collapsed)
+    expect(focusedKey()).toBe(rowKey("Pinned", "PR_P"));
+    press("k");
+    press("k");
+    expect(focusedKey()).toBe(rowKey("NeedsMe", "PR_A"));
+    expect(selectedKeys()).toEqual([rowKey("NeedsMe", "PR_A")]);
+  });
+
+  it("clause 2: Enter opens the detail slot for the selected PR, title and url as text (App keymap)", async () => {
+    await renderApp(seeded());
+    expect(screen.queryByTestId("detail-title")).toBeNull();
+    press("j");
+    press("Enter", listbox());
+    const slot = screen.getByTestId("detail-slot");
+    expect(slot.dataset.id).toBe("PR_A");
+    expect(within(slot).getByTestId("detail-title").textContent).toBe("Fix login redirect");
+    expect(within(slot).getByTestId("detail-url").textContent).toBe(A.url);
+    expect(slot.querySelector("a")).toBeNull();
+  });
+
+  it("clause 2: Enter opens exactly once per press with the real keymap attached to window", async () => {
+    const km = createKeymap({ platform: "other" });
+    const detach = km.attach(window);
+    const opened: string[] = [];
+    const store = createInboxScreen(seeded());
+    await store.refresh();
+    render(Inbox, { inbox: store.state, keymap: km, now: NOW, viewportHeight: 600, onopen: (id: string) => opened.push(id) });
+    press("j");
+    press("Enter", listbox());
+    expect(opened).toEqual(["PR_A"]);
+    press("Enter", listbox());
+    expect(opened).toEqual(["PR_A", "PR_A"]);
+    press("j");
+    press("Enter", document.body);
+    expect(opened).toEqual(["PR_A", "PR_A", "PR_P"]);
+    detach();
+    km.dispose();
+  });
+
+  it("clause 2: the selection survives a refresh of the same data (same PR ids)", async () => {
+    const api = seeded();
+    await renderApp(api);
+    press("j");
+    press("j");
+    press("j");
+    expect(focusedKey()).toBe(rowKey("Pinned", "PR_P"));
+    api.emitDone(DONE);
+    await waitFor(() => expect(api.calls.inboxCounts).toBe(2));
+    await waitFor(() => expect(optionKeys().length).toBe(3));
+    expect(focusedKey()).toBe(rowKey("Pinned", "PR_P"));
+    expect(selectedKeys()).toEqual([rowKey("NeedsMe", "PR_P"), rowKey("Pinned", "PR_P")]);
+  });
+
+  it("clause 2: the selection follows the PR, not the index, when the same PRs come back reordered", async () => {
+    const api = seeded();
+    await renderApp(api);
+    press("j");
+    expect(selectedKeys()).toEqual([rowKey("NeedsMe", "PR_A")]);
+    api.inbox = { ...api.inbox, rows: { ...api.inbox.rows, NeedsMe: [P, A] } };
+    api.emitDone(DONE);
+    await waitFor(() => expect(optionKeys()[0]).toBe(rowKey("NeedsMe", "PR_P")));
+    expect(selectedKeys()).toEqual([rowKey("NeedsMe", "PR_A")]);
+    expect(focusedKey()).toBe(rowKey("NeedsMe", "PR_A"));
+    press("Enter", listbox());
+    expect(screen.getByTestId("detail-slot").dataset.id).toBe("PR_A");
+  });
+});
+
+// --- U1 clause 3 (#73): error codes over last good data; loading vs empty ---
+describe("U1 clause 3 (#73): InboxError codes as code-based messages; loading and empty are distinct", () => {
+  const HOSTILE = "SQLITE_ERROR near users: token ghp_SECRET <img src=x onerror=alert(1)>";
+
+  it("clause 3: a failed refresh shows the code's message over the last good data", async () => {
+    const api = seeded();
+    await renderApp(api);
+    expect(optionKeys().length).toBe(3);
+    api.inboxListImpl = async () => ({ error: "Database" as InboxError });
+    api.emitDone(DONE);
+    const banner = await screen.findByTestId("inbox-error");
+    expect(banner.dataset.code).toBe("Database");
+    expect(banner.textContent).toMatch(/Couldn't read the local database/);
+    expect(banner.textContent).toMatch(/Code: Database/);
+    // Last good data still on screen.
+    expect(optionKeys()).toEqual([rowKey("NeedsMe", "PR_A"), rowKey("NeedsMe", "PR_P"), rowKey("Pinned", "PR_P")]);
+    expect(screen.getByTestId("inbox-headline").textContent?.replace(/\s+/g, " ").trim()).toBe("5 left");
+    // The next good refresh clears the error.
+    api.inboxListImpl = async (b) => ({ ok: api.inbox.rows[b] ?? [] });
+    api.emitDone(DONE);
+    await waitFor(() => expect(screen.queryByTestId("inbox-error")).toBeNull());
+  });
+
+  it("clause 3: MissingMe on first load shows its message and no inbox-zero, not an empty inbox", async () => {
+    const api = seeded();
+    api.inboxCountsImpl = async () => ({ error: "MissingMe" as InboxError });
+    await renderApp(api);
+    const banner = await screen.findByTestId("inbox-error");
+    expect(banner.dataset.code).toBe("MissingMe");
+    expect(banner.textContent).toMatch(/No GitHub account yet/);
+    expect(screen.queryByTestId("inbox-zero")).toBeNull();
+    expect(screen.queryByTestId("inbox-headline")).toBeNull();
+    expect(screen.queryByTestId("inbox-loading")).toBeNull();
+  });
+
+  it("clause 3: hostile error text (returned or thrown) never reaches the DOM; it shows as Unknown", async () => {
+    const api = seeded();
+    await renderApp(api);
+    api.inboxListImpl = async () => ({ error: HOSTILE as unknown as InboxError });
+    api.emitDone(DONE);
+    await waitFor(() => expect(screen.getByTestId("inbox-error").dataset.code).toBe("Unknown"));
+    expect(document.body.innerHTML).not.toContain("ghp_SECRET");
+    expect(document.body.textContent).not.toContain("SQLITE_ERROR");
+
+    api.inboxListImpl = async (b) => ({ ok: api.inbox.rows[b] ?? [] });
+    api.inboxCountsImpl = async () => {
+      throw new Error(HOSTILE);
+    };
+    api.emitDone(DONE);
+    await waitFor(() => expect(api.calls.inboxCounts).toBe(3));
+    await waitFor(() => expect(screen.getByTestId("inbox-error").dataset.code).toBe("Unknown"));
+    expect(document.body.innerHTML).not.toContain("ghp_SECRET");
+    expect(document.body.innerHTML).not.toContain("onerror");
+    expect(optionKeys().length).toBe(3); // still the last good data
+  });
+
+  it("clause 3: loading shows a loading state, never the empty inbox; an empty load then shows inbox zero", async () => {
+    const api = seeded({}, { needs_me: 0, pinned: 0, waiting: 0, done: 0 });
+    const gate = deferred<void>();
+    const counts = api.inboxCountsImpl;
+    api.inboxCountsImpl = async () => {
+      await gate.promise;
+      return counts();
+    };
+    render(App, { api });
+    const loading = await screen.findByTestId("inbox-loading");
+    expect(loading.getAttribute("role")).toBe("status");
+    expect(screen.queryByTestId("inbox-zero")).toBeNull();
+    expect(screen.queryByTestId("inbox-headline")).toBeNull();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    gate.resolve();
+    await screen.findByTestId("inbox-zero");
+    expect(screen.queryByTestId("inbox-loading")).toBeNull();
+    expect(screen.getByTestId("inbox-headline").dataset.kind).toBe("inbox-zero");
+  });
+
+  it("clause 3: a component given an error state with no data renders the message only", () => {
+    const st: InboxScreenState = { status: "error", data: null, error: "Database" };
+    render(Inbox, { inbox: st, now: NOW, viewportHeight: 600 });
+    expect(screen.getByRole("alert").dataset.code).toBe("Database");
+    expect(screen.queryByTestId("inbox-loading")).toBeNull();
+    expect(screen.queryByTestId("inbox-zero")).toBeNull();
+  });
+});
+
+// --- U3 (#73): the inbox fills the shell's main slot with list + detail slot ---
+describe("U3 (#73): inbox mounted in the shell", () => {
+  it("U3: the default view after onboarding is the inbox, with list and detail slot in the main slot", async () => {
+    await renderApp(seeded());
+    const main = screen.getByRole("main");
+    expect(within(main).getByRole("heading", { name: "Inbox" })).toBeTruthy();
+    expect(within(main).getByRole("listbox", { name: "Inbox" })).toBeTruthy();
+    expect(within(main).getByRole("complementary", { name: "Pull request detail" })).toBeTruthy();
+  });
+
+  it("U3: row ages come from remote_updated_at through the pure formatter", async () => {
+    const store = createInboxScreen(seeded());
+    await store.refresh();
+    render(Inbox, { inbox: store.state, now: NOW, viewportHeight: 600 });
+    const a = options().find((o) => o.dataset.key === rowKey("NeedsMe", "PR_A"))!;
+    expect(within(a).getByTestId("row-age").textContent).toBe("3h");
+  });
+});
