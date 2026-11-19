@@ -928,3 +928,342 @@ async fn h2_c3_fake_gh_failures_map_to_typed_errors() {
     let _ = std::fs::remove_dir(&empty);
     assert_eq!(got, Err(GhError::GhMissing));
 }
+
+// --- H2 clause 1 (#75): on a non-zero gh exit the partial-body path accepts only a JSON object carrying an errors array; any other JSON object (errors absent, null, a string or an object) is a typed failure from stderr, never data ---
+
+const BAD_GATEWAY: &str = "gh: HTTP 502: Bad Gateway (https://api.github.com/graphql)\n";
+
+/// Bodies a mutated "any JSON object" rule would hand on as data: each is
+/// a valid answer for `[OPEN]` apart from its `errors` field.
+fn bodies_without_an_errors_array() -> Vec<(&'static str, Value)> {
+    let data = json!({"c0": open_pr(OPEN)});
+    vec![
+        ("absent", json!({"data": data.clone()})),
+        ("null", json!({"data": data.clone(), "errors": null})),
+        ("string", json!({"data": data.clone(), "errors": "boom"})),
+        (
+            "object",
+            json!({"data": data.clone(), "errors": {"message": "boom"}}),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn h2_c1_nonzero_exit_with_an_object_lacking_an_errors_array_is_a_typed_failure() {
+    for (tag, body) in bodies_without_an_errors_array() {
+        let fake = FakeGh::new(&format!("noerrs-{tag}"), &body.to_string(), BAD_GATEWAY, 1);
+        let c = PathClient { env: fake.env() };
+        let got = fetch_closures(&c, &[OPEN]).await;
+        // Classified from stderr exactly like any failed gh call.
+        assert_eq!(
+            got,
+            Err(GhError::Network(
+                "gh: http 502: bad gateway (https://api.github.com/graphql)".into()
+            )),
+            "errors {tag}: {body}"
+        );
+        assert_eq!(fake.calls(), vec![expected_argv(&[OPEN])], "{tag}");
+        // The raw path agrees: no value comes back at all.
+        let raw = client::real_graphql_partial("query { x }", &[], fake.env()).await;
+        assert!(matches!(raw, Err(GhError::Network(_))), "{tag}: {raw:?}");
+    }
+}
+
+#[tokio::test]
+async fn h2_c1_controls_the_same_body_on_exit_0_is_data_and_an_errors_array_on_exit_1_is_kept() {
+    // Exit 0: the errors-less body is a normal answer, so the failure above
+    // comes from the non-zero-exit rule, not from the body.
+    let (_, body) = bodies_without_an_errors_array().remove(0);
+    let fake = FakeGh::ok("noerrs-exit0", &body.to_string());
+    let got = fetch_closures(&PathClient { env: fake.env() }, &[OPEN]).await;
+    assert_eq!(
+        got.map(|v| v[0].closure.clone()),
+        Ok(found(PrState::Open, None, None))
+    );
+    // Exit 1 with a real errors array: the body is handed on for parsing.
+    let partial = json!({"data": {"c0": Value::Null},
+        "errors": [{"type": "NOT_FOUND", "path": ["c0"], "message": "x"}]});
+    let fake = FakeGh::new("errs-array-exit1", &partial.to_string(), BAD_GATEWAY, 1);
+    let got = fetch_closures(&PathClient { env: fake.env() }, &[OPEN]).await;
+    assert_eq!(got.map(|v| v[0].closure.clone()), Ok(Closure::NotFound));
+}
+
+// --- S11 clause 2 (#75): the fixtures README states plainly that closure_batch.json was written by hand to GitHub's response shape and not recorded live, and gives the recording steps as an argument array ---
+
+fn readme_closure_section() -> String {
+    let text = std::fs::read_to_string("tests/fixtures/README.md").unwrap();
+    let start = text
+        .find("## PR closure state by node id")
+        .expect("closure section");
+    let rest = &text[start + 2..];
+    let end = rest.find("\n## ").unwrap_or(rest.len());
+    text[start..start + 2 + end].to_string()
+}
+
+#[test]
+fn s11_c2_readme_says_closure_batch_was_written_by_hand_not_recorded_live() {
+    let s = readme_closure_section();
+    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        flat.contains("`closure_batch.json` was WRITTEN BY HAND to GitHub's response shape"),
+        "{flat}"
+    );
+    assert!(flat.contains("It was NOT recorded live"), "{flat}");
+    // No sentence claims the committed file was recorded or sanitized.
+    for claim in [
+        "was recorded from",
+        "is sanitized",
+        "committed file is sanitized",
+    ] {
+        assert!(!flat.contains(claim), "README still claims: {claim}");
+    }
+    // The hand-written rate-limit fixtures are labelled the same way.
+    for f in [
+        "closure_rate_limited.json",
+        "closure_rate_limited_reset.json",
+    ] {
+        assert!(flat.contains(f), "{f}");
+    }
+    assert!(flat.contains("are also WRITTEN BY HAND, not recorded live"));
+}
+
+/// Read the bracketed recording array: each element is `"lit"` or
+/// `"lit" + NAME`, with NAME substituted from `names`.
+fn readme_argv(section: &str, names: &HashMap<&str, String>) -> Vec<String> {
+    let open = section.find("\n    [").expect("indented argument array") + 5;
+    let close = open + section[open..].find(']').expect("array end");
+    section[open + 1..close]
+        .split(',')
+        .map(|el| {
+            let el = el.trim();
+            let (lit, var) = match el.split_once('+') {
+                Some((l, v)) => (l.trim(), Some(v.trim())),
+                None => (el, None),
+            };
+            assert!(
+                lit.len() >= 2 && lit.starts_with('"') && lit.ends_with('"'),
+                "element is not a quoted string: {el}"
+            );
+            let mut s = lit[1..lit.len() - 1].to_string();
+            if let Some(v) = var {
+                s.push_str(names.get(v).unwrap_or_else(|| panic!("unknown {v}")));
+            }
+            s
+        })
+        .collect()
+}
+
+#[test]
+fn s11_c2_readme_recording_steps_are_the_exact_gh_argument_array() {
+    let s = readme_closure_section();
+    let names: HashMap<&str, String> = [
+        ("closure_query(4)", closure_query(4).unwrap()),
+        ("ID_OPEN", OPEN.to_string()),
+        ("ID_MERGED", MERGED.to_string()),
+        ("ID_CLOSED", CLOSED.to_string()),
+        ("ID_DELETED", GONE.to_string()),
+    ]
+    .into();
+    // The README array, filled in, is the argv the real path spawns.
+    assert_eq!(readme_argv(&s, &names), expected_argv(&IDS));
+    assert!(allowlist::check(&readme_argv(&s, &names)).is_ok());
+    // Argument array, never a shell line.
+    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("Record with an argument array, never a shell string"));
+    for shell in ["gh api graphql", "$ gh", "| ", "> closure"] {
+        assert!(!s.contains(shell), "shell-line form in README: {shell}");
+    }
+}
+
+// --- H2 clause 3 (#75): RateLimited from the closure path carries the reset when the body provides one (a strict resetAt DateTime) and zero otherwise, proved with a fixture with and without a reset ---
+
+/// 2026-11-19T15:00:00Z, the reset in closure_rate_limited_reset.json.
+const FIXTURE_RESET: i64 = 1_795_100_400;
+
+fn rate_fixture(name: &str) -> String {
+    std::fs::read_to_string(format!("tests/fixtures/{name}")).unwrap()
+}
+
+#[test]
+fn h2_c3_rate_limited_fixture_without_a_reset_reads_zero() {
+    let v: Value = serde_json::from_str(&rate_fixture("closure_rate_limited.json")).unwrap();
+    // GitHub's shape: a type and a message, no reset anywhere.
+    assert_eq!(v["errors"][0]["type"], "RATE_LIMITED");
+    assert!(v.get("data").is_none());
+    assert_eq!(
+        parse_closures(&[OPEN], &v),
+        Err(GhError::RateLimited { reset: 0 })
+    );
+}
+
+#[test]
+fn h2_c3_rate_limited_fixture_with_a_reset_carries_it_as_epoch_seconds() {
+    let v: Value = serde_json::from_str(&rate_fixture("closure_rate_limited_reset.json")).unwrap();
+    assert_eq!(v["data"]["rateLimit"]["resetAt"], "2026-11-19T15:00:00Z");
+    assert_eq!(
+        parse_closures(&[OPEN], &v),
+        Err(GhError::RateLimited {
+            reset: FIXTURE_RESET
+        })
+    );
+}
+
+#[tokio::test]
+async fn h2_c3_fake_gh_rate_limit_bodies_carry_the_reset_or_zero() {
+    let stderr = "gh: API rate limit exceeded for user ID 1.\n";
+    for (tag, file, want) in [
+        ("rl-none", "closure_rate_limited.json", 0),
+        ("rl-reset", "closure_rate_limited_reset.json", FIXTURE_RESET),
+    ] {
+        let fake = FakeGh::new(tag, &rate_fixture(file), stderr, 1);
+        let got = fetch_closures(&PathClient { env: fake.env() }, &[OPEN]).await;
+        assert_eq!(got, Err(GhError::RateLimited { reset: want }), "{tag}");
+        assert_eq!(fake.calls(), vec![expected_argv(&[OPEN])], "{tag}");
+    }
+}
+
+#[test]
+fn h2_c3_reset_sources_on_the_error_and_their_precedence() {
+    let err = |extra: Value| {
+        let mut e = json!({"type": "RATE_LIMITED", "message": "x"});
+        e.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        e
+    };
+    let at = "2026-11-19T15:00:00Z";
+    let later = "2026-11-19T16:00:00Z";
+    let cases = [
+        (
+            json!({"errors": [err(json!({"extensions": {"resetAt": at}}))]}),
+            FIXTURE_RESET,
+        ),
+        (
+            json!({"errors": [err(json!({"resetAt": at}))]}),
+            FIXTURE_RESET,
+        ),
+        // The error's own reset wins over data.rateLimit.
+        (
+            json!({"data": {"rateLimit": {"resetAt": later}},
+                   "errors": [err(json!({"extensions": {"resetAt": at}}))]}),
+            FIXTURE_RESET,
+        ),
+        // A malformed error reset falls through to data.rateLimit.
+        (
+            json!({"data": {"rateLimit": {"resetAt": later}},
+                   "errors": [err(json!({"resetAt": "soon"}))]}),
+            FIXTURE_RESET + 3600,
+        ),
+        // A resetAt on a tolerated NOT_FOUND entry is not a rate-limit reset.
+        (
+            json!({"data": {"c0": Value::Null},
+                   "errors": [{"type": "NOT_FOUND", "path": ["c0"], "message": "x",
+                               "extensions": {"resetAt": later}},
+                              err(json!({}))]}),
+            0,
+        ),
+    ];
+    for (v, want) in cases {
+        assert_eq!(
+            parse_closures(&[OPEN], &v),
+            Err(GhError::RateLimited { reset: want }),
+            "{v}"
+        );
+    }
+}
+
+#[test]
+fn h2_c3_free_text_and_malformed_resets_read_zero_never_a_guess() {
+    let bad: Vec<Value> = vec![
+        json!("2026-11-19 15:00:00Z"),
+        json!("2026-11-19T15:00:00+00:00"),
+        json!("2026-11-19T15:00:00.123Z"),
+        json!("2026-11-19T15:00:00z"),
+        json!("2026-11-19T15:00:00"),
+        json!("2026-02-29T00:00:00Z"),
+        json!("2100-02-29T00:00:00Z"),
+        json!("2026-04-31T00:00:00Z"),
+        json!("2026-13-01T00:00:00Z"),
+        json!("2026-00-10T00:00:00Z"),
+        json!("2026-11-00T00:00:00Z"),
+        json!("2026-11-19T24:00:00Z"),
+        json!("2026-11-19T23:60:00Z"),
+        json!("2026-11-19T23:59:60Z"),
+        json!("1969-12-31T23:59:59Z"),
+        json!("+026-11-19T15:00:00Z"),
+        json!("2026-11-1９T15:00:00Z"),
+        json!("1795100400"),
+        json!(1_795_100_400),
+        json!(""),
+        json!(null),
+        json!({"at": "2026-11-19T15:00:00Z"}),
+    ];
+    for b in &bad {
+        if let Some(s) = b.as_str() {
+            assert_eq!(parse_reset_at(s), None, "{s}");
+        }
+        for v in [
+            json!({"errors": [{"type": "RATE_LIMITED", "message": "x", "resetAt": b}]}),
+            json!({"errors": [{"type": "RATE_LIMITED", "message": "x",
+                               "extensions": {"resetAt": b}}]}),
+            json!({"data": {"rateLimit": {"resetAt": b}},
+                   "errors": [{"type": "RATE_LIMITED", "message": "x"}]}),
+        ] {
+            assert_eq!(
+                parse_closures(&[OPEN], &v),
+                Err(GhError::RateLimited { reset: 0 }),
+                "{v}"
+            );
+        }
+    }
+    // Times and numbers in the message are never read.
+    for msg in [
+        "API rate limit exceeded. Resets at 2026-11-19T15:00:00Z.",
+        "rate limit exceeded; retry-after: 60",
+        "API rate limit exceeded, x-ratelimit-reset 1795100400",
+    ] {
+        let v = json!({"errors": [{"type": "RATE_LIMITED", "message": msg}]});
+        assert_eq!(
+            parse_closures(&[OPEN], &v),
+            Err(GhError::RateLimited { reset: 0 }),
+            "{msg}"
+        );
+    }
+}
+
+#[test]
+fn h2_c3_reset_at_matches_an_independent_day_count() {
+    assert_eq!(parse_reset_at("1970-01-01T00:00:00Z"), Some(0));
+    assert_eq!(parse_reset_at("2024-02-29T23:59:59Z"), Some(1_709_251_199));
+    assert_eq!(parse_reset_at("2026-11-19T15:00:00Z"), Some(FIXTURE_RESET));
+    assert_eq!(parse_reset_at("2000-02-29T12:34:56Z"), Some(951_827_696));
+    // Walk every day from 1970 through 2104 by counting, independently of
+    // the civil-date formula.
+    let mut days: i64 = 0;
+    for y in 1970..=2104 {
+        let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+        let months = [
+            31,
+            if leap { 29 } else { 28 },
+            31,
+            30,
+            31,
+            30,
+            31,
+            31,
+            30,
+            31,
+            30,
+            31,
+        ];
+        for (m, dim) in months.iter().enumerate() {
+            for d in 1..=*dim {
+                let s = format!("{y:04}-{:02}-{d:02}T01:02:03Z", m + 1);
+                assert_eq!(parse_reset_at(&s), Some(days * 86_400 + 3723), "{s}");
+                days += 1;
+            }
+            let over = format!("{y:04}-{:02}-{:02}T00:00:00Z", m + 1, dim + 1);
+            assert_eq!(parse_reset_at(&over), None, "{over}");
+        }
+    }
+}
