@@ -3,6 +3,10 @@
 //! they never start gh (proved by a fake `gh` first on PATH in a child
 //! process logging zero calls); errors are codes only; and the commands
 //! are in the generated bindings.
+//!
+//! #67 (I1, U1, R4): rows also carry repo_full_name, ci_state,
+//! review_decision, additions and deletions; unknown values cross IPC as
+//! null (never "" or 0) and out-of-range counts are a Database code.
 
 use super::*;
 use crate::db::discovery::{DiscoveryBatch, PrRow, RepoRow};
@@ -367,6 +371,20 @@ fn r4_c2_child_runs_the_commands_under_a_fake_gh() {
         );
     }
     assert_eq!(inbox_counts_with(&t.db).unwrap().needs_me, 2);
+    // #67: the enriched fields come back too, still without starting gh.
+    enrich(&t.db);
+    let rows = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    assert_eq!(rows[0].ci_state.as_deref(), Some("FAILURE"));
+    assert_eq!(
+        rows[0].review_decision.as_deref(),
+        Some("CHANGES_REQUESTED")
+    );
+    assert_eq!((rows[0].additions, rows[0].deletions), (Some(120), Some(7)));
+    assert_eq!(rows[0].repo_full_name, "acme/widgets");
+    assert_eq!(
+        (rows[1].ci_state.as_deref(), rows[1].additions),
+        (None, None)
+    );
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -416,3 +434,299 @@ fn r4_c3_inbox_commands_are_registered_and_in_the_committed_bindings() {
     }
     assert_eq!(fresh, committed, "run UPDATE_BINDINGS=1 cargo test");
 }
+
+/// #67: stores CI, review and size on PR 3 (CI failing, changes requested,
+/// +120/-7) and leaves PR 1 with every enriched column NULL.
+fn enrich(db: &Db) {
+    db.write(|c| {
+        c.execute(
+            "UPDATE pull_request SET ci_state = 'FAILURE',
+             review_decision = 'CHANGES_REQUESTED', additions = 120, deletions = 7
+             WHERE node_id = ?1",
+            [pr_id(3)],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn set_size(db: &Db, n: i64, additions: i64, deletions: i64) {
+    db.write(|c| {
+        c.execute(
+            "UPDATE pull_request SET additions = ?2, deletions = ?3 WHERE node_id = ?1",
+            rusqlite::params![pr_id(n), additions, deletions],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// An inbox-module row with every enriched field set, for direct mapping.
+fn item(additions: Option<i64>, deletions: Option<i64>) -> inbox::InboxItem {
+    inbox::InboxItem {
+        node_id: pr_id(9),
+        repo_id: 7,
+        number: 9,
+        title: "PR 9".into(),
+        url: "https://github.com/acme/widgets/pull/9".into(),
+        author_login: Some("alice".into()),
+        is_draft: false,
+        my_role: "REVIEWER".into(),
+        bucket: "NEEDS_ME".into(),
+        reason: "REVIEW_REQUESTED".into(),
+        urgency: 100,
+        is_stale: false,
+        pinned: false,
+        disposition: "INBOX".into(),
+        remote_updated_at: "2026-11-01T10:00:00Z".into(),
+        visible: true,
+        repo_full_name: "acme/widgets".into(),
+        ci_state: Some("PENDING".into()),
+        review_decision: Some("APPROVED".into()),
+        additions,
+        deletions,
+    }
+}
+
+// --- I1 clause 1 (#67): inbox_list returns repo full name, CI state, review decision, additions and deletions; optional ones optional in the generated TypeScript ---
+
+#[test]
+fn i1_c1_inbox_list_maps_enriched_fields_field_for_field() {
+    let t = temp_db("enriched");
+    seed(&t.db);
+    enrich(&t.db);
+    // PR 2: review decision only, CI unknown; zero additions, unknown deletions.
+    t.db.write(|c| {
+        c.execute(
+            "UPDATE pull_request SET review_decision = 'REVIEW_REQUIRED', additions = 0
+             WHERE node_id = ?1",
+            [pr_id(2)],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    let (three, one) = (&needs[0], &needs[1]);
+    assert_eq!(three.node_id, pr_id(3));
+    assert_eq!(three.repo_full_name, "acme/widgets");
+    assert_eq!(three.ci_state.as_deref(), Some("FAILURE"));
+    assert_eq!(three.review_decision.as_deref(), Some("CHANGES_REQUESTED"));
+    assert_eq!(three.additions, Some(120));
+    assert_eq!(three.deletions, Some(7));
+    assert_eq!(one.node_id, pr_id(1));
+    assert_eq!(one.repo_full_name, "acme/widgets");
+    assert_eq!(
+        (one.ci_state.clone(), one.review_decision.clone()),
+        (None, None)
+    );
+    assert_eq!((one.additions, one.deletions), (None, None));
+    let two = &inbox_list_with(&t.db, Bucket::Waiting, None).unwrap()[0];
+    assert_eq!(two.ci_state, None);
+    assert_eq!(two.review_decision.as_deref(), Some("REVIEW_REQUIRED"));
+    assert_eq!((two.additions, two.deletions), (Some(0), None));
+
+    // Every field equals the inbox module's row, field for field.
+    let src =
+        t.db.write(|c| inbox::inbox_list(c, "me", &InboxFilter::bucket(InboxBucket::NeedsMe)))
+            .unwrap();
+    for (row, i) in needs.iter().zip(&src) {
+        assert_eq!(row.repo_full_name, i.repo_full_name);
+        assert_eq!(row.ci_state, i.ci_state);
+        assert_eq!(row.review_decision, i.review_decision);
+        assert_eq!(row.additions.map(i64::from), i.additions);
+        assert_eq!(row.deletions.map(i64::from), i.deletions);
+    }
+}
+
+#[test]
+fn i1_c1_try_from_maps_each_enriched_field_to_its_own_slot() {
+    let row = InboxRow::try_from(item(Some(11), Some(22))).unwrap();
+    assert_eq!(row.repo_full_name, "acme/widgets");
+    assert_eq!(row.ci_state.as_deref(), Some("PENDING"));
+    assert_eq!(row.review_decision.as_deref(), Some("APPROVED"));
+    assert_eq!((row.additions, row.deletions), (Some(11), Some(22)));
+    let edge = InboxRow::try_from(item(Some(0), Some(i64::from(u32::MAX)))).unwrap();
+    assert_eq!((edge.additions, edge.deletions), (Some(0), Some(u32::MAX)));
+    let none = InboxRow::try_from(item(None, None)).unwrap();
+    assert_eq!((none.additions, none.deletions), (None, None));
+}
+
+#[test]
+fn i1_c1_absent_optionals_cross_ipc_as_null_never_empty_or_zero() {
+    let t = temp_db("serde");
+    seed(&t.db);
+    enrich(&t.db);
+    let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    let set = serde_json::to_value(&needs[0]).unwrap();
+    assert_eq!(set["repo_full_name"], serde_json::json!("acme/widgets"));
+    assert_eq!(set["ci_state"], serde_json::json!("FAILURE"));
+    assert_eq!(
+        set["review_decision"],
+        serde_json::json!("CHANGES_REQUESTED")
+    );
+    assert_eq!(set["additions"], serde_json::json!(120));
+    assert_eq!(set["deletions"], serde_json::json!(7));
+    let unset = serde_json::to_value(&needs[1]).unwrap();
+    for k in ["ci_state", "review_decision", "additions", "deletions"] {
+        let v = unset.get(k).cloned().unwrap_or(serde_json::Value::Null);
+        assert!(v.is_null(), "{k} must be null/absent, got {v}");
+        assert_ne!(v, serde_json::json!(""), "{k}");
+        assert_ne!(v, serde_json::json!(0), "{k}");
+    }
+    // Round trip through the JSON text the webview receives: a known zero
+    // stays 0 and unknown stays null.
+    set_size(&t.db, 1, 0, 0);
+    let zero = &inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap()[1];
+    let text = serde_json::to_string(zero).unwrap();
+    let back: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(back["additions"], serde_json::json!(0));
+    assert_eq!(back["deletions"], serde_json::json!(0));
+    assert!(back["ci_state"].is_null() && back["review_decision"].is_null());
+}
+
+#[test]
+fn i1_c1_out_of_range_additions_or_deletions_are_a_database_code() {
+    for (a, d) in [
+        (Some(-1), Some(0)),
+        (Some(0), Some(-1)),
+        (Some(i64::from(u32::MAX) + 1), None),
+        (None, Some(i64::from(u32::MAX) + 1)),
+        (Some(i64::MIN), None),
+        (None, Some(i64::MAX)),
+    ] {
+        assert_eq!(
+            InboxRow::try_from(item(a, d)),
+            Err(InboxError::Database),
+            "{a:?}/{d:?}"
+        );
+    }
+    // Through the command, from stored values, never truncated or panicking.
+    let t = temp_db("range");
+    seed(&t.db);
+    for (a, d) in [(-5, 1), (1, -5), (i64::from(u32::MAX) + 1, 1), (1, 1 << 40)] {
+        set_size(&t.db, 1, a, d);
+        assert_eq!(
+            inbox_list_with(&t.db, Bucket::NeedsMe, None),
+            Err(InboxError::Database),
+            "{a}/{d}"
+        );
+    }
+    set_size(&t.db, 1, i64::from(u32::MAX), 0);
+    let rows = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    assert_eq!(
+        (rows[1].additions, rows[1].deletions),
+        (Some(u32::MAX), Some(0))
+    );
+}
+
+#[test]
+fn i1_c1_repo_full_name_is_each_prs_own_repo_among_lookalikes() {
+    let t = temp_db("lookalike");
+    // Names differing by suffix, case, org, a separator and a Cyrillic "і".
+    let repos = [
+        ("R_kgDOLook1", "widgets", "acme/widgets"),
+        ("R_kgDOLook2", "widgets-old", "acme/widgets-old"),
+        ("R_kgDOLook3", "Widgets2", "acme/Widgets2"),
+        ("R_kgDOLook4", "labs-widgets", "acme-labs/widgets"),
+        ("R_kgDOLook5", "w\u{456}dgets", "acme/w\u{456}dgets"),
+    ];
+    let batch = DiscoveryBatch {
+        repos: repos
+            .iter()
+            .map(|(node, name, full)| RepoRow {
+                node_id: (*node).into(),
+                name: (*name).into(),
+                full_name: (*full).into(),
+                default_branch: None,
+                is_archived: false,
+            })
+            .collect(),
+        prs: repos
+            .iter()
+            .enumerate()
+            .map(|(k, (node, _, _))| {
+                let n = 10 + k as i64;
+                let mut p = pr(n, &format!("2026-11-0{}T10:00:00Z", k + 1));
+                p.repo_node_id = (*node).into();
+                p
+            })
+            .collect(),
+    };
+    t.db.upsert_discovery(1, &batch).unwrap();
+    t.db.write(|c| {
+        for k in 0..repos.len() as i64 {
+            c.execute(
+                "INSERT INTO pr_derived (pr_id, my_role, bucket, reason, urgency, computed_at)
+                 VALUES (?1, 'REVIEWER', 'NEEDS_ME', 'REVIEW_REQUESTED', 100,
+                         '2026-11-05T00:00:00Z')",
+                [pr_id(10 + k)],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let rows = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    assert_eq!(rows.len(), repos.len());
+    for (k, (node, _, full)) in repos.iter().enumerate() {
+        let row = rows
+            .iter()
+            .find(|r| r.node_id == pr_id(10 + k as i64))
+            .unwrap();
+        let want_id: i32 =
+            t.db.read(|c| {
+                Ok(
+                    c.query_row("SELECT id FROM repo WHERE node_id = ?1", [node], |r| {
+                        r.get(0)
+                    })?,
+                )
+            })
+            .unwrap();
+        assert_eq!(row.repo_id, want_id, "{full}");
+        assert_eq!(row.repo_full_name, *full, "byte-exact name");
+        // Filtering by the repo id returns only that repo's PR and name.
+        let only = inbox_list_with(&t.db, Bucket::NeedsMe, Some(want_id)).unwrap();
+        assert_eq!(ids(&only), [pr_id(10 + k as i64)]);
+        assert_eq!(only[0].repo_full_name, *full);
+    }
+}
+
+#[test]
+fn i1_c1_generated_typescript_has_the_fields_with_optionals_nullable() {
+    let path = std::env::temp_dir().join(format!(
+        "octoloco-a67-inbox-fields-{}.ts",
+        std::process::id()
+    ));
+    crate::ipc_builder()
+        .export(specta_typescript::Typescript::default(), &path)
+        .expect("export");
+    let fresh = std::fs::read_to_string(&path).expect("read");
+    let _ = std::fs::remove_file(&path);
+    let committed = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(crate::BINDINGS_PATH),
+    )
+    .expect("read committed bindings");
+    for ts in [&fresh, &committed] {
+        let start = ts
+            .find("export type InboxRow_Serialize = {")
+            .expect("InboxRow_Serialize");
+        let body = &ts[start..start + ts[start..].find("};").unwrap()];
+        for field in [
+            "\trepo_full_name: string,",
+            "\tci_state: string | null,",
+            "\treview_decision: string | null,",
+            "\tadditions: number | null,",
+            "\tdeletions: number | null,",
+        ] {
+            assert!(
+                body.contains(field),
+                "{field} missing from InboxRow_Serialize"
+            );
+        }
+    }
+    assert_eq!(fresh, committed, "run UPDATE_BINDINGS=1 cargo test");
+}
+
+// --- R4 clause 2 (#67): generated_bindings_are_up_to_date passes and the commands still make zero gh calls with the new fields (fake gh on PATH) ---
+// Covered by r4_c2_commands_make_zero_gh_calls_with_a_fake_gh_on_path, whose
+// child (r4_c2_child_runs_the_commands_under_a_fake_gh) now also reads and
+// asserts the enriched fields, and by crate::tests::generated_bindings_are_up_to_date.
