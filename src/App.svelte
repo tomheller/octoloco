@@ -90,7 +90,7 @@
     }
   }
 
-  const input = $derived({ gh, scopes, events, online, now, formatTime });
+  const input = $derived({ gh, scopes, events, online, run, now, formatTime });
   const pill = $derived(statusPill(input));
   const facts = $derived(statusBar(input));
   const ghStatus = $derived(ghEntry(gh));

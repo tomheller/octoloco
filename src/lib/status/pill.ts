@@ -9,17 +9,24 @@
 // (Synced · Syncing n/N · Offline · Rate-limited · gh not authenticated);
 // the pill shows the most blocking state that applies:
 //
-//   gh not authenticated > Rate-limited > Offline > Syncing > Synced
+//   gh not authenticated > Rate-limited > Offline > Sync stalled > Syncing > Synced
+//
+// Sync stalled (#53): a run whose done event was missed must not show
+// Syncing for ever. The staleness rule lives in syncRun's reducer (its tick
+// carries the injected clock and staleness period); the pill reads that
+// run state and shows "Sync stalled" in place of Syncing. A later progress
+// or done event moves the run out of "stalled" and the pill follows.
 
 import type { SyncPhase } from "../bindings";
 
-export type PillKind = "unauthenticated" | "rate-limited" | "offline" | "syncing" | "synced";
+export type PillKind = "unauthenticated" | "rate-limited" | "offline" | "stalled" | "syncing" | "synced";
 
 /** Highest priority first. */
 export const PILL_PRIORITY: readonly PillKind[] = [
   "unauthenticated",
   "rate-limited",
   "offline",
+  "stalled",
   "syncing",
   "synced",
 ];
@@ -75,12 +82,21 @@ export type SyncEventIn =
   | { type: "progress"; payload: { done?: unknown; total?: unknown; error?: unknown; [k: string]: unknown } }
   | { type: "done"; payload: { ok?: unknown; finished_at?: unknown; error?: unknown; [k: string]: unknown } };
 
+/** The live run as syncRunReducer keeps it (only these fields are read). */
+export interface SyncRunIn {
+  phase?: unknown;
+  /** Injected-clock time of the run's last sync event. */
+  lastEventAt?: unknown;
+}
+
 export interface PillInput {
   gh?: GhResultIn | null;
   scopes?: readonly ScopeRowIn[] | null;
   /** Sync events in arrival order; the last one is the latest. */
   events?: readonly SyncEventIn[] | null;
   online?: boolean | null;
+  /** The live sync run; a "stalled" run shows Sync stalled, not Syncing. */
+  run?: SyncRunIn | null;
   /** Current time in ms since epoch. */
   now?: number;
   /** Formats an epoch-ms time as hh:mm; defaults to local time. */
@@ -91,6 +107,7 @@ const TONE: Record<PillKind, PillTone> = {
   unauthenticated: "fail",
   "rate-limited": "attn",
   offline: "wait",
+  stalled: "wait",
   syncing: "needs",
   synced: "neutral",
 };
@@ -99,6 +116,7 @@ const ICON: Record<PillKind, PillIcon> = {
   unauthenticated: "key",
   "rate-limited": "gauge",
   offline: "offline",
+  stalled: "sync",
   syncing: "sync",
   synced: "cc",
 };
@@ -248,7 +266,15 @@ function compute(input: PillInput): Pill {
     return make("offline", t ? `Offline (cached ${t})` : "Offline");
   }
 
-  // 4. Syncing: the latest event is a progress tick (no done after it).
+  // 4. Sync stalled: the reducer saw no sync event for the staleness
+  //    period (a missed done). Its time is the last event's, never now.
+  const run = isObj(input.run) ? input.run : null;
+  if (run && run.phase === "stalled") {
+    const t = safeTime(validMs(finite(run.lastEventAt)), fmt);
+    return make("stalled", t ? `Sync stalled (last update ${t})` : "Sync stalled");
+  }
+
+  // 5. Syncing: the latest event is a progress tick (no done after it).
   //    Discovery counts orgs; Detail and Sweep count batches across orgs
   //    (#57), so each gets its own label and never reads as an org count.
   //    An unrecognised phase shows plain "Syncing" without numbers.
@@ -263,6 +289,6 @@ function compute(input: PillInput): Pill {
     return make("syncing", `${prefix} ${done}/${total}`);
   }
 
-  // 5. Synced.
+  // 6. Synced.
   return make("synced", "Synced");
 }

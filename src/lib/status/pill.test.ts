@@ -1,6 +1,7 @@
 // U3 / U19 (#40): the title-bar pill comes from one pure function.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PILL_PRIORITY, localHhMm, statusPill, type PillInput, type SyncEventIn } from "./pill";
+import { DEFAULT_STALE_MS, initialSyncRun, syncRunReducer, type SyncRunState } from "./syncRun";
 
 const utc = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 const NOW = Date.UTC(2026, 10, 18, 14, 30);
@@ -143,7 +144,8 @@ describe("U3 clause 2 (#40): boundaries", () => {
 // --- U3 clause 2 (#40): priority conflicts ---
 describe("U3 clause 2 (#40): priority order from DESIGN.md Status states", () => {
   it("documents the order, most blocking first", () => {
-    expect(PILL_PRIORITY).toEqual(["unauthenticated", "rate-limited", "offline", "syncing", "synced"]);
+    // #53 adds "stalled" between offline and syncing (it replaces Syncing).
+    expect(PILL_PRIORITY).toEqual(["unauthenticated", "rate-limited", "offline", "stalled", "syncing", "synced"]);
   });
 
   const conflicts: Array<[string, PillInput, string]> = [
@@ -311,5 +313,121 @@ describe("U19 clause 1 (#57): the pill labels Detail and Sweep batches apart fro
   it("clause 1: a done after Detail or Sweep returns the pill to Synced; priority still wins", () => {
     expect(run({ gh: okGh(), events: [phased("Detail", 1, 2), done()] }).label).toBe("Synced");
     expect(run({ gh: okGh(), online: false, events: [phased("Sweep", 1, 2)] }).kind).toBe("offline");
+  });
+});
+
+// Missed-done harness (#53): feeds the pill's events and the run reducer
+// exactly as App.svelte does, with every time given by the test (fake time).
+function liveRun(staleMs?: number) {
+  let events: SyncEventIn[] = [];
+  let state: SyncRunState = initialSyncRun;
+  return {
+    event(e: SyncEventIn, at: number) {
+      events = [...events, e];
+      state = syncRunReducer(state, { type: e.type, payload: e.payload, at });
+    },
+    tick(at: number) {
+      state = syncRunReducer(state, { type: "tick", at, ...(staleMs === undefined ? {} : { staleMs }) });
+    },
+    pill: (over: PillInput = {}) => run({ gh: okGh(), events, run: state, ...over }),
+    get state() {
+      return state;
+    },
+  };
+}
+const T0 = Date.UTC(2026, 10, 18, 14, 0);
+
+// --- U19 clause 1 (#53): no sync event for the staleness period leaves Syncing ---
+describe("U19 clause 1 (#53): a missed done event stalls the pill", () => {
+  it("clause 1: Syncing until the staleness period passes, then Sync stalled with the last update time", () => {
+    const r = liveRun(60_000);
+    r.event(progress(1, 3), T0);
+    r.tick(T0 + 30_000);
+    expect(r.pill()).toMatchObject({ kind: "syncing", label: "Syncing 1/3" });
+    r.tick(T0 + 59_999);
+    expect(r.pill()).toMatchObject({ kind: "syncing", label: "Syncing 1/3" });
+    r.tick(T0 + 60_000);
+    expect(r.pill()).toEqual({ kind: "stalled", label: "Sync stalled (last update 14:00)", tone: "wait", icon: "sync" });
+  });
+
+  it("clause 1: with the default staleness period the pill stalls at DEFAULT_STALE_MS, not before", () => {
+    const r = liveRun();
+    r.event(progress(2, 5), T0);
+    r.tick(T0 + DEFAULT_STALE_MS - 1);
+    expect(r.pill().kind).toBe("syncing");
+    r.tick(T0 + DEFAULT_STALE_MS);
+    expect(r.pill().label).toBe("Sync stalled (last update 14:00)");
+  });
+
+  it("clause 1: a stalled pill without a usable time says just Sync stalled; blocking states still win", () => {
+    expect(run({ run: { phase: "stalled", lastEventAt: NaN } }).label).toBe("Sync stalled");
+    expect(run({ run: { phase: "stalled", lastEventAt: T0 }, formatTime: () => "soon" }).label).toBe("Sync stalled");
+    const stalled = { phase: "stalled", lastEventAt: T0 };
+    expect(run({ gh: okGh(), online: false, run: stalled }).kind).toBe("offline");
+    expect(run({ gh: { error: "NotAuthenticated" }, run: stalled }).kind).toBe("unauthenticated");
+    expect(run({ gh: exhausted(14, 52), run: stalled }).kind).toBe("rate-limited");
+  });
+});
+
+// --- U19 clause 2 (#53): staleness period and clock are injected (no real time) ---
+describe("U19 clause 2 (#53): staleness period and clock are injected", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("clause 2: the injected staleness period decides, read from the tick's clock, never Date.now", () => {
+    const realNow = vi.spyOn(Date, "now").mockReturnValue(T0 + 365 * 86_400_000);
+    const short = liveRun(1_000);
+    short.event(progress(1, 3), T0);
+    short.tick(T0 + 999);
+    expect(short.pill().kind).toBe("syncing");
+    short.tick(T0 + 1_000);
+    expect(short.pill().kind).toBe("stalled");
+    const long = liveRun(10 * 60_000);
+    long.event(progress(1, 3), T0);
+    long.tick(T0 + DEFAULT_STALE_MS);
+    expect(long.pill().kind).toBe("syncing");
+    long.tick(T0 + 10 * 60_000);
+    expect(long.pill().kind).toBe("stalled");
+    expect(realNow).not.toHaveBeenCalled();
+  });
+
+  it("clause 2: the pill's own now never stalls a run the injected clock says is live", () => {
+    const r = liveRun(60_000);
+    r.event(progress(1, 3), T0);
+    r.tick(T0 + 1_000);
+    expect(r.pill({ now: T0 + 1e9 }).label).toBe("Syncing 1/3");
+  });
+});
+
+// --- U19 clause 3 (#53): a later event restores the normal pill ---
+describe("U19 clause 3 (#53): a later event restores the normal pill state", () => {
+  const stalledRun = () => {
+    const r = liveRun(60_000);
+    r.event(progress(1, 3), T0);
+    r.tick(T0 + 60_000);
+    expect(r.pill().kind).toBe("stalled");
+    return r;
+  };
+
+  it("clause 3: a later progress event shows Syncing n/N again", () => {
+    const r = stalledRun();
+    r.event(progress(2, 3), T0 + 61_000);
+    expect(r.pill()).toMatchObject({ kind: "syncing", label: "Syncing 2/3" });
+  });
+
+  it("clause 3: a later progress refreshes staleness: no stall until a full period after it", () => {
+    const r = stalledRun();
+    r.event(progress(2, 3), T0 + 61_000);
+    r.tick(T0 + 61_000 + 59_999);
+    expect(r.pill().kind).toBe("syncing");
+    r.tick(T0 + 61_000 + 60_000);
+    expect(r.pill()).toMatchObject({ kind: "stalled", label: "Sync stalled (last update 14:01)" });
+  });
+
+  it("clause 3: a later done event shows Synced and later ticks keep it", () => {
+    const r = stalledRun();
+    r.event(done(), T0 + 61_000);
+    expect(r.pill()).toMatchObject({ kind: "synced", label: "Synced" });
+    r.tick(T0 + 1e9);
+    expect(r.pill().kind).toBe("synced");
   });
 });
