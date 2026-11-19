@@ -319,3 +319,30 @@ describe("U19 clause 2 (#57): status screen names both failures; hostile detail_
     expect(screen.getByTestId("sync-sweep").textContent).toBe("Closed-PR sweep: 2 PRs closed, 0 unverifiable");
   });
 });
+
+// --- U19 clause 1 (#53): the title-bar pill leaves Syncing after a missed done ---
+// --- U19 clause 2 (#53): App takes the clock and staleness period as props ---
+// --- U19 clause 3 (#53): a later event restores the title-bar pill ---
+describe("U19 clauses 1-3 (#53): title-bar pill after a missed done event", () => {
+  const pill = () => screen.getByTestId("sync-pill");
+
+  it("clause 1, 2, 3: the pill stalls by the injected clock and a later event restores it", async () => {
+    const api = mockApi();
+    let now = Date.UTC(2026, 10, 18, 14, 0);
+    await openStatus(api, { clock: () => now, staleMs: 60_000, tickMs: 10 });
+    api.emitProgress({ org: "acme", done: 1, total: 3, prs: 4, failed: 0, error: null });
+    await waitFor(() => expect(pill().textContent).toBe("Syncing 1/3"));
+    now += 59_000;
+    await new Promise((r) => setTimeout(r, 40));
+    expect(pill().textContent).toBe("Syncing 1/3");
+    now += 1_000;
+    await waitFor(() => expect(pill().textContent).toBe("Sync stalled (last update 14:00)"));
+    expect(pill().dataset.kind).toBe("stalled");
+    api.emitProgress({ org: "beta", done: 2, total: 3, prs: 1, failed: 0, error: null });
+    await waitFor(() => expect(pill().textContent).toBe("Syncing 2/3"));
+    now += 60_000;
+    await waitFor(() => expect(pill().textContent).toBe("Sync stalled (last update 14:01)"));
+    api.emitDone({ ok: true, started_at: "2026-11-18T14:00:00Z", finished_at: "2026-11-18T14:02:00Z", error: null, orgs: [] });
+    await waitFor(() => expect(pill().textContent).toBe("Synced"));
+  });
+});
