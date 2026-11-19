@@ -111,7 +111,7 @@ pub fn changed_prs(conn: &Connection, opened: &[String]) -> DbResult<Vec<String>
 
 /// Records the version (`updatedAt`, head sha) each PR's detail was
 /// fetched at. Runs inside the batch's transaction.
-fn record_versions(tx: &Transaction, prs: &[PrDetail], now: &str) -> DbResult<()> {
+pub(crate) fn record_versions(tx: &Transaction, prs: &[PrDetail], now: &str) -> DbResult<()> {
     let mut stmt = tx.prepare(
         "INSERT INTO sync_state (scope, last_started, last_success, last_error, cursor, etag)
          VALUES (?1, ?2, ?2, NULL, ?3, ?4)
