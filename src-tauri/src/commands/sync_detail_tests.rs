@@ -295,17 +295,21 @@ fn has_detail(db: &Db, n: u64) -> bool {
 
 fn all_sync_state_text(db: &Db) -> String {
     let rows: Vec<String> = db
-        .read(|c| {
-            let mut s = c.prepare(
-                "SELECT scope || '|' || COALESCE(last_started,'') || '|' ||
-                        COALESCE(last_success,'') || '|' || COALESCE(last_error,'') || '|' ||
-                        COALESCE(cursor,'') || '|' || COALESCE(etag,'')
-                 FROM sync_state",
-            )?;
-            let r = s.query_map([], |r| r.get(0))?;
-            Ok(r.collect::<Result<Vec<_>, _>>()?)
+        .sync_states()
+        .unwrap()
+        .into_iter()
+        .map(|r| {
+            format!(
+                "{}|{}|{}|{}|{}|{}",
+                r.scope,
+                r.last_started.unwrap_or_default(),
+                r.last_success.unwrap_or_default(),
+                r.last_error.unwrap_or_default(),
+                r.cursor.unwrap_or_default(),
+                r.etag.unwrap_or_default()
+            )
         })
-        .unwrap();
+        .collect();
     rows.join("\n")
 }
 
@@ -702,14 +706,13 @@ fn derived(db: &Db) -> Vec<(String, String, String, String)> {
 }
 
 fn detail_versions(db: &Db) -> i64 {
-    db.read(|c| {
-        Ok(c.query_row(
-            "SELECT COUNT(*) FROM sync_state WHERE scope LIKE 'detail:%'",
-            [],
-            |r| r.get(0),
-        )?)
-    })
-    .unwrap()
+    let n = db
+        .sync_states()
+        .unwrap()
+        .iter()
+        .filter(|r| r.scope.starts_with("detail:"))
+        .count();
+    i64::try_from(n).unwrap()
 }
 
 /// Makes the real recompute fail inside SQLite for `pr` (every PR when
