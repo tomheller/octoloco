@@ -25,10 +25,14 @@ must keep these fields; a missing or empty id fails `parse_page`.
 
 ## Viewer orgs (S5)
 
-`user_orgs.json` is page 1 of `gh api user/orgs?per_page=100&page=1`, the
-only shapes the allow-list permits for this read (`user/orgs?per_page=100`
-or `...&page=N`, N in 1..=10, no flags). Record it with that exact command,
-then sanitize: org logins become made-up names (`example-org`,
+`user_orgs.json` is page 1 of the viewer's orgs, read through the only
+shapes the allow-list permits for this read (`user/orgs?per_page=100` or
+`...&page=N`, N in 1..=10, no flags). Record it with exactly this command,
+pasted as written (the single quotes keep `?` and `&` away from the shell):
+
+    gh api 'user/orgs?per_page=100&page=1' > user_orgs.json
+
+Then sanitize: org logins become made-up names (`example-org`,
 `example-labs`, `Widget-Co-2`), `id`/`node_id` become fake values of the
 real shape (`O_kgDO...`), descriptions are neutral, and avatar/API URLs are
 rebuilt from the fake login and id. The REST shape (array of org objects

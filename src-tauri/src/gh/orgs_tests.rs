@@ -394,3 +394,206 @@ async fn a_bad_later_page_or_gh_error_fails_the_whole_fetch() {
         assert_eq!(fetch_viewer_orgs(&c).await, Err(e));
     }
 }
+
+// --- S5 clause 1 (#50): the page-size constant and the endpoint's per_page never differ ---
+
+/// The `per_page` value an org endpoint asks for, read from its query.
+fn per_page_of(ep: &str) -> usize {
+    let (_, query) = ep.split_once('?').expect("org endpoint has a query");
+    let vals: Vec<&str> = query
+        .split('&')
+        .filter_map(|kv| kv.strip_prefix("per_page="))
+        .collect();
+    assert_eq!(vals.len(), 1, "exactly one per_page in {ep}");
+    vals[0].parse().expect("per_page is a number")
+}
+
+#[test]
+fn clause1_page_size_constant_matches_endpoint_per_page() {
+    // The pinned first-page endpoint and every built page ask for exactly
+    // ORGS_PAGE_SIZE orgs, so "a full page" means what GitHub was asked for.
+    assert_eq!(per_page_of(ORGS_FIRST_PAGE), ORGS_PAGE_SIZE);
+    for p in 1..=MAX_ORG_PAGES {
+        let args = orgs_page_args(p).unwrap();
+        assert_eq!(per_page_of(&args[1]), ORGS_PAGE_SIZE, "page {p}");
+    }
+    // And that size is GitHub's maximum for this endpoint, the value the
+    // allow-list pins (a larger size would be silently capped server-side).
+    assert_eq!(ORGS_PAGE_SIZE, 100);
+}
+
+#[tokio::test]
+async fn clause1_a_page_of_endpoint_per_page_orgs_is_followed() {
+    // A page exactly as large as the endpoint's per_page is a full page:
+    // pagination must ask for the next one.
+    let n = per_page_of(ORGS_FIRST_PAGE);
+    let c = Pages::new(vec![Ok(org_page("a", n)), Ok(org_page("b", 1))]);
+    assert_eq!(fetch_viewer_orgs(&c).await.unwrap().len(), n + 1);
+    assert_eq!(c.asked(), [1, 2]);
+}
+
+// --- S5 clause 2 (#50): dot-segment paths into user/orgs are refused ---
+
+#[test]
+fn clause2_dot_segment_paths_into_user_orgs_are_refused() {
+    let bad = [
+        "api x/../user/orgs",
+        "api x/../user/orgs?per_page=100",
+        "api x/../user/orgs?per_page=100&page=2",
+        "api x/y/../../user/orgs?per_page=100",
+        "api repos/../user/orgs?per_page=100",
+        "api x/../users/octocat/orgs",
+        "api x\\..\\user\\orgs?per_page=100",
+        "api X/../USER/ORGS?per_page=100",
+        "api ./x/../user/orgs?per_page=100",
+        "api https://api.github.com/x/../user/orgs?per_page=100",
+        "api --hostname github.com x/../user/orgs?per_page=100&page=2",
+    ];
+    for s in bad {
+        assert!(!allowed(s), "{s} must be refused");
+    }
+    // The pinned shapes themselves still pass.
+    assert!(allowed("api user/orgs?per_page=100"));
+    assert!(allowed("api user/orgs?per_page=100&page=2"));
+}
+
+// --- H6 clause 3 (#50): the README's org recording command is shell-safe as written ---
+
+/// Split one POSIX shell line into words, honouring single quotes, double
+/// quotes and backslashes. Returns the words and every character that was
+/// left unquoted (outside quotes and not escaped), in order.
+fn shell_words(line: &str) -> (Vec<String>, Vec<char>) {
+    let mut words = Vec::new();
+    let mut bare = Vec::new();
+    let mut cur = String::new();
+    let mut in_word = false;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                in_word = true;
+                for q in chars.by_ref() {
+                    if q == '\'' {
+                        break;
+                    }
+                    cur.push(q);
+                }
+            }
+            '"' => {
+                in_word = true;
+                while let Some(q) = chars.next() {
+                    match q {
+                        '"' => break,
+                        '\\' => cur.push(chars.next().unwrap_or('\\')),
+                        // `$` and backquote still expand inside double quotes.
+                        '$' | '`' => {
+                            bare.push(q);
+                            cur.push(q);
+                        }
+                        _ => cur.push(q),
+                    }
+                }
+            }
+            '\\' => {
+                in_word = true;
+                if let Some(e) = chars.next() {
+                    cur.push(e);
+                }
+            }
+            ' ' | '\t' => {
+                if in_word {
+                    words.push(std::mem::take(&mut cur));
+                    in_word = false;
+                }
+            }
+            _ => {
+                in_word = true;
+                bare.push(c);
+                cur.push(c);
+            }
+        }
+    }
+    if in_word {
+        words.push(cur);
+    }
+    (words, bare)
+}
+
+/// The org recording command: the indented code line under the README's
+/// "Viewer orgs (S5)" heading.
+fn readme_org_command(readme: &str) -> String {
+    let section = readme
+        .split("\n## ")
+        .find(|s| s.starts_with("Viewer orgs (S5)"))
+        .expect("README has a Viewer orgs (S5) section");
+    let cmds: Vec<&str> = section
+        .lines()
+        .filter(|l| l.starts_with("    gh "))
+        .collect();
+    assert_eq!(cmds.len(), 1, "one recording command in the S5 section");
+    cmds[0].trim().to_string()
+}
+
+/// Characters a POSIX shell treats specially when unquoted (globs, control
+/// operators, expansions, comments, history).
+const SHELL_SPECIAL: &[char] = &[
+    '&', ';', '|', '<', '>', '(', ')', '$', '`', '*', '?', '[', ']', '{', '}', '~', '#', '!',
+    '\n',
+];
+
+/// Check a recording line: `gh <args...> > <file>` with no other unquoted
+/// shell-special character; returns the gh argument words.
+fn safe_recording_args(line: &str) -> Result<Vec<String>, String> {
+    let (words, bare) = shell_words(line);
+    let n = words.len();
+    if n < 4 || words[0] != "gh" || words[n - 2] != ">" {
+        return Err(format!("not `gh ... > file`: {words:?}"));
+    }
+    let specials: Vec<char> = bare.into_iter().filter(|c| SHELL_SPECIAL.contains(c)).collect();
+    if specials != ['>'] {
+        return Err(format!("unquoted shell-special characters {specials:?}"));
+    }
+    if words[n - 1].chars().any(|c| SHELL_SPECIAL.contains(&c)) {
+        return Err("odd output file name".into());
+    }
+    Ok(words[1..n - 2].to_vec())
+}
+
+#[test]
+fn clause3_shell_safety_check_catches_the_unquoted_form() {
+    // The check itself bites: the unquoted form #37's review flagged (where
+    // `&` backgrounds gh and `?` globs) and other shell hazards fail it.
+    for bad in [
+        "gh api user/orgs?per_page=100&page=1 > user_orgs.json",
+        "gh api user/orgs?per_page=100 > user_orgs.json",
+        "gh api \"user/orgs?per_page=100&page=$P\" > user_orgs.json",
+        "gh api 'user/orgs?per_page=100&page=1' > user_orgs.json; rm x",
+        "gh api 'user/orgs?per_page=100&page=1' >> user_orgs.json",
+        "gh api 'user/orgs?per_page=100&page=1'",
+    ] {
+        assert!(safe_recording_args(bad).is_err(), "{bad} must fail");
+    }
+    for good in [
+        "gh api 'user/orgs?per_page=100&page=1' > user_orgs.json",
+        "gh api \"user/orgs?per_page=100&page=1\" > user_orgs.json",
+        "gh api user/orgs\\?per_page=100\\&page=1 > user_orgs.json",
+    ] {
+        assert_eq!(
+            safe_recording_args(good).unwrap(),
+            ["api", "user/orgs?per_page=100&page=1"],
+            "{good}"
+        );
+    }
+}
+
+#[test]
+fn clause3_readme_org_recording_command_is_shell_safe_as_written() {
+    let readme = std::fs::read_to_string("tests/fixtures/README.md").unwrap();
+    let line = readme_org_command(&readme);
+    let args = safe_recording_args(&line).unwrap_or_else(|e| panic!("{line}: {e}"));
+    // After the shell's quote removal gh gets exactly the built page-1 args,
+    // which the allow-list permits, and the output is the committed fixture.
+    assert_eq!(args, orgs_page_args(1).unwrap());
+    allowlist::check(&args).expect("README command must be allow-listed");
+    assert!(line.ends_with("> user_orgs.json"), "{line}");
+}
