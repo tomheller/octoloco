@@ -234,12 +234,11 @@ fn s9_event_payloads_carry_codes_not_secrets() {
     assert!(!all.contains("SECRET"), "leak in {all}");
     assert!(all.contains("\"MissingNodeId\""), "{all}");
     let stored: Vec<String> =
-        t.db.read(|c| {
-            let mut s = c.prepare("SELECT COALESCE(last_error, '') FROM sync_state")?;
-            let r = s.query_map([], |r| r.get(0))?;
-            Ok(r.collect::<Result<Vec<_>, _>>()?)
-        })
-        .unwrap();
+        t.db.sync_states()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.last_error.unwrap_or_default())
+            .collect();
     assert!(stored.iter().all(|e| !e.contains("SECRET")), "{stored:?}");
 }
 
@@ -427,4 +426,406 @@ fn s9_committed_bindings_include_event_payload_types() {
     for needle in EVENT_BINDING_NEEDLES {
         assert!(ts.contains(needle), "src/lib/bindings.ts lacks {needle}");
     }
+}
+
+// --- #47 shared fixtures: failing detail and sweep phases, full rows ---
+
+/// A detail phase that fails before any batch (its error holds gh-like text).
+struct FailingDetail;
+
+impl DetailSyncer for FailingDetail {
+    async fn sync_details(&self, _db: &Db, _now: &str) -> Result<DetailRun, DbError> {
+        Err(DbError::InvalidSyncErrorCode(SECRET.into()))
+    }
+}
+
+/// A sweep that fails before any batch (its error holds gh-like text).
+struct FailingSweep;
+
+impl SweepSyncer for FailingSweep {
+    async fn sweep(&self, _db: &Db, _now: &str) -> Result<SweepRun, DbError> {
+        Err(DbError::InvalidSyncErrorCode(SECRET.into()))
+    }
+}
+
+/// Every stored `sync_state` row, all columns, as the db layer reads them.
+fn all_rows(db: &Db) -> Vec<String> {
+    db.sync_states()
+        .unwrap()
+        .into_iter()
+        .map(|r| {
+            format!(
+                "{}|{}|{}|{}|{}|{}",
+                r.scope,
+                r.last_started.unwrap_or_default(),
+                r.last_success.unwrap_or_default(),
+                r.last_error.unwrap_or_default(),
+                r.cursor.unwrap_or_default(),
+                r.etag.unwrap_or_default()
+            )
+        })
+        .collect()
+}
+
+/// ISO clock within hour `h`: 2026-11-19Th:00:01Z, ...:02Z, ...
+fn hour_clock(h: u32) -> impl Fn() -> String {
+    let n = Cell::new(0);
+    move || {
+        n.set(n.get() + 1);
+        format!("2026-11-19T{h:02}:00:{:02}Z", n.get())
+    }
+}
+
+/// A success run (it sweeps), a failure run (discovery and detail fail)
+/// and a run whose sweep fails before any batch, on one database. Returns
+/// every event payload and the stored rows after each run.
+fn success_then_failure_runs(tag: &str) -> (Vec<Value>, Vec<Vec<String>>) {
+    let t = temp_db(tag, &[(1, "acme", true), (2, "beta", true)]);
+    let rec = Recorder::new(&t.db);
+    let ok = syncer(&[("acme", Fake::Ok(2)), ("beta", Fake::Ok(0))]);
+    let mut rows = Vec::new();
+    block_on(run_sync_sweeping_with(
+        &t.db,
+        &ok,
+        &NoDetail,
+        &SweepPhase::new(NoSweep),
+        &rec,
+        hour_clock(10),
+    ));
+    rows.push(all_rows(&t.db));
+    block_on(run_sync_with(
+        &t.db,
+        &syncer(&[("acme", Fake::Network), ("beta", Fake::MissingNode)]),
+        &FailingDetail,
+        &rec,
+        hour_clock(11),
+    ));
+    rows.push(all_rows(&t.db));
+    block_on(run_sync_sweeping_with(
+        &t.db,
+        &ok,
+        &NoDetail,
+        &SweepPhase::new(FailingSweep),
+        &rec,
+        hour_clock(12),
+    ));
+    rows.push(all_rows(&t.db));
+    (rec.payloads(), rows)
+}
+
+// --- S9 clause 1 (#47): run_sync records and reads sync_state only through the db layer API; no sync_state SQL is left in the app lane ---
+
+/// Gh-like text the db layer's allow-list refuses (spaces, punctuation).
+const NOT_A_CODE: &str = "Network: ghp_SECRET_TOKEN_in_stderr";
+
+#[test]
+fn s9_c1_47_app_write_is_refused_by_the_db_allow_list() {
+    let t = temp_db("c1-47-write", &[]);
+    record_sync_state(&t.db, "discovery:acme", "T01", "T02", None).unwrap();
+    let before = all_rows(&t.db);
+    // The app's one write path hands the text to Db::record_sync_run, which
+    // refuses a non-code without writing. Raw SQL would store it and succeed.
+    for bad in [NOT_A_CODE, "", "rate limited", "Ünicode"] {
+        let err = record_sync_code(&t.db, "discovery:acme", "T03", "T04", Some(bad)).unwrap_err();
+        assert!(
+            matches!(err, DbError::InvalidSyncErrorCode(_)),
+            "{bad:?}: {err:?}"
+        );
+        assert_eq!(all_rows(&t.db), before, "{bad:?} wrote a row");
+    }
+    // A new scope is not created either.
+    assert!(record_sync_code(&t.db, "discovery:new", "T05", "T06", Some(NOT_A_CODE)).is_err());
+    assert!(t.db.sync_state("discovery:new").unwrap().is_none());
+}
+
+#[test]
+fn s9_c1_47_every_run_code_passes_the_db_allow_list() {
+    // Every code a run stores goes through the same allow-list and passes it.
+    let t = temp_db("c1-47-codes", &[]);
+    for code in [
+        SyncErrorCode::GhMissing,
+        SyncErrorCode::NotAuthenticated,
+        SyncErrorCode::RateLimited,
+        SyncErrorCode::Network,
+        SyncErrorCode::GraphQl,
+        SyncErrorCode::Parse,
+        SyncErrorCode::Forbidden,
+        SyncErrorCode::MissingNodeId,
+        SyncErrorCode::Database,
+    ] {
+        record_sync_state(&t.db, "sync", "T01", "T02", Some(code)).unwrap();
+        let r = t.db.sync_state("sync").unwrap().unwrap();
+        assert_eq!(r.last_error.as_deref(), Some(code.as_str()));
+    }
+}
+
+#[test]
+fn s9_c1_47_run_reads_rows_as_the_db_api_returns_them() {
+    let t = temp_db("c1-47-read", &[(1, "acme", true)]);
+    let rec = Recorder::new(&t.db);
+    block_on(run_sync_sweeping_with(
+        &t.db,
+        &syncer(&[("acme", Fake::Ok(1))]),
+        &NoDetail,
+        &SweepPhase::new(FailingSweep),
+        &rec,
+        ticker(),
+    ));
+    // The app's reader is the db API's row, column for column.
+    for r in t.db.sync_states().unwrap() {
+        let app = read_sync_state(&t.db, &r.scope).unwrap().unwrap();
+        assert_eq!(
+            (app.last_started, app.last_success, app.last_error),
+            (r.last_started, r.last_success, r.last_error),
+            "{}",
+            r.scope
+        );
+    }
+    assert!(read_sync_state(&t.db, "missing").unwrap().is_none());
+    // The run's sweep decision reads the stored sweep row through the API.
+    t.db.record_sync_run(
+        SWEEP_RUN_SCOPE,
+        "2026-11-19T10:00:00Z",
+        "2026-11-19T10:00:05Z",
+        None,
+    )
+    .unwrap();
+    let phase = SweepPhase::new(NoSweep);
+    assert_eq!(
+        phase.last_sweep(&t.db).as_deref(),
+        Some("2026-11-19T10:00:00Z")
+    );
+    assert!(!phase.is_due(&t.db, "2026-11-19T10:05:00Z"));
+    assert!(phase.is_due(&t.db, "2026-11-19T10:10:00Z"));
+}
+
+// --- S9 clause 2 (#47): stored rows and events for success and failure runs are identical to before the change ---
+
+/// Rows the pre-#47 code (raw-SQL reader, d04ca62) stored after each run
+/// of [`success_then_failure_runs`]: scope|started|success|error|cursor|etag.
+const BASELINE_ROWS: &[&[&str]] = &[
+    &[
+        "detail|2026-11-19T10:00:06Z|2026-11-19T10:00:07Z|||",
+        "discovery:acme|2026-11-19T10:00:02Z|2026-11-19T10:00:03Z|||",
+        "discovery:beta|2026-11-19T10:00:04Z|2026-11-19T10:00:05Z|||",
+        "sync|2026-11-19T10:00:01Z|2026-11-19T10:00:09Z|||",
+    ],
+    &[
+        "detail|2026-11-19T11:00:06Z|2026-11-19T10:00:07Z|Database||",
+        "discovery:acme|2026-11-19T11:00:02Z|2026-11-19T10:00:03Z|Network||",
+        "discovery:beta|2026-11-19T11:00:04Z|2026-11-19T10:00:05Z|MissingNodeId||",
+        "sync|2026-11-19T11:00:01Z|2026-11-19T10:00:09Z|Network||",
+    ],
+    &[
+        "detail|2026-11-19T12:00:06Z|2026-11-19T12:00:07Z|||",
+        "discovery:acme|2026-11-19T12:00:02Z|2026-11-19T12:00:03Z|||",
+        "discovery:beta|2026-11-19T12:00:04Z|2026-11-19T12:00:05Z|||",
+        "sweep|2026-11-19T12:00:08Z||Database||",
+        "sync|2026-11-19T12:00:01Z|2026-11-19T12:00:10Z|||",
+    ],
+];
+
+/// Events the pre-#47 code emitted for [`success_then_failure_runs`].
+const BASELINE_EVENTS: &str = r#"[
+  {
+    "done": 1,
+    "error": null,
+    "failed": 0,
+    "org": "acme",
+    "phase": "Discovery",
+    "prs": 2,
+    "total": 2
+  },
+  {
+    "done": 2,
+    "error": null,
+    "failed": 0,
+    "org": "beta",
+    "phase": "Discovery",
+    "prs": 0,
+    "total": 2
+  },
+  {
+    "detail_error": null,
+    "detail_prs": 0,
+    "error": null,
+    "finished_at": "2026-11-19T10:00:09Z",
+    "ok": true,
+    "orgs": [
+      {
+        "error": null,
+        "ok": true,
+        "org": "acme",
+        "prs": 2
+      },
+      {
+        "error": null,
+        "ok": true,
+        "org": "beta",
+        "prs": 0
+      }
+    ],
+    "started_at": "2026-11-19T10:00:01Z",
+    "sweep_closed": 0,
+    "sweep_error": null,
+    "sweep_ran": true,
+    "sweep_unverifiable": 0
+  },
+  {
+    "done": 1,
+    "error": "Network",
+    "failed": 1,
+    "org": "acme",
+    "phase": "Discovery",
+    "prs": 0,
+    "total": 2
+  },
+  {
+    "done": 2,
+    "error": "MissingNodeId",
+    "failed": 2,
+    "org": "beta",
+    "phase": "Discovery",
+    "prs": 0,
+    "total": 2
+  },
+  {
+    "detail_error": "Database",
+    "detail_prs": 0,
+    "error": null,
+    "finished_at": "2026-11-19T11:00:08Z",
+    "ok": false,
+    "orgs": [
+      {
+        "error": "Network",
+        "ok": false,
+        "org": "acme",
+        "prs": 0
+      },
+      {
+        "error": "MissingNodeId",
+        "ok": false,
+        "org": "beta",
+        "prs": 0
+      }
+    ],
+    "started_at": "2026-11-19T11:00:01Z",
+    "sweep_closed": 0,
+    "sweep_error": null,
+    "sweep_ran": false,
+    "sweep_unverifiable": 0
+  },
+  {
+    "done": 1,
+    "error": null,
+    "failed": 0,
+    "org": "acme",
+    "phase": "Discovery",
+    "prs": 2,
+    "total": 2
+  },
+  {
+    "done": 2,
+    "error": null,
+    "failed": 0,
+    "org": "beta",
+    "phase": "Discovery",
+    "prs": 0,
+    "total": 2
+  },
+  {
+    "detail_error": null,
+    "detail_prs": 0,
+    "error": null,
+    "finished_at": "2026-11-19T12:00:10Z",
+    "ok": true,
+    "orgs": [
+      {
+        "error": null,
+        "ok": true,
+        "org": "acme",
+        "prs": 2
+      },
+      {
+        "error": null,
+        "ok": true,
+        "org": "beta",
+        "prs": 0
+      }
+    ],
+    "started_at": "2026-11-19T12:00:01Z",
+    "sweep_closed": 0,
+    "sweep_error": "Database",
+    "sweep_ran": true,
+    "sweep_unverifiable": 0
+  }
+]"#;
+
+#[test]
+fn s9_c2_47_success_and_failure_runs_store_the_same_rows() {
+    let (_, rows) = success_then_failure_runs("c2-47-rows");
+    assert_eq!(rows, BASELINE_ROWS);
+}
+
+#[test]
+fn s9_c2_47_success_and_failure_runs_emit_the_same_events() {
+    let (events, _) = success_then_failure_runs("c2-47-events");
+    let want: Value = serde_json::from_str(BASELINE_EVENTS).unwrap();
+    assert_eq!(Value::Array(events), want);
+}
+
+// --- S9 clause 3 (#47): an error code the db layer refuses is surfaced as a database failure code, never raw text ---
+
+#[test]
+fn s9_c3_47_refused_code_surfaces_as_database_never_text() {
+    let t = temp_db("c3-47-code", &[]);
+    let written = record_sync_code(&t.db, "sync", "T01", "T02", Some(NOT_A_CODE));
+    assert!(matches!(written, Err(DbError::InvalidSyncErrorCode(_))));
+    let surfaced = bookkeeping_error(&written);
+    assert_eq!(surfaced, Some(SyncErrorCode::Database));
+    let json = serde_json::to_string(&surfaced).unwrap();
+    assert_eq!(json, "\"Database\"");
+    assert!(!json.contains("SECRET"));
+    assert!(all_rows(&t.db).iter().all(|r| !r.contains("SECRET")));
+    // A write the db layer accepts surfaces nothing.
+    assert_eq!(
+        bookkeeping_error(&record_sync_code(
+            &t.db,
+            "sync",
+            "T03",
+            "T04",
+            Some("Network")
+        )),
+        None
+    );
+}
+
+#[test]
+fn s9_c3_47_run_whose_bookkeeping_is_refused_reports_database() {
+    let t = temp_db("c3-47-run", &[(1, "acme", true)]);
+    // The db layer refuses the run's own row, with gh-like text in the error.
+    t.db.write(|c| {
+        c.execute_batch(&format!(
+            "CREATE TEMP TRIGGER refuse_run BEFORE INSERT ON main.sync_state
+             WHEN NEW.scope = 'sync'
+             BEGIN SELECT RAISE(ABORT, '{SECRET}'); END;"
+        ))?;
+        Ok(())
+    })
+    .unwrap();
+    let rec = Recorder::new(&t.db);
+    let done = block_on(run_sync_with(
+        &t.db,
+        &syncer(&[("acme", Fake::Ok(1))]),
+        &NoDetail,
+        &rec,
+        ticker(),
+    ));
+    assert!(!done.ok);
+    assert_eq!(done.error, Some(SyncErrorCode::Database));
+    assert_eq!(rec.names(), ["sync://progress", "sync://done"]);
+    let all = serde_json::to_string(&rec.payloads()).unwrap();
+    assert!(!all.contains("SECRET"), "{all}");
+    assert!(all_rows(&t.db).iter().all(|r| !r.contains("SECRET")));
+    assert!(t.db.sync_state(RUN_SCOPE).unwrap().is_none());
 }

@@ -338,7 +338,33 @@ pub fn record_sync_state(
     finished: &str,
     error: Option<SyncErrorCode>,
 ) -> DbResult<()> {
-    db.record_sync_run(scope, started, finished, error.map(SyncErrorCode::as_str))
+    record_sync_code(
+        db,
+        scope,
+        started,
+        finished,
+        error.map(SyncErrorCode::as_str),
+    )
+}
+
+/// The app's one `sync_state` write: hands `code` (the stored error text)
+/// to [`Db::record_sync_run`], whose allow-list refuses anything that is
+/// not a short code without writing. No `sync_state` SQL lives in the app.
+pub(crate) fn record_sync_code(
+    db: &Db,
+    scope: &str,
+    started: &str,
+    finished: &str,
+    code: Option<&str>,
+) -> DbResult<()> {
+    db.record_sync_run(scope, started, finished, code)
+}
+
+/// The failure code a bookkeeping write surfaces to the run: any refusal
+/// (a database error, or an error code the db layer's allow-list refuses)
+/// is [`SyncErrorCode::Database`], never the db error's text.
+fn bookkeeping_error(written: &DbResult<()>) -> Option<SyncErrorCode> {
+    written.as_ref().err().map(|_| SyncErrorCode::Database)
 }
 
 fn count(n: usize) -> u32 {
@@ -371,7 +397,14 @@ where
             .iter()
             .find_map(|b| b.result.as_ref().err().map(SyncErrorCode::from)),
     };
-    let bookkeeping_failed = record_sync_state(db, DETAIL_SCOPE, &started, &now(), error).is_err();
+    let bookkeeping_failed = bookkeeping_error(&record_sync_state(
+        db,
+        DETAIL_SCOPE,
+        &started,
+        &now(),
+        error,
+    ))
+    .is_some();
     let mut prs = 0;
     if let Ok(r) = &run {
         let total = count(r.batches.len());
@@ -550,10 +583,10 @@ where
                 if error.is_some() {
                     failed += 1;
                 }
-                if record_sync_state(db, &org_scope(&org.login), &org_started, &now(), error)
-                    .is_err()
-                {
-                    run_error = Some(SyncErrorCode::Database);
+                let written =
+                    record_sync_state(db, &org_scope(&org.login), &org_started, &now(), error);
+                if let Some(code) = bookkeeping_error(&written) {
+                    run_error = Some(code);
                 }
                 sink.emit(&SyncProgress {
                     phase: SyncPhase::Discovery,
@@ -595,8 +628,9 @@ where
 
     let finished_at = now();
     let stored_error = run_error.or(first_org_error).or(detail_out.error);
-    if record_sync_state(db, RUN_SCOPE, &started_at, &finished_at, stored_error).is_err() {
-        run_error = Some(SyncErrorCode::Database);
+    let written = record_sync_state(db, RUN_SCOPE, &started_at, &finished_at, stored_error);
+    if let Some(code) = bookkeeping_error(&written) {
+        run_error = Some(code);
     }
     let done = SyncDone {
         ok: run_error.is_none() && first_org_error.is_none() && detail_out.error.is_none(),
@@ -635,25 +669,20 @@ pub struct SyncStateRow {
     pub last_error: Option<String>,
 }
 
-/// Reads one `sync_state` row, if the scope has one.
-pub fn read_sync_state(db: &Db, scope: &str) -> DbResult<Option<SyncStateRow>> {
-    db.read(|c| {
-        match c.query_row(
-            "SELECT last_started, last_success, last_error FROM sync_state WHERE scope = ?1",
-            [scope],
-            |r| {
-                Ok(SyncStateRow {
-                    last_started: r.get(0)?,
-                    last_success: r.get(1)?,
-                    last_error: r.get(2)?,
-                })
-            },
-        ) {
-            Ok(row) => Ok(Some(row)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(DbError::from(e)),
+impl From<crate::db::sync_state::SyncStateRow> for SyncStateRow {
+    fn from(r: crate::db::sync_state::SyncStateRow) -> Self {
+        Self {
+            last_started: r.last_started,
+            last_success: r.last_success,
+            last_error: r.last_error,
         }
-    })
+    }
+}
+
+/// Reads one `sync_state` row, if the scope has one, through the db
+/// layer's [`Db::sync_state`].
+pub fn read_sync_state(db: &Db, scope: &str) -> DbResult<Option<SyncStateRow>> {
+    Ok(db.sync_state(scope)?.map(SyncStateRow::from))
 }
 
 /// Test double: a detail phase with nothing to fetch (no batches).
