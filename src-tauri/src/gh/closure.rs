@@ -15,6 +15,15 @@
 //! Any other error (no path, a nested path, an unknown alias, a type other
 //! than those two, or data present for the alias) fails the whole batch:
 //! `RateLimited` for a rate-limit error, `GraphQl` otherwise.
+//!
+//! Rate-limit reset: GitHub's GraphQL `RATE_LIMITED` error carries only a
+//! `type` and a `message`; the reset time lives in the `rateLimit` object
+//! (`resetAt`) or the `x-ratelimit-reset` header, neither of which this
+//! query asks for. So `RateLimited.reset` is the epoch of a `resetAt` the
+//! body actually provides (an error's `extensions.resetAt` or `resetAt`,
+//! else `data.rateLimit.resetAt`), validated strictly as GitHub's
+//! `YYYY-MM-DDTHH:MM:SSZ` DateTime, and 0 otherwise. Free text (the
+//! message) is never read for a number.
 
 use super::{
     client::GhClient,
@@ -133,6 +142,80 @@ fn is_rate_limit_error(e: &Value) -> bool {
             .is_some_and(|m| m.to_ascii_lowercase().contains("rate limit"))
 }
 
+/// Epoch seconds of a strict GitHub DateTime `YYYY-MM-DDTHH:MM:SSZ`
+/// (UTC, no fraction, no offset, 1970..=9999, real calendar day). Anything
+/// else is `None`; nothing is guessed.
+pub fn parse_reset_at(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() != 20 {
+        return None;
+    }
+    for (i, &c) in b.iter().enumerate() {
+        let ok = match i {
+            4 | 7 => c == b'-',
+            10 => c == b'T',
+            13 | 16 => c == b':',
+            19 => c == b'Z',
+            _ => c.is_ascii_digit(),
+        };
+        if !ok {
+            return None;
+        }
+    }
+    let num = |r: std::ops::Range<usize>| -> i64 {
+        b[r].iter().fold(0, |n, &c| n * 10 + i64::from(c - b'0'))
+    };
+    let (y, mo, d) = (num(0..4), num(5..7), num(8..10));
+    let (h, mi, sec) = (num(11..13), num(14..16), num(17..19));
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let dim = match mo {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if y < 1970 || !(1..=dim).contains(&d) || h > 23 || mi > 59 || sec > 59 {
+        return None;
+    }
+    // Days from civil (Howard Hinnant), proleptic Gregorian.
+    let yy = if mo <= 2 { y - 1 } else { y };
+    let era = yy / 400;
+    let yoe = yy - era * 400;
+    let mp = (mo + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + h * 3600 + mi * 60 + sec)
+}
+
+/// The reset a rate-limited body provides, or 0. Sources, in order: a
+/// rate-limit error's `extensions.resetAt` or `resetAt`, then
+/// `data.rateLimit.resetAt`. Each must be a strict DateTime string; a
+/// malformed or non-string value counts as absent.
+pub fn rate_limit_reset(v: &Value) -> i64 {
+    let strict = |x: Option<&Value>| x.and_then(Value::as_str).and_then(parse_reset_at);
+    let from_errors = v
+        .get("errors")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|e| is_rate_limit_error(e))
+        .find_map(|e| {
+            strict(e.get("extensions").and_then(|x| x.get("resetAt")))
+                .or_else(|| strict(e.get("resetAt")))
+        });
+    from_errors
+        .or_else(|| {
+            strict(
+                v.get("data")
+                    .and_then(|d| d.get("rateLimit"))
+                    .and_then(|r| r.get("resetAt")),
+            )
+        })
+        .unwrap_or(0)
+}
+
 /// A string field that must be present (null allowed): `Ok(None)` for null.
 fn opt_str(m: &Map<String, Value>, k: &str, a: &str) -> Result<Option<String>, GhError> {
     match m.get(k) {
@@ -214,7 +297,9 @@ pub fn parse_closures(ids: &[&str], v: &Value) -> Result<Vec<NodeClosure>, GhErr
                 }
             }
             if rate_limited {
-                return Err(GhError::RateLimited { reset: 0 });
+                return Err(GhError::RateLimited {
+                    reset: rate_limit_reset(v),
+                });
             }
             if !fatal.is_empty() {
                 return Err(GhError::GraphQl(fatal));
