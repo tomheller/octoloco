@@ -1,0 +1,194 @@
+//! Inbox commands (I1, I2, R4): `inbox_list` and `inbox_counts`.
+//!
+//! Both render from SQLite only: they read the stored viewer (the same
+//! `me`-then-`account` login the `pr_derived` recompute hook derives
+//! against) and answer through the inbox module's queries. Neither holds a
+//! gh client or starts any process. The inbox queries set the one-row
+//! `me` table that `v_inbox` compares against, so they run on the writer
+//! connection (the read pool is `query_only`); the viewer lookup uses the
+//! read pool. Failures cross IPC as typed codes only.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri::State;
+
+use crate::db::{Db, DbError};
+use crate::inbox::{self, InboxBucket, InboxFilter};
+
+/// Which inbox list to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum Bucket {
+    NeedsMe,
+    Pinned,
+    Waiting,
+    Done,
+}
+
+impl From<Bucket> for InboxBucket {
+    fn from(b: Bucket) -> Self {
+        match b {
+            Bucket::NeedsMe => Self::NeedsMe,
+            Bucket::Pinned => Self::Pinned,
+            Bucket::Waiting => Self::Waiting,
+            Bucket::Done => Self::Done,
+        }
+    }
+}
+
+/// One listed PR as the UI shows it (output only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct InboxRow {
+    pub node_id: String,
+    pub repo_id: i32,
+    pub number: u32,
+    pub title: String,
+    pub url: String,
+    pub author_login: Option<String>,
+    pub is_draft: bool,
+    pub my_role: String,
+    /// NEEDS_ME or WAITING.
+    pub bucket: String,
+    /// The one primary reason.
+    pub reason: String,
+    pub urgency: i32,
+    pub is_stale: bool,
+    pub pinned: bool,
+    pub disposition: String,
+    pub remote_updated_at: String,
+    /// Shown in the inbox now.
+    pub visible: bool,
+}
+
+/// How many PRs each list holds (output only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Type)]
+pub struct InboxTally {
+    pub needs_me: u32,
+    pub pinned: u32,
+    pub waiting: u32,
+    pub done: u32,
+}
+
+/// Why an inbox command failed. Codes only: never SQL text or logins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum InboxError {
+    /// No viewer is stored yet (no account or `me` row); sign in and sync.
+    MissingMe,
+    /// Reading the local database failed.
+    Database,
+}
+
+impl From<&DbError> for InboxError {
+    fn from(e: &DbError) -> Self {
+        match e {
+            DbError::MissingMe => Self::MissingMe,
+            _ => Self::Database,
+        }
+    }
+}
+
+fn db_err(e: DbError) -> InboxError {
+    InboxError::from(&e)
+}
+
+fn small<T: TryFrom<i64>>(n: i64) -> Result<T, InboxError> {
+    T::try_from(n).map_err(|_| InboxError::Database)
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+impl TryFrom<inbox::InboxItem> for InboxRow {
+    type Error = InboxError;
+    fn try_from(i: inbox::InboxItem) -> Result<Self, InboxError> {
+        Ok(Self {
+            node_id: i.node_id,
+            repo_id: small(i.repo_id)?,
+            number: small(i.number)?,
+            title: i.title,
+            url: i.url,
+            author_login: i.author_login,
+            is_draft: i.is_draft,
+            my_role: i.my_role,
+            bucket: i.bucket,
+            reason: i.reason,
+            urgency: small(i.urgency)?,
+            is_stale: i.is_stale,
+            pinned: i.pinned,
+            disposition: i.disposition,
+            remote_updated_at: i.remote_updated_at,
+            visible: i.visible,
+        })
+    }
+}
+
+impl From<inbox::InboxCounts> for InboxTally {
+    fn from(c: inbox::InboxCounts) -> Self {
+        Self {
+            needs_me: count(c.needs_me),
+            pinned: count(c.pinned),
+            waiting: count(c.waiting),
+            done: count(c.done),
+        }
+    }
+}
+
+/// The stored viewer, exactly as the recompute hook reads it.
+fn viewer(db: &Db) -> Result<String, InboxError> {
+    db.read(inbox::store::stored_me)
+        .map_err(db_err)?
+        .filter(|m| !m.trim().is_empty())
+        .ok_or(InboxError::MissingMe)
+}
+
+/// The PRs in `bucket` (optionally one repo) for the stored viewer, from
+/// SQLite only.
+pub fn inbox_list_with(
+    db: &Db,
+    bucket: Bucket,
+    repo_id: Option<i32>,
+) -> Result<Vec<InboxRow>, InboxError> {
+    let me = viewer(db)?;
+    let filter = InboxFilter {
+        bucket: bucket.into(),
+        repo_id: repo_id.map(i64::from),
+    };
+    db.write(|c| inbox::inbox_list(c, &me, &filter))
+        .map_err(db_err)?
+        .into_iter()
+        .map(InboxRow::try_from)
+        .collect()
+}
+
+/// How many PRs each list holds for the stored viewer, from SQLite only.
+pub fn inbox_counts_with(db: &Db) -> Result<InboxTally, InboxError> {
+    let me = viewer(db)?;
+    Ok(db
+        .write(|c| inbox::inbox_counts(c, &me))
+        .map_err(db_err)?
+        .into())
+}
+
+/// Lists one inbox bucket (database only; never starts gh).
+#[tauri::command]
+#[specta::specta]
+pub fn inbox_list(
+    db: State<'_, Arc<Db>>,
+    bucket: Bucket,
+    repo_id: Option<i32>,
+) -> Result<Vec<InboxRow>, InboxError> {
+    inbox_list_with(&db, bucket, repo_id)
+}
+
+/// Counts every inbox bucket (database only; never starts gh).
+#[tauri::command]
+#[specta::specta]
+pub fn inbox_counts(db: State<'_, Arc<Db>>) -> Result<InboxTally, InboxError> {
+    inbox_counts_with(&db)
+}
+
+#[cfg(test)]
+#[path = "inbox_tests.rs"]
+mod inbox_tests;

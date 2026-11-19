@@ -26,7 +26,9 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::sync_status::sync_status,
             commands::orgs::list_orgs,
             commands::orgs::refresh_orgs,
-            commands::orgs::set_org_enabled
+            commands::orgs::set_org_enabled,
+            commands::inbox::inbox_list,
+            commands::inbox::inbox_counts
         ])
         .events(events::sync_events())
 }

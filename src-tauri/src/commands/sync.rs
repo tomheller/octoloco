@@ -14,8 +14,6 @@
 
 use std::future::Future;
 
-use rusqlite::Transaction;
-
 use crate::db::writers::now_iso;
 use crate::db::{Db, DbError, DbResult};
 use crate::events::{EventSink, OrgSyncResult, SyncDone, SyncErrorCode, SyncPhase, SyncProgress};
@@ -97,22 +95,17 @@ pub trait DetailSyncer {
     fn sync_details(&self, db: &Db, now: &str) -> impl Future<Output = Result<DetailRun, DbError>>;
 }
 
-/// The `pr_derived` recompute hook handed to `sync_details`. Placeholder:
-/// a no-op until the later inbox item that owns the `pr_derived` recompute
-/// lands and replaces it here.
-fn recompute_placeholder(_tx: &Transaction, _prs: &[String]) -> DbResult<()> {
-    Ok(())
-}
-
 /// The real detail syncer: exactly the sync lane's
 /// [`crate::sync::detail::sync_details`] over a gh client, with no opened
-/// PRs (opening a PR is wired by a later item) and the recompute
-/// placeholder.
+/// PRs (opening a PR is wired by a later item) and the inbox lane's
+/// [`crate::inbox::recompute_hook`]: each batch's `pr_derived` rows are
+/// recomputed inside the batch's own transaction, so a failing recompute
+/// rolls the whole batch back.
 pub struct GhDetailSyncer<C: GhClient>(pub C);
 
 impl<C: GhClient> DetailSyncer for GhDetailSyncer<C> {
     async fn sync_details(&self, db: &Db, now: &str) -> Result<DetailRun, DbError> {
-        crate::sync::detail::sync_details(&self.0, db, &[], now, recompute_placeholder).await
+        crate::sync::detail::sync_details(&self.0, db, &[], now, crate::inbox::recompute_hook).await
     }
 }
 

@@ -26,6 +26,10 @@ export const commands = {
 	refreshOrgs: (options?: InvokeOptions) => __TAURI_INVOKE<Org[]>("refresh_orgs", undefined, options),
 	/**  Enables or disables syncing of one stored org. */
 	setOrgEnabled: (login: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_org_enabled", { login, enabled }, options),
+	/**  Lists one inbox bucket (database only; never starts gh). */
+	inboxList: (bucket: Bucket, repoId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<InboxRow_Serialize[]>("inbox_list", { bucket, repoId }, options),
+	/**  Counts every inbox bucket (database only; never starts gh). */
+	inboxCounts: (options?: InvokeOptions) => __TAURI_INVOKE<InboxTally>("inbox_counts", undefined, options),
 };
 
 /** Events */
@@ -35,6 +39,9 @@ export const events = {
 };
 
 /* Types */
+/**  Which inbox list to show. */
+export type Bucket = "NeedsMe" | "Pinned" | "Waiting" | "Done";
+
 /**  Why `check_gh` failed. Codes only: never raw stderr, tokens or env. */
 export type CheckGhError = "GhMissing" | "NotAuthenticated" | "RateLimited" | "Network" | "GraphQl" | "Parse" | "Forbidden";
 
@@ -56,6 +63,70 @@ export type GhStatus_Serialize = {
 	scopes: string[],
 	has_read_org: boolean,
 	rate_limits: RateSample[],
+};
+
+/**  Why an inbox command failed. Codes only: never SQL text or logins. */
+export type InboxError = 
+/**  No viewer is stored yet (no account or `me` row); sign in and sync. */
+"MissingMe" | 
+/**  Reading the local database failed. */
+"Database";
+
+/**  One listed PR as the UI shows it (output only). */
+export type InboxRow = InboxRow_Serialize | InboxRow_Deserialize;
+
+/**  One listed PR as the UI shows it (output only). */
+export type InboxRow_Deserialize = {
+	node_id: string,
+	repo_id: number,
+	number: number,
+	title: string,
+	url: string,
+	author_login?: string | null,
+	is_draft: boolean,
+	my_role: string,
+	/**  NEEDS_ME or WAITING. */
+	bucket: string,
+	/**  The one primary reason. */
+	reason: string,
+	urgency: number,
+	is_stale: boolean,
+	pinned: boolean,
+	disposition: string,
+	remote_updated_at: string,
+	/**  Shown in the inbox now. */
+	visible: boolean,
+};
+
+/**  One listed PR as the UI shows it (output only). */
+export type InboxRow_Serialize = {
+	node_id: string,
+	repo_id: number,
+	number: number,
+	title: string,
+	url: string,
+	author_login: string | null,
+	is_draft: boolean,
+	my_role: string,
+	/**  NEEDS_ME or WAITING. */
+	bucket: string,
+	/**  The one primary reason. */
+	reason: string,
+	urgency: number,
+	is_stale: boolean,
+	pinned: boolean,
+	disposition: string,
+	remote_updated_at: string,
+	/**  Shown in the inbox now. */
+	visible: boolean,
+};
+
+/**  How many PRs each list holds (output only). */
+export type InboxTally = {
+	needs_me: number,
+	pinned: number,
+	waiting: number,
+	done: number,
 };
 
 /**  One stored org as the UI shows it. */
