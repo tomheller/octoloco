@@ -537,8 +537,7 @@ fn readme_org_command(readme: &str) -> String {
 /// Characters a POSIX shell treats specially when unquoted (globs, control
 /// operators, expansions, comments, history).
 const SHELL_SPECIAL: &[char] = &[
-    '&', ';', '|', '<', '>', '(', ')', '$', '`', '*', '?', '[', ']', '{', '}', '~', '#', '!',
-    '\n',
+    '&', ';', '|', '<', '>', '(', ')', '$', '`', '*', '?', '[', ']', '{', '}', '~', '#', '!', '\n',
 ];
 
 /// Check a recording line: `gh <args...> > <file>` with no other unquoted
@@ -549,7 +548,10 @@ fn safe_recording_args(line: &str) -> Result<Vec<String>, String> {
     if n < 4 || words[0] != "gh" || words[n - 2] != ">" {
         return Err(format!("not `gh ... > file`: {words:?}"));
     }
-    let specials: Vec<char> = bare.into_iter().filter(|c| SHELL_SPECIAL.contains(c)).collect();
+    let specials: Vec<char> = bare
+        .into_iter()
+        .filter(|c| SHELL_SPECIAL.contains(c))
+        .collect();
     if specials != ['>'] {
         return Err(format!("unquoted shell-special characters {specials:?}"));
     }
