@@ -12,8 +12,15 @@
 // - A sequence ("g" then "i") waits sequenceTimeoutMs for its second key; the
 //   timeout resets the pending "g". A different second key cancels the
 //   sequence and is then handled as a normal key.
-// - Keys typed into input, textarea, select or contenteditable elements, key
-//   repeats and IME composition are ignored.
+// - Keys typed into input, textarea, select, contenteditable or role=textbox
+//   elements (or anything inside one), key repeats and IME composition are
+//   ignored. targetKind() is the one pure decision about the event target.
+// - Enter on a focused button, link or summary (native or ARIA role=button /
+//   role=link, or anything inside one) is left to the browser: the keymap does
+//   not call the Enter handler and does not preventDefault, so the element
+//   activates as usual. Only Enter is passed through: j, k, "/" and the other
+//   bindings still fire with a button or link focused, since those keys do
+//   nothing native there. Space is not bound, so it is never intercepted.
 // - Duplicates are refused with a typed KeymapError: two table entries with
 //   the same keys (DUPLICATE_BINDING), or a second handler for a binding id
 //   that already has a live one (DUPLICATE_HANDLER). Registering an id that is
@@ -91,13 +98,26 @@ export function helpRows(table: readonly Binding[], platform: Platform): HelpRow
 const chordId = (c: Chord) => `${c.mod ? "mod+" : ""}${c.key}`;
 const sequenceId = (keys: readonly Chord[]) => keys.map(chordId).join(" ");
 
-function isEditable(target: EventTarget | null): boolean {
-  if (!target || typeof (target as Element).closest !== "function") return false;
+/**
+ * What a keydown target is, for the keymap:
+ * - "text-entry": typing goes into it (input, textarea, select, contenteditable,
+ *   role=textbox, or inside one); the keymap ignores every key there.
+ * - "activatable": a button, link or summary (native or ARIA role, or inside
+ *   one); Enter is left to the browser there, other keys dispatch as usual.
+ * - "other": everything else, including non-elements and null.
+ * Pure: it reads only the element and its ancestors.
+ */
+export type TargetKind = "text-entry" | "activatable" | "other";
+
+const TEXT_ENTRY = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
+const ACTIVATABLE = 'button, a[href], summary, [role="button"], [role="link"]';
+
+export function targetKind(target: EventTarget | null): TargetKind {
+  if (!target || typeof (target as Element).closest !== "function") return "other";
   const el = target as Element;
-  const tag = el.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  if ((el as HTMLElement).isContentEditable) return true;
-  return el.closest('[contenteditable]:not([contenteditable="false"])') !== null;
+  if ((el as HTMLElement).isContentEditable || el.closest(TEXT_ENTRY) !== null) return "text-entry";
+  if (el.closest(ACTIVATABLE) !== null) return "activatable";
+  return "other";
 }
 
 const isLetter = (k: string) => k.length === 1 && k.toLowerCase() !== k.toUpperCase();
@@ -177,7 +197,8 @@ export function createKeymap(opts: KeymapOptions = {}): Keymap {
 
   function handleKeydown(e: KeyboardEvent): boolean {
     if (e.repeat || e.isComposing || e.keyCode === 229) return false;
-    if (isEditable(e.target)) {
+    const kind = targetKind(e.target);
+    if (kind === "text-entry" || (kind === "activatable" && e.key === "Enter")) {
       clearPending();
       return false;
     }

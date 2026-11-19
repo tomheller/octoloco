@@ -2,13 +2,36 @@
   // Keyboard help overlay (U5). Presentation only: it renders the rows it is
   // given, which come from helpRows(table) in keymap.ts, the same table that
   // drives dispatch. There is no list of shortcuts in this file.
+  //
+  // While `open`, focus moves into the dialog and Escape calls onclose; on
+  // close (open false or unmount) focus returns to the opener. That logic is
+  // openOverlay() in overlayFocus.ts; this file only wires it to the element.
   import type { HelpRow } from "./keymap";
+  import { openOverlay } from "./overlayFocus";
 
-  let { rows, onclose = () => {} }: { rows: HelpRow[]; onclose?: () => void } = $props();
+  let {
+    rows,
+    open = true,
+    onclose = () => {},
+  }: { rows: HelpRow[]; open?: boolean; onclose?: () => void } = $props();
+
+  let dialog: HTMLElement | undefined = $state();
+
+  $effect(() => {
+    if (open && dialog) return openOverlay(dialog, () => onclose());
+  });
 </script>
 
+{#if open}
 <div class="scrim" role="presentation" onclick={onclose}></div>
-<div class="help" role="dialog" aria-modal="true" aria-labelledby="keymap-help-title">
+<div
+  class="help"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="keymap-help-title"
+  tabindex="-1"
+  bind:this={dialog}
+>
   <h2 id="keymap-help-title">Keyboard shortcuts</h2>
   <ul data-testid="keymap-help-rows">
     {#each rows as row (row.id)}
@@ -21,6 +44,7 @@
     {/each}
   </ul>
 </div>
+{/if}
 
 <style>
   .scrim {
