@@ -255,3 +255,61 @@ describe("U3 clause 2 (#40): hostile inputs never throw and never leak backend t
     }
   });
 });
+
+// --- U19 clause 1 (#57): Detail and Sweep batches get their own pill label, never an org count ---
+describe("U19 clause 1 (#57): the pill labels Detail and Sweep batches apart from orgs", () => {
+  const phased = (phase: unknown, done: unknown, total: unknown): SyncEventIn => ({
+    type: "progress",
+    payload: { phase, org: "", done, total, prs: 10, failed: 0, error: null },
+  });
+  const disc = (done: number, total: number): SyncEventIn => ({
+    type: "progress",
+    payload: { phase: "Discovery", org: "acme", done, total, prs: 3, failed: 0, error: null },
+  });
+  const ORG_COUNT = /^Syncing \d+\/\d+$/;
+
+  it("clause 1: during Detail the pill counts PR-detail batches under its own label", () => {
+    const p = run({ gh: okGh(), events: [disc(1, 2), disc(2, 2), phased("Detail", 3, 7)] });
+    expect(p).toMatchObject({ kind: "syncing", label: "Syncing PR details 3/7" });
+    expect(p.label).not.toMatch(ORG_COUNT);
+  });
+
+  it("clause 1: Detail batches are never shown as an org count (start, end, clamp, bad total)", () => {
+    const cases: Array<[SyncEventIn, string]> = [
+      [phased("Detail", 0, 5), "Syncing PR details 0/5"],
+      [phased("Detail", 5, 5), "Syncing PR details 5/5"],
+      [phased("Detail", 9, 5), "Syncing PR details 5/5"],
+      [phased("Detail", 1, 0), "Syncing PR details"],
+      [phased("Detail", 1, NaN), "Syncing PR details"],
+    ];
+    for (const [ev, label] of cases) {
+      const p = run({ gh: okGh(), events: [ev] });
+      expect(p.label).toBe(label);
+      expect(p.label).not.toMatch(ORG_COUNT);
+    }
+  });
+
+  it("clause 1: during the Sweep the pill has its own label, never an org count", () => {
+    const p = run({ gh: okGh(), events: [disc(2, 2), phased("Detail", 4, 4), phased("Sweep", 1, 3)] });
+    expect(p).toMatchObject({ kind: "syncing", label: "Checking closed PRs 1/3" });
+    expect(p.label).not.toMatch(ORG_COUNT);
+    expect(run({ events: [phased("Sweep", 1, -1)] }).label).toBe("Checking closed PRs");
+  });
+
+  it("clause 1: Discovery and phase-less progress still count orgs exactly as before", () => {
+    expect(run({ gh: okGh(), events: [disc(1, 4)] }).label).toBe("Syncing 1/4");
+    expect(run({ gh: okGh(), events: [progress(1, 4)] }).label).toBe("Syncing 1/4");
+    expect(run({ gh: okGh(), events: [phased(null, 1, 4)] }).label).toBe("Syncing 1/4");
+  });
+
+  it("clause 1: an unknown phase shows plain Syncing without any count", () => {
+    for (const ph of ["Mystery", 3, { Detail: true }, "<b>x</b>"]) {
+      expect(run({ gh: okGh(), events: [phased(ph, 2, 5)] }).label).toBe("Syncing");
+    }
+  });
+
+  it("clause 1: a done after Detail or Sweep returns the pill to Synced; priority still wins", () => {
+    expect(run({ gh: okGh(), events: [phased("Detail", 1, 2), done()] }).label).toBe("Synced");
+    expect(run({ gh: okGh(), online: false, events: [phased("Sweep", 1, 2)] }).kind).toBe("offline");
+  });
+});
