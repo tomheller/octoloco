@@ -16,6 +16,13 @@ pub trait GhClient {
     async fn auth_status(&self) -> Result<String, GhError>;
     async fn viewer(&self) -> Result<Value, GhError>;
     async fn graphql(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError>;
+    /// Like `graphql`, but a response carrying an `errors` array is returned
+    /// whole (data and errors) for the caller to classify, so per-node
+    /// errors next to partial data do not fail the call. Clients that
+    /// already return the raw body need not override it.
+    async fn graphql_partial(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError> {
+        self.graphql(query, vars).await
+    }
     async fn rate_limit(&self) -> Result<Value, GhError>;
     /// One page (1-based) of `api user/teams`, `TEAMS_PAGE_SIZE` per page.
     async fn my_teams(&self, page: u32) -> Result<Value, GhError>;
@@ -57,6 +64,17 @@ pub(crate) async fn real_graphql(
     }
 }
 
+/// What `RealGhClient::graphql_partial` does, with the parent environment
+/// explicit: the same allow-list, pin and environment policy, but a GraphQL
+/// error body (gh exits non-zero on one) comes back as a value, untouched.
+pub(crate) async fn real_graphql_partial(
+    query: &str,
+    vars: &[(&str, &str)],
+    parent: HashMap<OsString, OsString>,
+) -> Result<Value, GhError> {
+    parse(&runner::run_env_graphql_body(&graphql_args(query, vars), parent).await?)
+}
+
 pub struct RealGhClient;
 
 impl GhClient for RealGhClient {
@@ -68,6 +86,9 @@ impl GhClient for RealGhClient {
     }
     async fn graphql(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError> {
         real_graphql(query, vars, std::env::vars_os().collect()).await
+    }
+    async fn graphql_partial(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError> {
+        real_graphql_partial(query, vars, std::env::vars_os().collect()).await
     }
     async fn rate_limit(&self) -> Result<Value, GhError> {
         parse(&runner::run(&args(&["api", "rate_limit"])).await?)

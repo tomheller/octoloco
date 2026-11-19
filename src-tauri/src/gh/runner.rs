@@ -103,17 +103,52 @@ pub(crate) async fn run_env(
     args: &[String],
     parent: HashMap<OsString, OsString>,
 ) -> Result<String, GhError> {
-    let out = build_env(args, parent)?
+    let out = spawn(args, parent).await?;
+    if out.status.success() {
+        return String::from_utf8(out.stdout).map_err(|e| GhError::Parse(e.to_string()));
+    }
+    Err(classify(&String::from_utf8_lossy(&out.stderr)))
+}
+
+/// `run_env` for `gh api graphql` callers that read partial data: gh exits
+/// non-zero whenever the response carries an `errors` array (a null node
+/// for a deleted PR included) but still prints the body on stdout. Such a
+/// body is returned as-is for the caller to classify; any other failure is
+/// classified from stderr exactly like `run_env`.
+pub(crate) async fn run_env_graphql_body(
+    args: &[String],
+    parent: HashMap<OsString, OsString>,
+) -> Result<String, GhError> {
+    let out = spawn(args, parent).await?;
+    if out.status.success() {
+        return String::from_utf8(out.stdout).map_err(|e| GhError::Parse(e.to_string()));
+    }
+    if let Ok(body) = std::str::from_utf8(&out.stdout)
+        && is_graphql_error_body(body)
+    {
+        return Ok(body.to_string());
+    }
+    Err(classify(&String::from_utf8_lossy(&out.stderr)))
+}
+
+/// A JSON object carrying an `errors` array: GitHub's GraphQL error body.
+fn is_graphql_error_body(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .is_some_and(|v| v.get("errors").is_some_and(serde_json::Value::is_array))
+}
+
+async fn spawn(
+    args: &[String],
+    parent: HashMap<OsString, OsString>,
+) -> Result<std::process::Output, GhError> {
+    build_env(args, parent)?
         .output()
         .await
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => GhError::GhMissing,
             _ => GhError::Network(e.kind().to_string()),
-        })?;
-    if out.status.success() {
-        return String::from_utf8(out.stdout).map_err(|e| GhError::Parse(e.to_string()));
-    }
-    Err(classify(&String::from_utf8_lossy(&out.stderr)))
+        })
 }
 
 fn classify(stderr: &str) -> GhError {
