@@ -172,7 +172,12 @@ fn s9_run_emits_progress_per_org_then_one_done() {
             "finished_at",
             "ok",
             "orgs",
-            "started_at"
+            "started_at",
+            // #61: additive sweep result fields (no sweep in run_sync_with).
+            "sweep_closed",
+            "sweep_error",
+            "sweep_ran",
+            "sweep_unverifiable"
         ]
     );
     assert_eq!(p[2]["ok"], json!(false));
