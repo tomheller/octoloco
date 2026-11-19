@@ -59,6 +59,16 @@ pub struct InboxRow {
     pub remote_updated_at: String,
     /// Shown in the inbox now.
     pub visible: bool,
+    /// The PR's own repo, "org/name".
+    pub repo_full_name: String,
+    /// SUCCESS, FAILURE, PENDING or ERROR; null when not stored.
+    pub ci_state: Option<String>,
+    /// APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED; null when not stored.
+    pub review_decision: Option<String>,
+    /// Lines added; null when not stored (distinct from 0).
+    pub additions: Option<u32>,
+    /// Lines deleted; null when not stored (distinct from 0).
+    pub deletions: Option<u32>,
 }
 
 /// How many PRs each list holds (output only).
@@ -120,6 +130,11 @@ impl TryFrom<inbox::InboxItem> for InboxRow {
             disposition: i.disposition,
             remote_updated_at: i.remote_updated_at,
             visible: i.visible,
+            repo_full_name: i.repo_full_name,
+            ci_state: i.ci_state,
+            review_decision: i.review_decision,
+            additions: i.additions.map(small).transpose()?,
+            deletions: i.deletions.map(small).transpose()?,
         })
     }
 }

@@ -96,6 +96,16 @@ export type InboxRow_Deserialize = {
 	remote_updated_at: string,
 	/**  Shown in the inbox now. */
 	visible: boolean,
+	/**  The PR's own repo, "org/name". */
+	repo_full_name: string,
+	/**  SUCCESS, FAILURE, PENDING or ERROR; null when not stored. */
+	ci_state?: string | null,
+	/**  APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED; null when not stored. */
+	review_decision?: string | null,
+	/**  Lines added; null when not stored (distinct from 0). */
+	additions?: number | null,
+	/**  Lines deleted; null when not stored (distinct from 0). */
+	deletions?: number | null,
 };
 
 /**  One listed PR as the UI shows it (output only). */
@@ -119,6 +129,16 @@ export type InboxRow_Serialize = {
 	remote_updated_at: string,
 	/**  Shown in the inbox now. */
 	visible: boolean,
+	/**  The PR's own repo, "org/name". */
+	repo_full_name: string,
+	/**  SUCCESS, FAILURE, PENDING or ERROR; null when not stored. */
+	ci_state: string | null,
+	/**  APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED; null when not stored. */
+	review_decision: string | null,
+	/**  Lines added; null when not stored (distinct from 0). */
+	additions: number | null,
+	/**  Lines deleted; null when not stored (distinct from 0). */
+	deletions: number | null,
 };
 
 /**  How many PRs each list holds (output only). */
