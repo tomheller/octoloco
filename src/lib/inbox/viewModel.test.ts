@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Bucket, InboxRow_Serialize, InboxTally } from "../bindings";
+import { inboxRow } from "./fixtures";
 import {
   REASONS,
   SECTION_ORDER,
@@ -35,24 +36,16 @@ const RUST_REASON_CODES: readonly ReasonCode[] = [
 
 const TONES = ["needs", "attn", "fail", "ok", "wait", "neutral"];
 
-const row = (n: number, reason: string, bucket = "NEEDS_ME"): InboxRow_Serialize => ({
-  node_id: `PR_${n}`,
-  repo_id: 1,
-  number: n,
-  title: `PR ${n}`,
-  url: `https://github.com/acme/app/pull/${n}`,
-  author_login: "octo",
-  is_draft: false,
-  my_role: "REVIEWER",
-  bucket,
-  reason,
-  urgency: 0,
-  is_stale: false,
-  pinned: false,
-  disposition: "ACTIVE",
-  remote_updated_at: "2026-11-18T10:00:00Z",
-  visible: true,
-});
+// Rows come from the shared fixture helper (#71); never build one inline.
+const row = (n: number, reason: string, bucket = "NEEDS_ME"): InboxRow_Serialize =>
+  inboxRow({
+    node_id: `PR_${n}`,
+    number: n,
+    title: `PR ${n}`,
+    url: `https://github.com/acme/app/pull/${n}`,
+    bucket,
+    reason,
+  });
 
 const tally = (over: Partial<InboxTally> = {}): InboxTally => ({
   needs_me: 0,
