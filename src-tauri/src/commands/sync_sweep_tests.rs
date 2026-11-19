@@ -282,7 +282,7 @@ impl SweepSyncer for FakeSweep {
             }),
             SweepAnswer::Empty => Ok(SweepRun::default()),
             SweepAnswer::DbErr => Err(DbError::InvalidOrgLogin(SECRET.into())),
-            SweepAnswer::Panic => panic!("sweep blew up"),
+            SweepAnswer::Panic => panic!("sweep blew up: {SECRET}"),
         }
     }
 }
@@ -978,17 +978,24 @@ fn s4_c1_flag_is_released_after_a_panic_in_the_sweep_phase() {
         .unwrap();
     let s1 = Arc::clone(&sched);
     let j = rt.block_on(rt.spawn(async move { s1.trigger(Trigger::Manual).await }));
+    // #76 changed this expectation: the sweep's panic is caught inside the
+    // run, so the run (and the task) finishes normally instead of panicking.
     assert!(
-        j.unwrap_err().is_panic(),
-        "the sweep panicked inside the run"
+        j.unwrap().is_ok(),
+        "the sweep's panic is caught inside the run"
     );
     assert_eq!(r.sweep.syncer.calls(), 1);
-    assert!(!sched.is_running(), "the guard was released by the panic");
+    assert!(
+        !sched.is_running(),
+        "the guard was released after the panic"
+    );
 
-    // The next trigger runs; the sweep is not due again (stamped at start).
+    // The next trigger runs. #76 changed this expectation too: the panicked
+    // sweep's stamp was reset, so the sweep is due again and runs.
     *r.sweep.syncer.answer.lock().unwrap() = SweepAnswer::Ok;
     assert!(rt.block_on(sched.trigger(Trigger::Focus)).is_ok());
     assert_eq!(r.runs.load(Ordering::SeqCst), 2);
+    assert_eq!(r.sweep.syncer.calls(), 2, "swept again after the panic");
     assert!(!sched.is_running());
 }
 
@@ -1466,5 +1473,314 @@ fn s4_c3_done_reports_unverifiable_prs_from_the_real_sweep() {
         pr_state(&t.db, 1),
         "OPEN",
         "an unverifiable PR is never closed"
+    );
+}
+
+// ---- #76 helpers: count sync_state writes, dump every stored value ------
+
+/// Installs AFTER INSERT and AFTER UPDATE triggers on `sync_state` that log
+/// every write (an upsert that hits an existing row fires the UPDATE one)
+/// into a scratch table, so tests count writes, not rows.
+fn log_sync_state_writes(db: &Db) {
+    db.write(|c| {
+        c.execute_batch(
+            "CREATE TABLE test_sync_state_write (op TEXT, scope TEXT, last_error TEXT);
+             CREATE TRIGGER test_sync_state_ins AFTER INSERT ON sync_state BEGIN
+               INSERT INTO test_sync_state_write VALUES ('insert', NEW.scope, NEW.last_error);
+             END;
+             CREATE TRIGGER test_sync_state_upd AFTER UPDATE ON sync_state BEGIN
+               INSERT INTO test_sync_state_write VALUES ('update', NEW.scope, NEW.last_error);
+             END;",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// Every logged write to the `sweep` row, in order: (op, last_error).
+fn sweep_writes(db: &Db) -> Vec<(String, Option<String>)> {
+    db.read(|c| {
+        let mut s = c.prepare(
+            "SELECT op, last_error FROM test_sync_state_write
+             WHERE scope = 'sweep' ORDER BY rowid",
+        )?;
+        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(r.collect::<Result<Vec<_>, _>>()?)
+    })
+    .unwrap()
+}
+
+/// Every value in every table of the database, as text.
+fn all_db_text(db: &Db) -> String {
+    db.read(|c| {
+        let mut names = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?;
+        let tables: Vec<String> = names
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let mut out = String::new();
+        for t in tables {
+            let mut s = c.prepare(&format!("SELECT * FROM \"{t}\""))?;
+            let n = s.column_count();
+            let mut rows = s.query([])?;
+            while let Some(row) = rows.next()? {
+                for i in 0..n {
+                    use rusqlite::types::ValueRef;
+                    match row.get_ref(i)? {
+                        ValueRef::Text(b) | ValueRef::Blob(b) => {
+                            out.push_str(&String::from_utf8_lossy(b));
+                        }
+                        v => out.push_str(&format!("{v:?}")),
+                    }
+                    out.push('|');
+                }
+                out.push('\n');
+            }
+        }
+        Ok(out)
+    })
+    .unwrap()
+}
+
+// --- S4 clause 1 (#76): the sweep error code is written to sync_state once per failed sweep, counting writes and not rows ---
+
+#[test]
+fn s4_c1_76_a_failed_two_batch_real_sweep_writes_its_code_once() {
+    let t = temp_db("76-c1-batches");
+    let log: Log = Arc::default();
+    let org = SeedingSyncer::new(&(1..=13).collect::<Vec<_>>(), &log);
+    let sweep = SweepPhase::new(GhSweepSyncer(FakeGh {
+        fail_sweep: true,
+        ..FakeGh::default()
+    }));
+    let clock = IsoClock::at(T0);
+    block_on(run_sync_sweeping_with(
+        &t.db,
+        &org,
+        &NoDetail,
+        &sweep,
+        &Recorder::new(&log),
+        clock.now_fn(),
+    ));
+    log_sync_state_writes(&t.db);
+
+    // 12 PRs drop out: two batches (10 + 2), both fail.
+    org.set_present(&[1]);
+    clock.set(T0 + 700);
+    let done = block_on(run_sync_sweeping_with(
+        &t.db,
+        &org,
+        &NoDetail,
+        &sweep,
+        &Recorder::new(&log),
+        clock.now_fn(),
+    ));
+    assert_eq!(sweep.syncer.0.sweep_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(done.sweep_error, Some(SyncErrorCode::Network));
+    assert_eq!(sweep_run_rows(&t.db), 1, "one row");
+    // The first run sent no batch, so this is the row's first write.
+    assert_eq!(
+        sweep_writes(&t.db),
+        [("insert".to_string(), Some("Network".to_string()))],
+        "one failed sweep writes its code exactly once"
+    );
+}
+
+#[test]
+fn s4_c1_76_a_failed_selection_writes_database_once() {
+    let t = temp_db("76-c1-select");
+    let log: Log = Arc::default();
+    log_sync_state_writes(&t.db);
+    let sweep = SweepPhase::new(FakeSweep::new(SweepAnswer::DbErr));
+    let done = block_on(run_sync_sweeping_with(
+        &t.db,
+        &SeedingSyncer::new(&[1], &log),
+        &NoDetail,
+        &sweep,
+        &Recorder::new(&log),
+        IsoClock::at(T0).now_fn(),
+    ));
+    assert_eq!(done.sweep_error, Some(SyncErrorCode::Database));
+    assert_eq!(
+        sweep_writes(&t.db),
+        [("insert".to_string(), Some("Database".to_string()))],
+        "one failed sweep writes its code exactly once"
+    );
+}
+
+#[test]
+fn s4_c1_76_a_panicked_sweep_writes_no_sweep_row() {
+    let t = temp_db("76-c1-panic");
+    let log: Log = Arc::default();
+    log_sync_state_writes(&t.db);
+    let sweep = SweepPhase::new(FakeSweep::new(SweepAnswer::Panic));
+    block_on(run_sync_sweeping_with(
+        &t.db,
+        &SeedingSyncer::new(&[1], &log),
+        &NoDetail,
+        &sweep,
+        &Recorder::new(&log),
+        IsoClock::at(T0).now_fn(),
+    ));
+    assert_eq!(sweep_writes(&t.db), [], "a stored row would stamp it");
+    assert_eq!(sweep_run_rows(&t.db), 0);
+}
+
+// --- S4 clause 2 (#76): after a panic in the sweep phase the in-memory sweep stamp is not left set, so the next successful run sweeps again, and the single-flight flag is released ---
+
+#[test]
+fn s4_c2_76_panic_leaves_no_stamp_and_the_next_run_sweeps_again() {
+    let t = temp_db("76-c2-stamp");
+    let log: Log = Arc::default();
+    let org = SeedingSyncer::new(&[1], &log);
+    let sweep = SweepPhase::new(FakeSweep::new(SweepAnswer::Panic));
+    let clock = IsoClock::at(T0);
+    let run = |sweep: &SweepPhase<FakeSweep>| {
+        block_on(run_sync_sweeping_with(
+            &t.db,
+            &org,
+            &NoDetail,
+            sweep,
+            &Recorder::new(&log),
+            clock.now_fn(),
+        ))
+    };
+    let done = run(&sweep);
+    assert!(done.sweep_ran);
+    assert_eq!(sweep.last_started(), None, "no stamp left after the panic");
+    assert!(sweep.is_due(&t.db, &epoch_to_iso(T0 + 10)));
+
+    // Seconds later (well inside ten minutes) a successful run sweeps.
+    *sweep.syncer.answer.lock().unwrap() = SweepAnswer::Ok;
+    clock.set(T0 + 10);
+    let done = run(&sweep);
+    assert!(done.sweep_ran && done.sweep_error.is_none());
+    assert_eq!(sweep.syncer.calls(), 2, "swept again after the panic");
+    let stamp = sweep.last_started().expect("stamped by the good sweep");
+    assert_eq!(Some(&stamp), sweep.syncer.nows.lock().unwrap().last());
+
+    // A later panic puts back the earlier stamp, not its own.
+    *sweep.syncer.answer.lock().unwrap() = SweepAnswer::Panic;
+    clock.set(T0 + 700);
+    assert!(run(&sweep).sweep_ran);
+    assert_eq!(sweep.syncer.calls(), 3);
+    assert_eq!(sweep.last_started(), Some(stamp), "previous stamp restored");
+    *sweep.syncer.answer.lock().unwrap() = SweepAnswer::Ok;
+    clock.set(T0 + 705);
+    assert!(
+        run(&sweep).sweep_ran,
+        "still due: the panicked sweep left no stamp"
+    );
+    assert_eq!(sweep.syncer.calls(), 4);
+}
+
+#[test]
+fn s4_c2_76_held_open_panicking_sweep_keeps_single_flight_then_releases() {
+    let t = temp_db("76-c2-flight");
+    let log: Log = Arc::default();
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let fake = FakeSweep::logged(SweepAnswer::Panic, &log);
+    *fake.gate.lock().unwrap() = Some((Arc::clone(&entered), Arc::clone(&release)));
+    let r = parts(&t, &log, fake);
+    let sched = Arc::new(Scheduler::new(
+        ZeroClock,
+        FakeAppRunner(Arc::clone(&r)),
+        Duration::from_secs(60),
+    ));
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .build()
+        .unwrap();
+    let (first, refusals) = rt.block_on(async {
+        let s1 = Arc::clone(&sched);
+        let first = tokio::spawn(async move { s1.trigger(Trigger::Manual).await.is_ok() });
+        entered.notified().await;
+        let mut handles = Vec::new();
+        for i in 0..300 {
+            let s = Arc::clone(&sched);
+            let trig = [Trigger::Manual, Trigger::Focus, Trigger::Interval][i % 3];
+            handles.push(tokio::spawn(async move { s.trigger(trig).await.err() }));
+        }
+        let mut refusals = Vec::new();
+        for h in handles {
+            refusals.push(h.await.unwrap());
+        }
+        release.notify_one();
+        (first.await.unwrap(), refusals)
+    });
+    assert!(first, "the run with the panicking sweep finished normally");
+    assert_eq!(refusals.len(), 300);
+    assert!(
+        refusals.iter().all(|r| *r == Some(Refused::AlreadyRunning)),
+        "{refusals:?}"
+    );
+    assert_eq!(r.sweep.syncer.max_in_flight.load(Ordering::SeqCst), 1);
+    assert!(!sched.is_running(), "flag released after the panic");
+    assert_eq!(r.sweep.last_started(), None, "no stamp left");
+
+    // The next trigger runs at once and sweeps again.
+    *r.sweep.syncer.answer.lock().unwrap() = SweepAnswer::Ok;
+    assert!(rt.block_on(sched.trigger(Trigger::Manual)).is_ok());
+    assert_eq!(r.runs.load(Ordering::SeqCst), 2);
+    assert_eq!(r.sweep.syncer.calls(), 2, "swept again");
+    assert!(!sched.is_running());
+}
+
+// --- S4 clause 3 (#76, S9): a panic in the sweep phase still emits a typed done event with the sweep error as a code only ---
+
+#[test]
+fn s4_c3_76_panic_still_emits_one_typed_done_with_a_code_only() {
+    let t = temp_db("76-c3-done");
+    let log: Log = Arc::default();
+    let rec = Recorder::new(&log);
+    let sweep = SweepPhase::new(FakeSweep::logged(SweepAnswer::Panic, &log));
+    let done = block_on(run_sync_sweeping_with(
+        &t.db,
+        &SeedingSyncer::new(&[1, 2], &log),
+        &FakeDetail {
+            log: Some(Arc::clone(&log)),
+            ..FakeDetail::default()
+        },
+        &sweep,
+        &rec,
+        IsoClock::at(T0).now_fn(),
+    ));
+    let events: Vec<String> = logged(&log)
+        .into_iter()
+        .filter(|e| !e.starts_with("discovery:"))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "sync://progress:Discovery",
+            "detail",
+            "sweep",
+            "sync://done"
+        ],
+        "exactly one done after the panicked sweep, no sweep progress"
+    );
+    // The typed payload: the run is ok, the sweep failed with a code.
+    assert!(done.ok, "a sweep panic does not fail the run");
+    assert_eq!(done.error, None);
+    assert!(done.sweep_ran);
+    assert_eq!(done.sweep_error, Some(SyncErrorCode::Database));
+    assert_eq!((done.sweep_closed, done.sweep_unverifiable), (0, 0));
+    let (name, payload) = rec.payloads().pop().unwrap();
+    assert_eq!(name, crate::events::SYNC_DONE);
+    assert_eq!(payload["sweep_error"], json!("Database"));
+    assert_eq!(serde_json::from_value::<SyncDone>(payload).unwrap(), done);
+    assert_eq!(state(&t.db, RUN_SCOPE).last_error, None, "run row ok");
+
+    // The panic text (which carries a token) reaches no table and no event.
+    let events = serde_json::to_string(&rec.payloads()).unwrap();
+    assert!(
+        !events.contains("blew up") && !events.contains("SECRET") && !events.contains("ghp_"),
+        "{events}"
+    );
+    let stored = all_db_text(&t.db);
+    assert!(stored.contains("acme"), "the dump sees stored data");
+    assert!(
+        !stored.contains("blew up") && !stored.contains("SECRET") && !stored.contains("ghp_"),
+        "{stored}"
     );
 }
