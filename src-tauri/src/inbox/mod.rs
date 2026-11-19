@@ -6,6 +6,8 @@ pub mod query;
 pub mod store;
 
 #[cfg(test)]
+mod derive_gaps_tests;
+#[cfg(test)]
 mod derive_tests;
 #[cfg(test)]
 mod query_tests;
