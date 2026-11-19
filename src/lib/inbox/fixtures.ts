@@ -1,0 +1,51 @@
+// U1 (#71): the one place web tests build an inbox row.
+//
+// Every test that needs an `InboxRow_Serialize` calls `inboxRow` (or a thin
+// wrapper over it) instead of writing the object literal itself, so when the
+// Rust side adds a row field only this file changes.
+//
+// The base row is held in a variable on purpose: a variable is not a fresh
+// object literal, so TypeScript runs no excess-property check against it. That
+// lets the base carry the enriched fields (repo_full_name, ci_state,
+// review_decision, additions, deletions) both before the bindings declare them
+// and after they become required.
+import type { InboxRow_Serialize } from "../bindings";
+
+const BASE_ROW = {
+  node_id: "PR_1",
+  repo_id: 1,
+  number: 1,
+  title: "PR 1",
+  url: "https://github.com/acme/app/pull/1",
+  author_login: "octo" as string | null,
+  is_draft: false,
+  my_role: "REVIEWER",
+  bucket: "NEEDS_ME",
+  reason: "REVIEW_REQUESTED",
+  urgency: 0,
+  is_stale: false,
+  pinned: false,
+  disposition: "ACTIVE",
+  remote_updated_at: "2026-11-18T10:00:00Z",
+  visible: true,
+  repo_full_name: "acme/app",
+  ci_state: "SUCCESS" as string | null,
+  review_decision: null as string | null,
+  additions: 10 as number | null,
+  deletions: 2 as number | null,
+};
+
+/** The enriched fields every fixture row carries (see #67). */
+export const ENRICHED_ROW_FIELDS = [
+  "repo_full_name",
+  "ci_state",
+  "review_decision",
+  "additions",
+  "deletions",
+] as const;
+
+/** A complete inbox row; `over` replaces any field. */
+export function inboxRow(over: Partial<InboxRow_Serialize> = {}): InboxRow_Serialize {
+  const row = { ...BASE_ROW, ...over };
+  return row;
+}
