@@ -1,12 +1,22 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { GhStatus_Serialize, Org, OrgsError, ScopeSyncStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize } from "../bindings";
+import type { Bucket, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, ScopeSyncStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
 type RfR = Awaited<ReturnType<Api["refresh"]>>;
 type OrgsR = Awaited<ReturnType<Api["listOrgs"]>>;
 type SetR = Awaited<ReturnType<Api["setOrgEnabled"]>>;
+type ListR = Awaited<ReturnType<Api["inboxList"]>>;
+type CountsR = Awaited<ReturnType<Api["inboxCounts"]>>;
+
+/** The mock's stored inbox: rows per bucket and the tally. */
+export interface MockInbox {
+  rows: Partial<Record<Bucket, InboxRow_Serialize[]>>;
+  tally: InboxTally;
+}
+
+export const EMPTY_TALLY: InboxTally = { needs_me: 0, pinned: 0, waiting: 0, done: 0 };
 
 export const GH_OK: GhStatus_Serialize = {
   installed: true,
@@ -35,6 +45,11 @@ export interface MockApi extends Api {
   listOrgsImpl: () => Promise<OrgsR>;
   refreshOrgsImpl: () => Promise<OrgsR>;
   setOrgEnabledImpl: (login: string, enabled: boolean) => Promise<SetR>;
+  /** The stored inbox the default inbox commands read. */
+  inbox: MockInbox;
+  /** Override to fail or delay the inbox commands. */
+  inboxListImpl: (bucket: Bucket, repoId: number | null) => Promise<ListR>;
+  inboxCountsImpl: () => Promise<CountsR>;
   calls: {
     checkGh: number;
     syncStatus: number;
@@ -42,6 +57,8 @@ export interface MockApi extends Api {
     listOrgs: number;
     refreshOrgs: number;
     setOrgEnabled: Array<[string, boolean]>;
+    inboxList: Array<[Bucket, number | null]>;
+    inboxCounts: number;
   };
 }
 
@@ -58,7 +75,18 @@ export function mockApi(
   const m: MockApi = {
     gh,
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [] },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0 },
+    inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
+    inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
+    inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
+    async inboxList(bucket, repoId) {
+      m.calls.inboxList.push([bucket, repoId]);
+      return m.inboxListImpl(bucket, repoId);
+    },
+    async inboxCounts() {
+      m.calls.inboxCounts++;
+      return m.inboxCountsImpl();
+    },
     db: orgs.map((o) => ({ ...o })),
     remoteOrgs: [],
     listOrgsImpl: async () => ({ ok: m.db.map((o) => ({ ...o })) }),

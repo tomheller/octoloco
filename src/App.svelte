@@ -6,6 +6,9 @@
   import Shell from "./lib/shell/Shell.svelte";
   import StatusScreen from "./lib/status/StatusScreen.svelte";
   import OrgPicker from "./lib/orgs/OrgPicker.svelte";
+  import Inbox from "./lib/inbox/Inbox.svelte";
+  import { createInboxScreen } from "./lib/inbox/screen";
+  import { createKeymap } from "./lib/keyboard/keymap";
   import { anyOrgEnabled, firstRunSteps, orgListView } from "./lib/orgs/picker";
   import { ghPanel } from "./lib/status/ghPanel";
   import { syncRunView } from "./lib/status/syncRun";
@@ -50,6 +53,14 @@
   let view = $state<View>("inbox");
   /** Stored orgs as list_orgs last returned them; null until known. */
   let orgs = $state<Org[] | null>(null);
+
+  // The central keymap (U5), attached to window on mount; screens register
+  // their bindings on it. The inbox store loads through the Api wrapper only.
+  const keymap = createKeymap();
+  const inbox = createInboxScreen({
+    inboxList: (bucket, repoId) => api.inboxList(bucket, repoId),
+    inboxCounts: () => api.inboxCounts(),
+  });
 
   const orgView = $derived(orgListView(orgs));
   const canSync = $derived(anyOrgEnabled(orgs));
@@ -126,9 +137,13 @@
       api.onSyncDone((d) => {
         push({ type: "done", payload: d });
         loadStatus().catch(() => {});
+        inbox.refresh().catch(() => {});
       }),
     );
     loadStatus().catch(() => {});
+    inbox.refresh().catch(() => {});
+    const detachKeys = keymap.attach(window);
+    const offGoInbox = keymap.register("go.inbox", () => (view = "inbox"));
     loadOrgs();
 
     const setOnline = () => (online = true);
@@ -143,6 +158,9 @@
     return () => {
       alive = false;
       unlisten.forEach((u) => u());
+      offGoInbox();
+      detachKeys();
+      keymap.dispose();
       window.removeEventListener("online", setOnline);
       window.removeEventListener("offline", setOffline);
       clearInterval(tick);
@@ -165,24 +183,6 @@
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else}
-    <section class="placeholder" aria-label="Inbox">
-      <h1>Inbox</h1>
-      <p>Pull requests will appear here.</p>
-    </section>
+    <Inbox inbox={$inbox} {keymap} {now} />
   {/if}
 </Shell>
-
-<style>
-  .placeholder {
-    padding: 22px var(--s-7);
-  }
-  h1 {
-    margin: 0 0 var(--s-1);
-    font: var(--t-title);
-    color: var(--text);
-  }
-  p {
-    margin: 0;
-    color: var(--muted);
-  }
-</style>

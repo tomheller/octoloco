@@ -20,6 +20,21 @@
     sun: "M12 8a4 4 0 1 1 0 8a4 4 0 1 1 0-8M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
     moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
     monitor: "M3 5h18v11H3zM8 20h8M12 16v4",
+    // Reason chips and row meta (U1; #73). Each reason has its own shape.
+    eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6",
+    rereview: "M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M20 12a8 8 0 0 1-14 5.3M6 21v-4h4",
+    commit: "M12 8a4 4 0 1 1 0 8a4 4 0 1 1 0-8M2 12h6M16 12h6",
+    reply: "M10 7L4 12l6 5M4 12h10a6 6 0 0 1 6 6",
+    at: "M12 8a4 4 0 1 1 0 8a4 4 0 1 1 0-8M16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1",
+    changes: "M12 3v18M3 12h6M15 12h6M5 6l3 3M16 15l3 3",
+    xc: "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M9 9l6 6M15 9l-6 6",
+    conflict: "M6 3v12M18 9v12M6 15a6 6 0 0 0 6 6M18 9a6 6 0 0 0-6-6",
+    thread: "M4 5h16v11H9l-5 4z",
+    user: "M12 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8M4 21a8 8 0 0 1 16 0",
+    draft: "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18",
+    none: "M8 12h.01M12 12h.01M16 12h.01",
+    dash: "M7 12h10",
+    chevron: "M9 6l6 6-6 6",
   };
 
   let { name, size = 15 }: { name: string; size?: number } = $props();
