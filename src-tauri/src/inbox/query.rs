@@ -12,6 +12,10 @@
 //! recently updated. `v_inbox` compares against the one-row `me` table, so
 //! each query sets it and reads in one transaction on the given (writer)
 //! connection, as `db::inbox_ids_on_writer` does.
+//!
+//! Each row also carries its repo's full name and the stored CI state,
+//! review decision and size of the PR; a value not stored stays `None`
+//! (an empty stored string reads as `None` too), never `""` or `0`.
 
 use rusqlite::{Connection, Row};
 
@@ -64,6 +68,18 @@ pub struct InboxItem {
     pub remote_updated_at: String,
     /// Shown in the inbox now (in `v_inbox`).
     pub visible: bool,
+    /// `repo.full_name` of the PR's own repo ("org/name").
+    pub repo_full_name: String,
+    /// `pull_request.ci_state` (SUCCESS, FAILURE, PENDING, ERROR); `None`
+    /// when not stored.
+    pub ci_state: Option<String>,
+    /// `pull_request.review_decision` (APPROVED, CHANGES_REQUESTED,
+    /// REVIEW_REQUIRED); `None` when not stored.
+    pub review_decision: Option<String>,
+    /// Lines added; `None` when not stored (distinct from `Some(0)`).
+    pub additions: Option<i64>,
+    /// Lines deleted; `None` when not stored (distinct from `Some(0)`).
+    pub deletions: Option<i64>,
 }
 
 /// How many PRs each list holds.
@@ -112,6 +128,11 @@ fn item(r: &Row) -> rusqlite::Result<InboxItem> {
         disposition: r.get(13)?,
         remote_updated_at: r.get(14)?,
         visible: r.get(15)?,
+        repo_full_name: r.get(16)?,
+        ci_state: r.get(17)?,
+        review_decision: r.get(18)?,
+        additions: r.get(19)?,
+        deletions: r.get(20)?,
     })
 }
 
@@ -132,7 +153,9 @@ fn all_items(conn: &mut Connection, me: &str) -> DbResult<Vec<InboxItem>> {
                     pr.is_draft, d.my_role, d.bucket, d.reason, d.urgency, d.is_stale,
                     COALESCE(l.pinned, 0), COALESCE(l.disposition, 'INBOX'),
                     pr.remote_updated_at,
-                    pr.node_id IN (SELECT node_id FROM v_inbox)
+                    pr.node_id IN (SELECT node_id FROM v_inbox),
+                    r.full_name, NULLIF(pr.ci_state, ''), NULLIF(pr.review_decision, ''),
+                    pr.additions, pr.deletions
              FROM pull_request pr
              JOIN pr_derived d ON d.pr_id = pr.node_id
              JOIN repo r ON r.id = pr.repo_id AND r.is_ignored = 0 AND r.is_archived = 0
