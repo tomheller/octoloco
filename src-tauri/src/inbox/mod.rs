@@ -7,6 +7,8 @@ pub mod store;
 
 #[cfg(test)]
 mod derive_tests;
+#[cfg(test)]
+mod query_tests;
 
 pub use derive::{Bucket, Derived, Me, Reason, Role, derive};
 pub use query::{InboxBucket, InboxCounts, InboxFilter, InboxItem, inbox_counts, inbox_list};
