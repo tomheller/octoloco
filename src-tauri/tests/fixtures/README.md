@@ -64,24 +64,46 @@ The sanitized PR ids are the ones `detail_tests.rs` asks for.
 
 ## PR closure state by node id (S4, S11)
 
-`closure_batch.json` is one `closure::closure_query(4)` response: four PR
-node ids sent as variables, answering one OPEN PR (`c0`), one MERGED PR
+**`closure_batch.json` was WRITTEN BY HAND to GitHub's response shape. It
+was NOT recorded live** from `gh` or GitHub: no real PR, id, repo or
+account is behind it. It answers one `closure::closure_query(4)` request
+for four PR node ids sent as variables: one OPEN PR (`c0`), one MERGED PR
 (`c1`), one CLOSED-unmerged PR (`c2`) and one id whose PR was deleted
 (`c3`). The deleted one is `null` under `data`, with GitHub's partial-data
-error next to it: `{"type": "NOT_FOUND", "path": ["c3"], ...}`. Record it
-with an argument array, never a shell string. From a small script (not a
-shell line), spawn `gh` with exactly these arguments, one array element
-each:
+error next to it: `{"type": "NOT_FOUND", "path": ["c3"], ...}`, in
+GitHub's order and keys (`data` then `errors`, each error with `type`,
+`path`, `locations` and `message`). Every id is a fake
+`PR_kwDOExAmPl...` id (the ones `closure_tests.rs` asks for).
 
-    ["api", "graphql", "-f", "query=" + closure_query(4), "-F", "id0=" + ID_OPEN, "-F", "id1=" + ID_MERGED, "-F", "id2=" + ID_CLOSED, "-F", "id3=" + ID_DELETED]
+`closure_rate_limited.json` and `closure_rate_limited_reset.json` are also
+WRITTEN BY HAND, not recorded live. The first is GitHub's documented
+GraphQL rate-limit body: one `RATE_LIMITED` error with a `type` and a
+`message` and no reset time (GitHub puts none in the error), so the
+closure path reports `RateLimited { reset: 0 }`. The second adds a
+`data.rateLimit` object with `resetAt` (GitHub's `RateLimit` shape and
+`YYYY-MM-DDTHH:MM:SSZ` DateTime), the only place a GraphQL body carries a
+reset; the closure path reports that instant as epoch seconds.
+
+### Recording steps (to replace the hand-written batch with a live one)
+
+Record with an argument array, never a shell string. From a small script
+(not a shell line), spawn `gh` with exactly these arguments, one array
+element each:
+
+    ["api", "--hostname", "github.com", "graphql",
+     "-f", "query=" + closure_query(4),
+     "-F", "id0=" + ID_OPEN,
+     "-F", "id1=" + ID_MERGED,
+     "-F", "id2=" + ID_CLOSED,
+     "-F", "id3=" + ID_DELETED]
 
 where `closure_query(4)` is the text `closure::closure_query(4)` returns and
-every id passes `detail::node_id_ok`. gh prints the body on stdout and exits
-1 because of the `errors` entry; keep the stdout as-is (that exit is what
-`client::real_graphql_partial` tolerates). Then sanitize: every node id
-becomes a fake `PR_kwDOExAmPl...` id (the ones `closure_tests.rs` asks for,
-the NOT_FOUND message quoting the deleted one), timestamps may stay, and
-nothing else (no tokens, logins or repo names) is in the response. The
-committed file is sanitized to `example-org/example-repo` placeholder ids
-with GitHub's response shape (`data` then `errors`, with `type`, `path`,
-`locations` and `message`).
+every id passes `detail::node_id_ok`. This is a read-only query the
+allow-list in `src/gh/allowlist.rs` permits. gh prints the body on stdout
+and exits 1 because of the `errors` entry; keep the stdout as-is (a JSON
+object with an `errors` array is what `runner::run_env_graphql_body`
+tolerates on a non-zero exit). Then sanitize: every node id becomes a fake
+`PR_kwDOExAmPl...` id (the ones `closure_tests.rs` asks for, the NOT_FOUND
+message quoting the deleted one), timestamps may stay, and nothing else (no
+tokens, logins or repo names) is in the response. Check with `git diff`
+before committing, and update this section to say the file was recorded.
