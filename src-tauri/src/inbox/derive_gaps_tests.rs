@@ -85,6 +85,17 @@ fn i1_c1_ready_to_merge_requires_an_approved_decision() {
         assert_eq!(d.reason, Reason::AwaitingReviewers, "{decision:?}");
         assert_eq!(d.my_role, Role::Author, "{decision:?}");
     }
+    // CHANGES_REQUESTED (derive compares in any case) is not approval: the
+    // PR needs changes and is never also READY_TO_MERGE.
+    for changes in [
+        "CHANGES_REQUESTED",
+        "changes_requested",
+        "Changes_Requested",
+    ] {
+        let d = run(Some(changes));
+        assert_eq!(d.reasons, [Reason::ChangesRequested], "{changes}");
+        assert!(!d.reasons.contains(&Reason::ReadyToMerge), "{changes}");
+    }
 }
 
 /// A PR by alice that I reviewed at the head commit, with one thread whose
@@ -347,5 +358,117 @@ fn i1_c3_only_the_open_pinned_pr_in_a_watched_repo_is_listed_and_counted() {
             (InboxBucket::Pinned, "K1".to_string()),
         ]
     );
+    assert_eq!(inbox_counts(&mut conn, "tom").unwrap(), ONLY_K1);
+}
+
+// --- I2 extra (#59): muted_bots trims only space, tab, LF and CR, never NBSP ---
+
+/// derive's reasons for alice's PR, which I reviewed at head, where
+/// renovate[bot] replied in my thread, with `muted` as the setting.
+fn bot_reply_in_my_thread(muted: &[&str]) -> Vec<Reason> {
+    let review = Review {
+        author_login: Some("tom".into()),
+        state: "COMMENTED".into(),
+        commit_sha: Some(HEAD.into()),
+        submitted_at: Some(T1.into()),
+    };
+    let thread = Thread {
+        root_author_login: Some("tom".into()),
+        is_resolved: false,
+        comments: [("tom", T1), ("renovate[bot]", T2)]
+            .iter()
+            .map(|(a, at)| ThreadComment {
+                author_login: Some((*a).into()),
+                created_at: (*at).into(),
+            })
+            .collect(),
+    };
+    let viewer = Me {
+        muted_bots: muted.iter().map(|b| b.to_string()).collect(),
+        ..me()
+    };
+    derive(
+        &open_pr("alice"),
+        &[],
+        &[review],
+        &[thread],
+        &[],
+        &[],
+        &viewer,
+        NOW,
+    )
+    .reasons
+}
+
+#[test]
+fn i2_extra_nbsp_is_not_trimmed_from_a_muted_bot_entry() {
+    // Control: space, tab, LF and CR are trimmed, so the bot is muted.
+    assert_eq!(
+        bot_reply_in_my_thread(&[" \t\r\nRenovate[BOT] \n"]),
+        [Reason::AwaitingAuthor]
+    );
+    // NBSP (U+00A0) is kept, as settings.rs and migration 0006 keep it: the
+    // entry does not match, so the bot's reply still counts.
+    for entry in [
+        "\u{a0}renovate[bot]",
+        "renovate[bot]\u{a0}",
+        "\u{a0}renovate[bot]\u{a0}",
+    ] {
+        assert_eq!(
+            bot_reply_in_my_thread(&[entry]),
+            [Reason::NewRepliesInMyThreads],
+            "{entry:?}"
+        );
+    }
+}
+
+#[test]
+fn i2_extra_nbsp_muted_entry_from_the_setting_table_mutes_nobody() {
+    let mut conn = settings_db();
+    conn.execute_batch(
+        "INSERT INTO setting (key, value) VALUES
+           ('muted_bots', '[\"\\u00a0renovate[bot]\", \"dependabot[bot]\\u00a0\"]'),
+           ('stale_days', '3');",
+    )
+    .unwrap();
+    let viewer = load_me(&conn, "tom").unwrap();
+    assert_eq!(
+        viewer.muted_bots,
+        ["\u{a0}renovate[bot]", "dependabot[bot]\u{a0}"]
+    );
+    // Neither bot is muted, so S2 and S3 had activity: only S1 is stale.
+    assert_eq!(stale_ids(&mut conn), ["S1"]);
+}
+
+// --- I1 extra (#59): archived-repo PRs stay out of the inbox even when pinned ---
+
+#[test]
+fn i1_extra_archived_repo_prs_are_excluded_even_when_pinned() {
+    let mut conn = pinned_db();
+    conn.execute(
+        "INSERT INTO repo (id, org_id, name, full_name, is_archived)
+         VALUES (4, 1, 'attic', 'acme/attic', 1)",
+        [],
+    )
+    .unwrap();
+    add_pinned(&conn, "K6", 4, "OPEN", "INBOX");
+    add_pinned(&conn, "K7", 4, "OPEN", "DONE");
+    let ids = ["K6".to_string(), "K7".to_string()];
+    let tx = conn.transaction().unwrap();
+    assert_eq!(recompute_derived(&tx, &ids, "tom", NOW).unwrap(), 2);
+    tx.commit().unwrap();
+    // Only K1 (open, pinned, watched repo) is listed and counted.
+    assert_eq!(
+        listed(&mut conn),
+        [
+            (InboxBucket::NeedsMe, "K1".to_string()),
+            (InboxBucket::Pinned, "K1".to_string()),
+        ]
+    );
+    let repo4 = InboxFilter {
+        bucket: InboxBucket::Pinned,
+        repo_id: Some(4),
+    };
+    assert!(inbox_list(&mut conn, "tom", &repo4).unwrap().is_empty());
     assert_eq!(inbox_counts(&mut conn, "tom").unwrap(), ONLY_K1);
 }
