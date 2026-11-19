@@ -313,3 +313,241 @@ fn i1_c2_new_columns_do_not_move_rows_between_buckets_or_reorder() {
     assert_eq!(lists(&mut conn), before);
     assert_eq!(inbox_counts(&mut conn, "tom").unwrap(), counts);
 }
+
+// --- I1 clause 1 (#69): a non-integer additions/deletions reads as None for that row and never fails inbox_list or inbox_counts ---
+
+/// Good rows beside rows whose size columns hold text, a real and a blob
+/// (the table is not STRICT, so SQLite stores them as given).
+fn bad_size_fixture() -> Connection {
+    let mut conn = base();
+    let sized = |id, n, a, d| P {
+        additions: a,
+        deletions: d,
+        ..pr(id, 1, n)
+    };
+    add(&conn, &sized("GOOD", 1, Some(120), Some(7)));
+    add(&conn, &sized("ZERO", 2, Some(0), Some(0)));
+    add(&conn, &sized("NULL", 3, None, None));
+    add(&conn, &sized("TEXT", 4, None, Some(3)));
+    add(&conn, &sized("REAL", 5, Some(9), None));
+    add(&conn, &sized("BLOB", 6, None, None));
+    conn.execute_batch(
+        "UPDATE pull_request SET additions = 'many' WHERE node_id = 'TEXT';
+         UPDATE pull_request SET deletions = 1.5 WHERE node_id = 'REAL';
+         UPDATE pull_request SET additions = X'00ff', deletions = '' WHERE node_id = 'BLOB';",
+    )
+    .unwrap();
+    derive_all(&mut conn, &["GOOD", "ZERO", "NULL", "TEXT", "REAL", "BLOB"]);
+    conn
+}
+
+#[test]
+fn i1_c1_69_fixture_really_stores_non_integer_sizes() {
+    let conn = bad_size_fixture();
+    let types: Vec<(String, String, String)> = conn
+        .prepare(
+            "SELECT node_id, typeof(additions), typeof(deletions) FROM pull_request
+             WHERE node_id IN ('TEXT', 'REAL', 'BLOB') ORDER BY node_id",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let want = [
+        ("BLOB", "blob", "text"),
+        ("REAL", "integer", "real"),
+        ("TEXT", "text", "integer"),
+    ];
+    let want: Vec<(String, String, String)> = want
+        .iter()
+        .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()))
+        .collect();
+    assert_eq!(types, want);
+}
+
+#[test]
+fn i1_c1_69_non_integer_size_reads_none_beside_good_rows() {
+    let mut conn = bad_size_fixture();
+    let got = rows(&mut conn);
+    assert_eq!(got.len(), 6, "every row listed, none dropped");
+    let size = |id: &str| (got[id].additions, got[id].deletions);
+    assert_eq!(size("GOOD"), (Some(120), Some(7)));
+    assert_eq!(size("ZERO"), (Some(0), Some(0)));
+    assert_eq!(size("NULL"), (None, None));
+    assert_eq!(size("TEXT"), (None, Some(3)));
+    assert_eq!(size("REAL"), (Some(9), None));
+    assert_eq!(size("BLOB"), (None, None));
+}
+
+#[test]
+fn i1_c1_69_inbox_list_and_counts_do_not_fail_on_non_integer_size() {
+    let mut conn = bad_size_fixture();
+    let mut listed = 0;
+    for b in [
+        InboxBucket::NeedsMe,
+        InboxBucket::Pinned,
+        InboxBucket::Waiting,
+        InboxBucket::Done,
+    ] {
+        listed += inbox_list(&mut conn, "tom", &InboxFilter::bucket(b))
+            .expect("inbox_list must not fail on a bad size")
+            .len();
+    }
+    let c = inbox_counts(&mut conn, "tom").expect("inbox_counts must not fail on a bad size");
+    assert_eq!(c.needs_me + c.pinned + c.waiting + c.done, listed);
+    assert_eq!(listed, 6);
+    // Same counts as when the bad values are cleared to NULL.
+    conn.execute_batch(
+        "UPDATE pull_request SET additions = NULL WHERE typeof(additions) <> 'integer';
+         UPDATE pull_request SET deletions = NULL WHERE typeof(deletions) <> 'integer';",
+    )
+    .unwrap();
+    assert_eq!(inbox_counts(&mut conn, "tom").unwrap(), c);
+}
+
+// --- I1 clause 2 (#69): whitespace-only ci_state/review_decision reads as None (derive's unknown rule); real values keep their text ---
+
+#[test]
+fn i1_c2_69_whitespace_only_ci_and_decision_read_none() {
+    let mut conn = base();
+    let blanks = [" ", "\t", "\n", "\r", " \t\r\n "];
+    let ids: Vec<String> = (0..blanks.len()).map(|i| format!("W{i}")).collect();
+    for (i, blank) in blanks.iter().enumerate() {
+        add(
+            &conn,
+            &P {
+                ci: Some(blank),
+                decision: Some(blank),
+                ..pr(&ids[i], 1, i as i64 + 1)
+            },
+        );
+    }
+    add(&conn, &pr("NULL", 2, 1));
+    let mut all: Vec<&str> = ids.iter().map(String::as_str).collect();
+    all.push("NULL");
+    derive_all(&mut conn, &all);
+    let got = rows(&mut conn);
+    let null = &got["NULL"];
+    for (i, blank) in blanks.iter().enumerate() {
+        let w = &got[&ids[i]];
+        assert_eq!(w.ci_state, None, "ci_state {blank:?}");
+        assert_eq!(w.review_decision, None, "review_decision {blank:?}");
+        // Derive treats the same value as unknown: same result as NULL.
+        assert_eq!(
+            (&w.bucket, &w.reason, w.urgency),
+            (&null.bucket, &null.reason, null.urgency),
+            "derive on {blank:?}"
+        );
+    }
+}
+
+#[test]
+fn i1_c2_69_real_ci_and_decision_keep_their_original_text() {
+    let mut conn = base();
+    add(
+        &conn,
+        &P {
+            ci: Some("success"),
+            decision: Some(" Approved\n"),
+            ..pr("A", 1, 1)
+        },
+    );
+    add(
+        &conn,
+        &P {
+            ci: Some("FAILURE"),
+            decision: Some("CHANGES_REQUESTED"),
+            ..pr("B", 1, 2)
+        },
+    );
+    derive_all(&mut conn, &["A", "B"]);
+    let got = rows(&mut conn);
+    assert_eq!(got["A"].ci_state.as_deref(), Some("success"));
+    assert_eq!(got["A"].review_decision.as_deref(), Some(" Approved\n"));
+    assert_eq!(got["B"].ci_state.as_deref(), Some("FAILURE"));
+    assert_eq!(
+        got["B"].review_decision.as_deref(),
+        Some("CHANGES_REQUESTED")
+    );
+}
+
+// --- I1 clause 3 (#69): ORDER BY pinned first, then urgency descending, then most recent update first ---
+
+/// Four NEEDS_ME rows whose node ids sort against every key (so the
+/// `node_id` tiebreak cannot mask a changed key):
+/// * `Z_PIN`: pinned, lowest urgency, oldest update.
+/// * `Y_HIGH`: urgency 50, oldest update.
+/// * `B_NEW`: urgency 10, newest update.
+/// * `A_OLD`: urgency 10, middle update.
+fn order_fixture() -> Connection {
+    let mut conn = base();
+    let ids = ["Z_PIN", "Y_HIGH", "B_NEW", "A_OLD"];
+    for (i, id) in ids.iter().enumerate() {
+        add(&conn, &pr(id, 1, i as i64 + 1));
+    }
+    derive_all(&mut conn, &ids);
+    conn.execute_batch(
+        "UPDATE pr_derived SET bucket = 'NEEDS_ME';
+         UPDATE pr_derived SET urgency = 0 WHERE pr_id = 'Z_PIN';
+         UPDATE pr_derived SET urgency = 50 WHERE pr_id = 'Y_HIGH';
+         UPDATE pr_derived SET urgency = 10 WHERE pr_id IN ('B_NEW', 'A_OLD');
+         UPDATE pull_request SET remote_updated_at = '2026-11-01T00:00:00Z'
+             WHERE node_id IN ('Z_PIN', 'Y_HIGH');
+         UPDATE pull_request SET remote_updated_at = '2026-11-11T00:00:00Z' WHERE node_id = 'B_NEW';
+         UPDATE pull_request SET remote_updated_at = '2026-11-05T00:00:00Z' WHERE node_id = 'A_OLD';
+         INSERT INTO pr_local_state (pr_id, disposition, pinned) VALUES ('Z_PIN', 'INBOX', 1);",
+    )
+    .unwrap();
+    conn
+}
+
+fn needs_me(conn: &mut Connection) -> Vec<String> {
+    inbox_list(conn, "tom", &InboxFilter::bucket(InboxBucket::NeedsMe))
+        .unwrap()
+        .into_iter()
+        .map(|i| i.node_id)
+        .collect()
+}
+
+#[test]
+fn i1_c3_69_order_pinned_first_despite_lowest_urgency_and_oldest() {
+    let mut conn = order_fixture();
+    let got = needs_me(&mut conn);
+    assert_eq!(got[0], "Z_PIN", "{got:?}");
+    assert_eq!(got, ["Z_PIN", "Y_HIGH", "B_NEW", "A_OLD"]);
+}
+
+#[test]
+fn i1_c3_69_order_higher_urgency_before_lower_urgency() {
+    let mut conn = order_fixture();
+    let got = needs_me(&mut conn);
+    // Y_HIGH is older than both urgency-10 rows yet comes first.
+    assert_eq!(&got[1..], ["Y_HIGH", "B_NEW", "A_OLD"]);
+}
+
+#[test]
+fn i1_c3_69_order_most_recent_update_first_within_urgency() {
+    let mut conn = order_fixture();
+    let got = needs_me(&mut conn);
+    // Same urgency: B_NEW (newer) before A_OLD, against node id order.
+    assert_eq!(&got[2..], ["B_NEW", "A_OLD"]);
+    // Pin A_OLD too: among pinned rows recency still decides.
+    conn.execute(
+        "INSERT INTO pr_local_state (pr_id, disposition, pinned) VALUES ('A_OLD', 'INBOX', 1)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE pr_derived SET urgency = 0 WHERE pr_id = 'A_OLD'",
+        [],
+    )
+    .unwrap();
+    let pinned: Vec<String> =
+        inbox_list(&mut conn, "tom", &InboxFilter::bucket(InboxBucket::Pinned))
+            .unwrap()
+            .into_iter()
+            .map(|i| i.node_id)
+            .collect();
+    assert_eq!(pinned, ["A_OLD", "Z_PIN"]);
+}

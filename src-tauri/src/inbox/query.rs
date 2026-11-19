@@ -15,8 +15,13 @@
 //!
 //! Each row also carries its repo's full name and the stored CI state,
 //! review decision and size of the PR; a value not stored stays `None`
-//! (an empty stored string reads as `None` too), never `""` or `0`.
+//! (an empty stored string reads as `None` too), never `""` or `0`. These
+//! columns are read leniently (the table is not STRICT): a CI state or
+//! review decision that is blank by derive's own unknown rule (`str::trim`
+//! leaves nothing) or not text reads as `None`, and a size that is not an
+//! integer reads as `None`, so one bad row never fails the whole inbox.
 
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Row};
 
 use crate::db::{DbError, DbResult};
@@ -110,6 +115,26 @@ pub fn buckets_of(item: &InboxItem) -> Vec<InboxBucket> {
     out
 }
 
+/// A stored integer, or `None` for NULL or any non-integer value.
+fn lenient_int(r: &Row, i: usize) -> rusqlite::Result<Option<i64>> {
+    Ok(match r.get_ref(i)? {
+        ValueRef::Integer(n) => Some(n),
+        _ => None,
+    })
+}
+
+/// Stored text as written, or `None` when it is not text or is blank by
+/// derive's unknown rule (`derive::ci_state`: `trim()` leaves nothing).
+fn known_text(r: &Row, i: usize) -> rusqlite::Result<Option<String>> {
+    Ok(match r.get_ref(i)? {
+        ValueRef::Text(b) => std::str::from_utf8(b)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned),
+        _ => None,
+    })
+}
+
 fn item(r: &Row) -> rusqlite::Result<InboxItem> {
     Ok(InboxItem {
         node_id: r.get(0)?,
@@ -129,10 +154,10 @@ fn item(r: &Row) -> rusqlite::Result<InboxItem> {
         remote_updated_at: r.get(14)?,
         visible: r.get(15)?,
         repo_full_name: r.get(16)?,
-        ci_state: r.get(17)?,
-        review_decision: r.get(18)?,
-        additions: r.get(19)?,
-        deletions: r.get(20)?,
+        ci_state: known_text(r, 17)?,
+        review_decision: known_text(r, 18)?,
+        additions: lenient_int(r, 19)?,
+        deletions: lenient_int(r, 20)?,
     })
 }
 
@@ -154,7 +179,7 @@ fn all_items(conn: &mut Connection, me: &str) -> DbResult<Vec<InboxItem>> {
                     COALESCE(l.pinned, 0), COALESCE(l.disposition, 'INBOX'),
                     pr.remote_updated_at,
                     pr.node_id IN (SELECT node_id FROM v_inbox),
-                    r.full_name, NULLIF(pr.ci_state, ''), NULLIF(pr.review_decision, ''),
+                    r.full_name, pr.ci_state, pr.review_decision,
                     pr.additions, pr.deletions
              FROM pull_request pr
              JOIN pr_derived d ON d.pr_id = pr.node_id
