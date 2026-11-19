@@ -237,14 +237,14 @@ export type StoredSyncError =
 "Unknown";
 
 /**
- *  `sync://done`: the run (discovery, then detail) ended; emitted once per run, after `sync_state`
- *  is written.
+ *  `sync://done`: the run (discovery, then detail, then the sweep when due)
+ *  ended; emitted once per run, after `sync_state` is written.
  */
 export type SyncDone = SyncDone_Serialize | SyncDone_Deserialize;
 
 /**
- *  `sync://done`: the run (discovery, then detail) ended; emitted once per run, after `sync_state`
- *  is written.
+ *  `sync://done`: the run (discovery, then detail, then the sweep when due)
+ *  ended; emitted once per run, after `sync_state` is written.
  */
 export type SyncDone_Deserialize = {
 	/**  True when every org, the detail phase and the bookkeeping succeeded. */
@@ -261,11 +261,28 @@ export type SyncDone_Deserialize = {
 	 *  is kept either way.
 	 */
 	detail_error?: SyncErrorCode | null,
+	/**
+	 *  Whether the closure sweep ran in this run: about every ten minutes,
+	 *  only after discovery and detail both succeeded (false when absent).
+	 */
+	sweep_ran?: boolean,
+	/**  PRs the sweep found merged or closed (0 when absent). */
+	sweep_closed?: number,
+	/**
+	 *  PRs the sweep could not verify (deleted, hidden, not a PR): left
+	 *  open (0 when absent).
+	 */
+	sweep_unverifiable?: number,
+	/**
+	 *  The sweep's first failure, if any. It never fails the run (`ok` and
+	 *  `error` ignore it); discovery and detail data are kept.
+	 */
+	sweep_error?: SyncErrorCode | null,
 };
 
 /**
- *  `sync://done`: the run (discovery, then detail) ended; emitted once per run, after `sync_state`
- *  is written.
+ *  `sync://done`: the run (discovery, then detail, then the sweep when due)
+ *  ended; emitted once per run, after `sync_state` is written.
  */
 export type SyncDone_Serialize = {
 	/**  True when every org, the detail phase and the bookkeeping succeeded. */
@@ -282,6 +299,23 @@ export type SyncDone_Serialize = {
 	 *  is kept either way.
 	 */
 	detail_error: SyncErrorCode | null,
+	/**
+	 *  Whether the closure sweep ran in this run: about every ten minutes,
+	 *  only after discovery and detail both succeeded (false when absent).
+	 */
+	sweep_ran: boolean,
+	/**  PRs the sweep found merged or closed (0 when absent). */
+	sweep_closed: number,
+	/**
+	 *  PRs the sweep could not verify (deleted, hidden, not a PR): left
+	 *  open (0 when absent).
+	 */
+	sweep_unverifiable: number,
+	/**
+	 *  The sweep's first failure, if any. It never fails the run (`ok` and
+	 *  `error` ignore it); discovery and detail data are kept.
+	 */
+	sweep_error: SyncErrorCode | null,
 };
 
 /**  Why one org (or the whole run) failed. Codes only. */
@@ -293,7 +327,8 @@ export type SyncErrorCode = "GhMissing" | "NotAuthenticated" | "RateLimited" | "
 
 /**
  *  Which phase of a run a `sync://progress` event reports. A run does all
- *  of `Discovery` first, then `Detail`, inside one single-flight run.
+ *  of `Discovery` first, then `Detail`, then (when due) `Sweep`, inside one
+ *  single-flight run.
  */
 export type SyncPhase = 
 /**
@@ -302,34 +337,39 @@ export type SyncPhase =
  */
 "Discovery" | 
 /**  PR detail sync: one event per detail batch. */
-"Detail";
+"Detail" | 
+/**  Closure sweep (about every ten minutes): one event per sweep batch. */
+"Sweep";
 
 /**
- *  `sync://progress`: one org (discovery) or one detail batch finished,
- *  successfully or not.
+ *  `sync://progress`: one org (discovery), one detail batch or one sweep
+ *  batch finished, successfully or not.
  */
 export type SyncProgress = SyncProgress_Serialize | SyncProgress_Deserialize;
 
 /**
- *  `sync://progress`: one org (discovery) or one detail batch finished,
- *  successfully or not.
+ *  `sync://progress`: one org (discovery), one detail batch or one sweep
+ *  batch finished, successfully or not.
  */
 export type SyncProgress_Deserialize = {
 	/**  The phase this event reports (defaults to `Discovery` when absent). */
 	phase?: SyncPhase,
 	/**
-	 *  Discovery: login of the org just finished. Detail: empty (detail
-	 *  batches span orgs).
+	 *  Discovery: login of the org just finished. Detail and sweep: empty
+	 *  (their batches span orgs).
 	 */
 	org: string,
 	/**
-	 *  Orgs (discovery) or batches (detail) finished so far in this phase,
-	 *  including this one.
+	 *  Orgs (discovery) or batches (detail, sweep) finished so far in this
+	 *  phase, including this one.
 	 */
 	done: number,
-	/**  Orgs (discovery) or batches (detail) in this phase. */
+	/**  Orgs (discovery) or batches (detail, sweep) in this phase. */
 	total: number,
-	/**  PRs stored for this org or batch (0 when it failed). */
+	/**
+	 *  PRs stored for this org or batch; sweep: PRs it found merged or
+	 *  closed (0 when it failed).
+	 */
 	prs: number,
 	/**  Orgs or batches failed so far in this phase. */
 	failed: number,
@@ -338,25 +378,28 @@ export type SyncProgress_Deserialize = {
 };
 
 /**
- *  `sync://progress`: one org (discovery) or one detail batch finished,
- *  successfully or not.
+ *  `sync://progress`: one org (discovery), one detail batch or one sweep
+ *  batch finished, successfully or not.
  */
 export type SyncProgress_Serialize = {
 	/**  The phase this event reports (defaults to `Discovery` when absent). */
 	phase: SyncPhase,
 	/**
-	 *  Discovery: login of the org just finished. Detail: empty (detail
-	 *  batches span orgs).
+	 *  Discovery: login of the org just finished. Detail and sweep: empty
+	 *  (their batches span orgs).
 	 */
 	org: string,
 	/**
-	 *  Orgs (discovery) or batches (detail) finished so far in this phase,
-	 *  including this one.
+	 *  Orgs (discovery) or batches (detail, sweep) finished so far in this
+	 *  phase, including this one.
 	 */
 	done: number,
-	/**  Orgs (discovery) or batches (detail) in this phase. */
+	/**  Orgs (discovery) or batches (detail, sweep) in this phase. */
 	total: number,
-	/**  PRs stored for this org or batch (0 when it failed). */
+	/**
+	 *  PRs stored for this org or batch; sweep: PRs it found merged or
+	 *  closed (0 when it failed).
+	 */
 	prs: number,
 	/**  Orgs or batches failed so far in this phase. */
 	failed: number,

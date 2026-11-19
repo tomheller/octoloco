@@ -11,8 +11,40 @@
 //! body the single-flight scheduler runs, so detail sync never runs as a
 //! second concurrent sync. Triggering (refresh command, interval, focus) is
 //! wired elsewhere (#27).
+//!
+//! The closure sweep (S4, #61) is the run's third phase, awaited in the
+//! same call after discovery and detail, so it too runs under the
+//! scheduler's single-flight guard and never as a second sync:
+//!
+//! * It runs only when discovery (every org) and detail both succeeded and
+//!   the run's bookkeeping did not fail: a failed or rate-limited
+//!   discovery or detail pass skips it (a paused scheduler starts no run at
+//!   all), and a skipped sweep does not count as a sweep, so the next
+//!   successful run sweeps.
+//! * It runs about every ten minutes: when at least [`SWEEP_INTERVAL_S`]
+//!   seconds have passed since the last sweep started. "Last sweep" is the
+//!   later of the in-memory start stamp kept by [`SweepPhase`] (set when a
+//!   sweep starts, whatever it finds) and the stored `sync_state` row
+//!   [`SWEEP_RUN_SCOPE`]'s `last_started` (written by the sync lane's
+//!   `sweep_closures` only when it sent a batch). After a restart the
+//!   in-memory stamp is empty, so the stored row decides: a restart within
+//!   ten minutes of a sweep that sent a batch does not sweep again; with no
+//!   stored row (no sweep ever sent a batch) the first successful run after
+//!   a restart sweeps, which makes no gh call unless some PR is absent from
+//!   a discovery run it was not yet checked against. A stamp in the future
+//!   (the clock went back) makes the sweep due.
+//! * A sweep failure never fails the run: `SyncDone.ok`, `SyncDone.error`
+//!   and the run's `sync` row ignore it, and discovery and detail data stay
+//!   as stored. Its error code goes in `SyncDone.sweep_error`; a failed
+//!   batch's code is stored by `sweep_closures` in the `sweep` row (not
+//!   written again here), and a failure before any batch (selection read)
+//!   is stored here as `Database` in that same row. Codes only, never gh
+//!   text.
+//! * Events: one `sync://progress` with phase `Sweep` per sweep batch,
+//!   after the detail events and before `sync://done`.
 
 use std::future::Future;
+use std::sync::Mutex;
 
 use crate::db::writers::now_iso;
 use crate::db::{Db, DbError, DbResult};
@@ -21,6 +53,7 @@ use crate::gh::client::GhClient;
 use crate::gh::error::GhError;
 use crate::sync::detail::{DetailRun, DetailSyncError};
 use crate::sync::discovery::{EnabledOrg, OrgSyncError, enabled_orgs};
+use crate::sync::sweep::{SWEEP_RUN_SCOPE, SweepRun, batch_error_code};
 
 /// `sync_state.scope` of the whole run.
 pub const RUN_SCOPE: &str = "sync";
@@ -109,6 +142,146 @@ impl<C: GhClient> DetailSyncer for GhDetailSyncer<C> {
     }
 }
 
+/// Runs one closure sweep (S4). Injected so tests need neither gh nor
+/// network. `now` is the `YYYY-MM-DDTHH:MM:SSZ` time stamped on stored rows.
+pub trait SweepSyncer {
+    fn sweep(&self, db: &Db, now: &str) -> impl Future<Output = Result<SweepRun, DbError>>;
+}
+
+/// The real sweep: exactly the sync lane's
+/// [`crate::sync::sweep::sweep_closures`] over a gh client (only the
+/// read-only by-id closure query), with the inbox lane's
+/// [`crate::inbox::recompute_hook`] recomputing `pr_derived` inside each
+/// batch's transaction.
+pub struct GhSweepSyncer<C: GhClient>(pub C);
+
+impl<C: GhClient> SweepSyncer for GhSweepSyncer<C> {
+    async fn sweep(&self, db: &Db, now: &str) -> Result<SweepRun, DbError> {
+        crate::sync::sweep::sweep_closures(&self.0, db, now, crate::inbox::recompute_hook).await
+    }
+}
+
+/// Never sweeps; the sweep type of [`run_sync_with`], which runs discovery
+/// and detail only.
+pub struct NoSweep;
+
+impl SweepSyncer for NoSweep {
+    async fn sweep(&self, _db: &Db, _now: &str) -> Result<SweepRun, DbError> {
+        Ok(SweepRun::default())
+    }
+}
+
+/// Seconds between closure sweeps: about every ten minutes. A constant: no
+/// setting exists for it.
+pub const SWEEP_INTERVAL_S: i64 = 600;
+
+/// Days since 1970-01-01 of a civil date (Howard Hinnant).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Epoch seconds of a `YYYY-MM-DDTHH:MM:SSZ` stamp; `None` for anything
+/// else.
+pub fn iso_to_epoch(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() != 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b':'
+        || b[19] != b'Z'
+    {
+        return None;
+    }
+    let n = |r: std::ops::Range<usize>| -> Option<i64> {
+        let t = s.get(r)?;
+        t.bytes()
+            .all(|c| c.is_ascii_digit())
+            .then(|| t.parse().ok())?
+    };
+    let (y, mo, d) = (n(0..4)?, n(5..7)?, n(8..10)?);
+    let (h, mi, se) = (n(11..13)?, n(14..16)?, n(17..19)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 60 {
+        return None;
+    }
+    Some(days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + se)
+}
+
+/// Whether a sweep is due at `now` given the last sweep's start: due when
+/// there was none, when [`SWEEP_INTERVAL_S`] seconds have passed, or when
+/// the last start lies in the future (the clock went back). An unreadable
+/// `now` is never due (no sweep on a broken clock).
+pub fn sweep_due(last: Option<&str>, now: &str) -> bool {
+    let Some(now) = iso_to_epoch(now) else {
+        return false;
+    };
+    match last.and_then(iso_to_epoch) {
+        None => true,
+        Some(last) => now < last || now - last >= SWEEP_INTERVAL_S,
+    }
+}
+
+/// The run's sweep phase: a [`SweepSyncer`] plus the in-memory start stamp
+/// of the last sweep this process ran (see the module docs for how it and
+/// the stored [`SWEEP_RUN_SCOPE`] row decide when a sweep is due).
+pub struct SweepPhase<W: SweepSyncer> {
+    pub syncer: W,
+    last_started: Mutex<Option<String>>,
+}
+
+impl<W: SweepSyncer> SweepPhase<W> {
+    /// A phase that has not swept in this process yet.
+    pub fn new(syncer: W) -> Self {
+        Self {
+            syncer,
+            last_started: Mutex::new(None),
+        }
+    }
+
+    /// When this process last started a sweep, if it did.
+    pub fn last_started(&self) -> Option<String> {
+        self.last_started
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// The later of the in-memory stamp and the stored `sweep` row's
+    /// `last_started` (an unreadable row counts as none).
+    pub fn last_sweep(&self, db: &Db) -> Option<String> {
+        let stored = read_sync_state(db, SWEEP_RUN_SCOPE)
+            .ok()
+            .flatten()
+            .and_then(|r| r.last_started)
+            .filter(|s| iso_to_epoch(s).is_some());
+        let memory = self.last_started().filter(|s| iso_to_epoch(s).is_some());
+        match (stored, memory) {
+            (Some(a), Some(b)) => Some(if iso_to_epoch(&a) >= iso_to_epoch(&b) {
+                a
+            } else {
+                b
+            }),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Whether a sweep is due at `now`.
+    pub fn is_due(&self, db: &Db, now: &str) -> bool {
+        sweep_due(self.last_sweep(db).as_deref(), now)
+    }
+
+    fn mark_started(&self, now: &str) {
+        *self.last_started.lock().unwrap_or_else(|e| e.into_inner()) = Some(now.to_owned());
+    }
+}
+
 /// Upserts one `sync_state` row through the db lane's allow-listed
 /// [`Db::record_sync_run`]: only the typed code's text is ever stored.
 /// `last_started` is always set; on success `last_success` is set and
@@ -182,10 +355,73 @@ where
     (DetailOutcome { prs, error }, bookkeeping_failed)
 }
 
+/// What the sweep phase did, for `sync://done`.
+#[derive(Default)]
+struct SweepOutcome {
+    ran: bool,
+    closed: u32,
+    unverifiable: u32,
+    error: Option<SyncErrorCode>,
+}
+
+/// The sweep phase: when due, stamps its start, runs the sweep once and
+/// emits one sweep `sync://progress` per batch. A batch failure's code is
+/// already stored by the sweep itself; a failure before any batch is
+/// stored here as `Database`. Never touches discovery or detail data.
+async fn run_sweep_phase<W, E, N>(db: &Db, phase: &SweepPhase<W>, sink: &E, now: &N) -> SweepOutcome
+where
+    W: SweepSyncer,
+    E: EventSink,
+    N: Fn() -> String,
+{
+    let started = now();
+    if !phase.is_due(db, &started) {
+        return SweepOutcome::default();
+    }
+    phase.mark_started(&started);
+    let mut out = SweepOutcome {
+        ran: true,
+        ..SweepOutcome::default()
+    };
+    match phase.syncer.sweep(db, &started).await {
+        Err(_) => {
+            out.error = Some(SyncErrorCode::Database);
+            let _ = record_sync_state(db, SWEEP_RUN_SCOPE, &started, &now(), out.error);
+        }
+        Ok(run) => {
+            let total = count(run.batches.len());
+            let mut failed = 0;
+            for (i, b) in run.batches.iter().enumerate() {
+                let (closed, err) = match &b.result {
+                    Ok(s) => (count(s.merged + s.closed), None),
+                    Err(e) => (0, Some(batch_error_code(e))),
+                };
+                if err.is_some() {
+                    failed += 1;
+                    out.error = out.error.or(err);
+                }
+                sink.emit(&SyncProgress {
+                    phase: SyncPhase::Sweep,
+                    org: String::new(),
+                    done: count(i + 1),
+                    total,
+                    prs: closed,
+                    failed,
+                    error: err,
+                });
+            }
+            let s = run.swept();
+            out.closed = count(s.merged + s.closed);
+            out.unverifiable = count(s.unverifiable);
+        }
+    }
+    out
+}
+
 /// Runs one sync with timestamps from `now`: discovery over every enabled
-/// org, then the detail phase, both inside this one call. Emits one
-/// discovery `sync://progress` per org, one detail `sync://progress` per
-/// detail batch, then exactly one `sync://done`, after `sync_state` is
+/// org, then the detail phase, both inside this one call; no sweep. Emits
+/// one discovery `sync://progress` per org, one detail `sync://progress`
+/// per detail batch, then exactly one `sync://done`, after `sync_state` is
 /// written. Returns the `sync://done` payload.
 pub async fn run_sync_with<S, D, E, N>(
     db: &Db,
@@ -197,6 +433,46 @@ pub async fn run_sync_with<S, D, E, N>(
 where
     S: OrgSyncer,
     D: DetailSyncer,
+    E: EventSink,
+    N: Fn() -> String,
+{
+    run_sync_phases(db, syncer, detail, None::<&SweepPhase<NoSweep>>, sink, now).await
+}
+
+/// [`run_sync_with`] plus the closure sweep as the run's third phase, in
+/// this same call: after a discovery and detail pass that both succeeded,
+/// when due (see the module docs). Emits the sweep's `sync://progress`
+/// events after the detail ones and before the one `sync://done`.
+pub async fn run_sync_sweeping_with<S, D, W, E, N>(
+    db: &Db,
+    syncer: &S,
+    detail: &D,
+    sweep: &SweepPhase<W>,
+    sink: &E,
+    now: N,
+) -> SyncDone
+where
+    S: OrgSyncer,
+    D: DetailSyncer,
+    W: SweepSyncer,
+    E: EventSink,
+    N: Fn() -> String,
+{
+    run_sync_phases(db, syncer, detail, Some(sweep), sink, now).await
+}
+
+async fn run_sync_phases<S, D, W, E, N>(
+    db: &Db,
+    syncer: &S,
+    detail: &D,
+    sweep: Option<&SweepPhase<W>>,
+    sink: &E,
+    now: N,
+) -> SyncDone
+where
+    S: OrgSyncer,
+    D: DetailSyncer,
+    W: SweepSyncer,
     E: EventSink,
     N: Fn() -> String,
 {
@@ -249,8 +525,19 @@ where
         run_error = Some(SyncErrorCode::Database);
     }
 
-    let finished_at = now();
     let first_org_error = results.iter().find_map(|r| r.error);
+    // The sweep is the third phase of this same run (awaited, never
+    // spawned), only after a fully successful discovery and detail pass.
+    let sweep_out = match sweep {
+        Some(phase)
+            if run_error.is_none() && first_org_error.is_none() && detail_out.error.is_none() =>
+        {
+            run_sweep_phase(db, phase, sink, &now).await
+        }
+        _ => SweepOutcome::default(),
+    };
+
+    let finished_at = now();
     let stored_error = run_error.or(first_org_error).or(detail_out.error);
     if record_sync_state(db, RUN_SCOPE, &started_at, &finished_at, stored_error).is_err() {
         run_error = Some(SyncErrorCode::Database);
@@ -263,19 +550,25 @@ where
         orgs: results,
         detail_prs: detail_out.prs,
         detail_error: detail_out.error,
+        sweep_ran: sweep_out.ran,
+        sweep_closed: sweep_out.closed,
+        sweep_unverifiable: sweep_out.unverifiable,
+        sweep_error: sweep_out.error,
     };
     sink.emit(&done);
     done
 }
 
-/// [`run_sync_with`] on the wall clock.
-pub async fn run_sync<S: OrgSyncer, D: DetailSyncer, E: EventSink>(
+/// [`run_sync_sweeping_with`] on the wall clock: discovery, detail, then
+/// the closure sweep when due, all in this one call.
+pub async fn run_sync<S: OrgSyncer, D: DetailSyncer, W: SweepSyncer, E: EventSink>(
     db: &Db,
     syncer: &S,
     detail: &D,
+    sweep: &SweepPhase<W>,
     sink: &E,
 ) -> SyncDone {
-    run_sync_with(db, syncer, detail, sink, now_iso).await
+    run_sync_sweeping_with(db, syncer, detail, sweep, sink, now_iso).await
 }
 
 /// The bookkeeping columns of one `sync_state` row.
@@ -329,3 +622,7 @@ mod sync_org_call_tests;
 #[cfg(test)]
 #[path = "sync_detail_tests.rs"]
 mod sync_detail_tests;
+
+#[cfg(test)]
+#[path = "sync_sweep_tests.rs"]
+mod sync_sweep_tests;
