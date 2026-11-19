@@ -1,1 +1,13 @@
-//! Placeholder module; owned by the inbox lane.
+//! The inbox: the pure `derive()` engine, the `pr_derived` recompute and
+//! the inbox list/count queries. Owned by the inbox lane.
+
+pub mod derive;
+pub mod query;
+pub mod store;
+
+#[cfg(test)]
+mod derive_tests;
+
+pub use derive::{Bucket, Derived, Me, Reason, Role, derive};
+pub use query::{InboxBucket, InboxCounts, InboxFilter, InboxItem, inbox_counts, inbox_list};
+pub use store::{recompute_derived, recompute_hook, recompute_hook_at};
