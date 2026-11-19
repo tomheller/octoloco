@@ -1,0 +1,44 @@
+{
+  "data": {
+    "c0": {
+      "__typename": "PullRequest",
+      "id": "PR_kwDOExAmPl4AAAAB0pEn01",
+      "state": "OPEN",
+      "merged": false,
+      "mergedAt": null,
+      "closedAt": null
+    },
+    "c1": {
+      "__typename": "PullRequest",
+      "id": "PR_kwDOExAmPl4AAAAB0mErg2",
+      "state": "MERGED",
+      "merged": true,
+      "mergedAt": "2026-11-16T14:02:11Z",
+      "closedAt": "2026-11-16T14:02:11Z"
+    },
+    "c2": {
+      "__typename": "PullRequest",
+      "id": "PR_kwDOExAmPl4AAAAB0cLsd3",
+      "state": "CLOSED",
+      "merged": false,
+      "mergedAt": null,
+      "closedAt": "2026-11-12T09:47:30Z"
+    },
+    "c3": null
+  },
+  "errors": [
+    {
+      "type": "NOT_FOUND",
+      "path": [
+        "c3"
+      ],
+      "locations": [
+        {
+          "line": 1,
+          "column": 326
+        }
+      ],
+      "message": "Could not resolve to a node with the global id of 'PR_kwDOExAmPl4AAAAB0dEad4'."
+    }
+  ]
+}

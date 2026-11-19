@@ -57,3 +57,27 @@ consistently, comment bodies become `Sanitized comment body N.`, file paths
 become `src/example_N.ts`, and URLs point at `example-org/example-repo`.
 Timestamps, check names, review states and the overall shape are kept.
 The sanitized PR ids are the ones `detail_tests.rs` asks for.
+
+## PR closure state by node id (S4, S11)
+
+`closure_batch.json` is one `closure::closure_query(4)` response: four PR
+node ids sent as variables, answering one OPEN PR (`c0`), one MERGED PR
+(`c1`), one CLOSED-unmerged PR (`c2`) and one id whose PR was deleted
+(`c3`). The deleted one is `null` under `data`, with GitHub's partial-data
+error next to it: `{"type": "NOT_FOUND", "path": ["c3"], ...}`. Record it
+with an argument array, never a shell string. From a small script (not a
+shell line), spawn `gh` with exactly these arguments, one array element
+each:
+
+    ["api", "graphql", "-f", "query=" + closure_query(4), "-F", "id0=" + ID_OPEN, "-F", "id1=" + ID_MERGED, "-F", "id2=" + ID_CLOSED, "-F", "id3=" + ID_DELETED]
+
+where `closure_query(4)` is the text `closure::closure_query(4)` returns and
+every id passes `detail::node_id_ok`. gh prints the body on stdout and exits
+1 because of the `errors` entry; keep the stdout as-is (that exit is what
+`client::real_graphql_partial` tolerates). Then sanitize: every node id
+becomes a fake `PR_kwDOExAmPl...` id (the ones `closure_tests.rs` asks for,
+the NOT_FOUND message quoting the deleted one), timestamps may stay, and
+nothing else (no tokens, logins or repo names) is in the response. The
+committed file is sanitized to `example-org/example-repo` placeholder ids
+with GitHub's response shape (`data` then `errors`, with `type`, `path`,
+`locations` and `message`).
