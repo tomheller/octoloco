@@ -688,3 +688,150 @@ fn s9_c3_every_new_run_does_both_phases_again_and_never_overlaps() {
         "one done per run, none from a separate detail sync"
     );
 }
+
+// --- I1 clause 1 (#58): detail sync recomputes pr_derived through the inbox hook in the batch's transaction; a failing recompute rolls the whole batch back ---
+
+fn derived(db: &Db) -> Vec<(String, String, String, String)> {
+    db.read(|c| {
+        let mut s =
+            c.prepare("SELECT pr_id, my_role, bucket, computed_at FROM pr_derived ORDER BY pr_id")?;
+        let r = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(r.collect::<Result<Vec<_>, _>>()?)
+    })
+    .unwrap()
+}
+
+fn detail_versions(db: &Db) -> i64 {
+    db.read(|c| {
+        Ok(c.query_row(
+            "SELECT COUNT(*) FROM sync_state WHERE scope LIKE 'detail:%'",
+            [],
+            |r| r.get(0),
+        )?)
+    })
+    .unwrap()
+}
+
+/// Makes the real recompute fail inside SQLite for `pr` (every PR when
+/// `None`): any `pr_derived` write for it aborts.
+fn break_recompute(db: &Db, pr: Option<&str>) {
+    let when = pr.map_or(String::new(), |p| format!("WHEN NEW.pr_id = '{p}'"));
+    db.write(|c| {
+        c.execute_batch(&format!(
+            "CREATE TRIGGER fail_recompute BEFORE INSERT ON pr_derived {when}
+             BEGIN SELECT RAISE(ABORT, 'recompute failed'); END;"
+        ))?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn i1_c1_detail_sync_recomputes_pr_derived_for_every_stored_batch_pr() {
+    let t = temp_db("i1c1-derive");
+    let log: Log = Arc::default();
+    let org = SeedingSyncer::new(12, &log);
+    let detail = GhDetailSyncer(CountingGh::default());
+    let rec = Recorder::new(&log);
+    assert!(derived(&t.db).is_empty(), "discovery alone derives nothing");
+    let done = block_on(run_sync_with(&t.db, &org, &detail, &rec, iso_ticker()));
+    assert!(done.ok, "{done:?}");
+
+    let rows = derived(&t.db);
+    let ids: Vec<String> = rows.iter().map(|r| r.0.clone()).collect();
+    assert_eq!(ids, (1..=12).map(pr_id).collect::<Vec<_>>());
+    // Derived against the stored viewer ('me', the account): alice's PRs
+    // that never involve me are NONE / WAITING.
+    assert!(
+        rows.iter().all(|r| r.1 == "NONE" && r.2 == "WAITING"),
+        "{rows:?}"
+    );
+    // Stamped with the detail phase's time, i.e. in the same run.
+    let d = state(&t.db, DETAIL_SCOPE);
+    let started = d.last_started.unwrap();
+    assert!(rows.iter().all(|r| r.3 >= started), "{rows:?} vs {started}");
+}
+
+#[test]
+fn i1_c1_recompute_derives_as_the_stored_viewer() {
+    // The stored viewer (the account login, no `me` row yet) is the PRs'
+    // author, so the hook derives them as AUTHOR.
+    let t = temp_db("i1c1-sametx");
+    t.db.write(|c| {
+        c.execute("UPDATE account SET login = 'alice' WHERE id = 1", [])?;
+        Ok(())
+    })
+    .unwrap();
+    let log: Log = Arc::default();
+    let org = SeedingSyncer::new(1, &log);
+    let detail = GhDetailSyncer(CountingGh::default());
+    let rec = Recorder::new(&log);
+    let done = block_on(run_sync_with(&t.db, &org, &detail, &rec, iso_ticker()));
+    assert!(done.ok);
+    let rows = derived(&t.db);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, pr_id(1));
+    assert_eq!(
+        rows[0].1, "AUTHOR",
+        "derived as the stored viewer: {rows:?}"
+    );
+}
+
+#[test]
+fn i1_c1_failing_recompute_rolls_the_whole_batch_back() {
+    let t = temp_db("i1c1-rollback");
+    break_recompute(&t.db, None);
+    let log: Log = Arc::default();
+    let org = SeedingSyncer::new(3, &log);
+    let detail = GhDetailSyncer(CountingGh::default());
+    let rec = Recorder::new(&log);
+    let done = block_on(run_sync_with(&t.db, &org, &detail, &rec, iso_ticker()));
+
+    assert_eq!(detail.0.calls(), 1, "the batch was fetched");
+    assert!(!done.ok);
+    assert_eq!(done.detail_prs, 0);
+    assert_eq!(done.detail_error, Some(SyncErrorCode::Database));
+    assert!((1..=3).all(|n| !has_detail(&t.db, n)), "no detail row kept");
+    assert_eq!(detail_versions(&t.db), 0, "no per-PR version kept");
+    assert!(derived(&t.db).is_empty());
+    let fetched: i64 =
+        t.db.read(|c| {
+            Ok(c.query_row(
+                "SELECT COUNT(*) FROM pull_request WHERE detail_fetched_at IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(fetched, 0, "detail_fetched_at rolled back too");
+    assert_eq!(stored_prs(&t.db), 3, "discovery's rows are untouched");
+    assert_eq!(
+        state(&t.db, DETAIL_SCOPE).last_error.as_deref(),
+        Some("Database")
+    );
+    assert!(!all_sync_state_text(&t.db).contains("recompute failed"));
+}
+
+#[test]
+fn i1_c1_failing_recompute_for_one_pr_rolls_back_only_its_batch() {
+    // 12 PRs: batch 1 is PRs 1..=10, batch 2 is 11 and 12. Recompute fails
+    // for PR 12 only, so all of batch 2 (PR 11 too) is rolled back and
+    // batch 1 is kept.
+    let t = temp_db("i1c1-onebatch");
+    break_recompute(&t.db, Some(&pr_id(12)));
+    let log: Log = Arc::default();
+    let org = SeedingSyncer::new(12, &log);
+    let detail = GhDetailSyncer(CountingGh::default());
+    let rec = Recorder::new(&log);
+    let done = block_on(run_sync_with(&t.db, &org, &detail, &rec, iso_ticker()));
+
+    assert_eq!(done.detail_prs, 10);
+    assert_eq!(done.detail_error, Some(SyncErrorCode::Database));
+    assert!((1..=10).all(|n| has_detail(&t.db, n)));
+    assert!(!has_detail(&t.db, 11) && !has_detail(&t.db, 12));
+    let ids: Vec<String> = derived(&t.db).into_iter().map(|r| r.0).collect();
+    assert_eq!(ids, (1..=10).map(pr_id).collect::<Vec<_>>());
+    assert_eq!(detail_versions(&t.db), 10);
+    let p = rec.progress("Detail");
+    assert_eq!(p[1]["error"], json!("Database"), "{p:?}");
+}
