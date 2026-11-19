@@ -2,6 +2,7 @@
 import { render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import KeymapHelp from "./KeymapHelp.svelte";
+import { openOverlay } from "./overlayFocus";
 import {
   KEYMAP,
   KeymapError,
@@ -9,6 +10,8 @@ import {
   createKeymap,
   detectPlatform,
   helpRows,
+  matchesChord,
+  targetKind,
   type Binding,
   type Keymap,
   type Platform,
@@ -293,5 +296,249 @@ describe("U5 clause 3 (#65): register and unregister", () => {
     press(document.body, "k");
     expect(h).not.toHaveBeenCalled();
     km.dispose();
+  });
+});
+
+// --- U5 clause 1 (#70): Enter on a focused button, link or summary is left alone; role=textbox is ignored like an input ---
+// Decision: on a button/link/summary the keymap does NOT call the Enter
+// handler and does NOT preventDefault (the browser activates the element).
+// Only Enter is passed through: j, k and "/" still dispatch with a button or
+// link focused. Space is not bound, so it is never intercepted.
+describe("U5 clause 1 (#70): buttons, links, summary and role=textbox", () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  function dom() {
+    document.body.innerHTML = `
+      <button id="btn">Go<span id="btn-inner">!</span></button>
+      <a id="link" href="#x">link</a>
+      <details><summary id="sum">more</summary><p>body</p></details>
+      <div id="rbtn" role="button" tabindex="0">aria button</div>
+      <span id="rlink" role="link" tabindex="0">aria link</span>
+      <div id="tb" role="textbox" tabindex="0"><p><span id="tb-inner" tabindex="-1">x</span></p></div>
+      <div id="plain" tabindex="0">plain</div>
+      <a id="anchor-no-href" tabindex="0">no href</a>`;
+    return (id: string) => document.getElementById(id)! as HTMLElement;
+  }
+
+  it("clause 1: targetKind is a pure classification of the element", () => {
+    const $ = dom();
+    for (const id of ["btn", "btn-inner", "link", "sum", "rbtn", "rlink"]) expect(targetKind($(id))).toBe("activatable");
+    for (const id of ["tb", "tb-inner"]) expect(targetKind($(id))).toBe("text-entry");
+    const input = document.createElement("input");
+    const ce = document.createElement("div");
+    ce.setAttribute("contenteditable", "true");
+    expect(targetKind(input)).toBe("text-entry");
+    expect(targetKind(ce)).toBe("text-entry");
+    expect(targetKind($("plain"))).toBe("other");
+    expect(targetKind($("anchor-no-href"))).toBe("other");
+    expect(targetKind(document.body)).toBe("other");
+    expect(targetKind(document)).toBe("other");
+    expect(targetKind(null)).toBe("other");
+    // Pure: classifying does not touch focus or the DOM.
+    const before = document.body.innerHTML;
+    targetKind($("btn"));
+    expect(document.body.innerHTML).toBe(before);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("clause 1: Enter on a focused button, link or summary is not handled and not preventDefault-ed", () => {
+    const $ = dom();
+    const { spies } = mk("other");
+    for (const id of ["btn", "link", "sum", "rbtn", "rlink"]) {
+      $(id).focus();
+      expect(document.activeElement).toBe($(id));
+      const e = press(document.activeElement!, "Enter");
+      expect(e.defaultPrevented, id).toBe(false);
+    }
+    // A keydown from a child of the button (e.g. dispatched on inner content) too.
+    expect(press($("btn-inner"), "Enter").defaultPrevented).toBe(false);
+    expect(spies["list.open"]).not.toHaveBeenCalled();
+    // Enter elsewhere still opens the item.
+    $("plain").focus();
+    expect(press(document.activeElement!, "Enter").defaultPrevented).toBe(true);
+    expect(spies["list.open"]).toHaveBeenCalledTimes(1);
+  });
+
+  it("clause 1: with a button or link focused, only Enter is passed through; j, k and slash still fire", () => {
+    const $ = dom();
+    const { spies } = mk("other");
+    $("btn").focus();
+    press(document.activeElement!, "j");
+    $("link").focus();
+    press(document.activeElement!, "k");
+    expect(press(document.activeElement!, "/").defaultPrevented).toBe(true);
+    expect(spies["list.next"]).toHaveBeenCalledTimes(1);
+    expect(spies["list.prev"]).toHaveBeenCalledTimes(1);
+    expect(spies["search.focus"]).toHaveBeenCalledTimes(1);
+    // Space is not bound: never intercepted.
+    expect(press(document.activeElement!, " ").defaultPrevented).toBe(false);
+  });
+
+  it("clause 1: Enter on a focused button cancels a pending g sequence", () => {
+    const $ = dom();
+    const { km, fired } = mk("other");
+    press(document.body, "g");
+    expect(km.pending).toBe(true);
+    $("btn").focus();
+    press(document.activeElement!, "Enter");
+    expect(km.pending).toBe(false);
+    press(document.body, "i");
+    expect(fired()).toEqual([]);
+  });
+
+  it("clause 1: a role=textbox element that is not contenteditable is ignored like an input, for j and every binding", () => {
+    const $ = dom();
+    const { km, fired } = mk("other");
+    expect($("tb").hasAttribute("contenteditable")).toBe(false);
+    $("tb").focus();
+    for (const key of ["j", "k", "Enter", "/"]) expect(press(document.activeElement!, key).defaultPrevented).toBe(false);
+    press(document.activeElement!, "k", { ctrlKey: true });
+    press(document.activeElement!, "g");
+    expect(km.pending).toBe(false);
+    press(document.activeElement!, "i");
+    expect(fired()).toEqual([]);
+  });
+
+  it("clause 1: elements nested inside a role=textbox are ignored too", () => {
+    const $ = dom();
+    const { km, fired } = mk("mac");
+    $("tb-inner").focus();
+    expect(document.activeElement).toBe($("tb-inner"));
+    for (const key of ["j", "k", "Enter", "/"]) press(document.activeElement!, key);
+    press(document.activeElement!, "k", { metaKey: true });
+    press(document.activeElement!, "g");
+    expect(km.pending).toBe(false);
+    expect(fired()).toEqual([]);
+    // Outside the textbox, j fires again.
+    press($("plain"), "j");
+    expect(fired()).toEqual(["list.next"]);
+  });
+});
+
+// --- U5 clause 2 (#70): Ctrl+Shift+K and Cmd+Shift+K do not open the palette binding ---
+describe("U5 clause 2 (#70): Shift blocks mod+K", () => {
+  for (const platform of ["mac", "other"] as const) {
+    it(`clause 2: Ctrl+Shift+K and Cmd+Shift+K do not fire palette.open (forced platform ${platform})`, () => {
+      const { spies, fired } = mk(platform);
+      for (const mods of [
+        { ctrlKey: true, shiftKey: true },
+        { metaKey: true, shiftKey: true },
+      ]) {
+        // With Shift held, event.key is usually "K"; some layouts report "k".
+        for (const key of ["K", "k"]) {
+          const e = press(document.body, key, mods);
+          expect(e.defaultPrevented).toBe(false);
+          expect(matchesChord(e, { key: "k", mod: true }, platform)).toBe(false);
+        }
+      }
+      expect(spies["palette.open"]).not.toHaveBeenCalled();
+      expect(fired()).toEqual([]);
+      // The unshifted chord still works on this platform.
+      press(document.body, "k", platform === "mac" ? { metaKey: true } : { ctrlKey: true });
+      expect(spies["palette.open"]).toHaveBeenCalledTimes(1);
+    });
+  }
+});
+
+// --- U5 clause 3 (#70): help overlay closes on Escape, focuses the dialog on open, restores focus on close ---
+describe("U5 clause 3 (#70): help overlay keyboard and focus", () => {
+  const rows = () => createKeymap({ platform: "other" }).helpRows();
+  const escape = (target: EventTarget = document.activeElement ?? document.body) => press(target, "Escape");
+  function opener() {
+    const b = document.createElement("button");
+    b.textContent = "?";
+    document.body.appendChild(b);
+    b.focus();
+    expect(document.activeElement).toBe(b);
+    return b;
+  }
+
+  it("clause 3: opening moves focus into the dialog; Escape closes; closing returns focus to the opener", async () => {
+    const btn = opener();
+    const onclose = vi.fn();
+    const { rerender } = render(KeymapHelp, { rows: rows(), open: true, onclose });
+    const dialog = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(document.activeElement).toBe(dialog);
+    const e = escape();
+    expect(onclose).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
+    await rerender({ open: false });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  });
+
+  it("clause 3: Escape only closes while open", async () => {
+    opener();
+    const onclose = vi.fn();
+    const { rerender } = render(KeymapHelp, { rows: rows(), open: false, onclose });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(escape().defaultPrevented).toBe(false);
+    expect(onclose).not.toHaveBeenCalled();
+    await rerender({ open: true });
+    escape();
+    expect(onclose).toHaveBeenCalledTimes(1);
+    await rerender({ open: false });
+    escape();
+    escape();
+    expect(onclose).toHaveBeenCalledTimes(1);
+    // Other keys never close it.
+    await rerender({ open: true });
+    press(document.activeElement!, "j");
+    press(document.activeElement!, "Enter");
+    expect(onclose).toHaveBeenCalledTimes(1);
+  });
+
+  it("clause 3: unmounting the open overlay also returns focus to the opener", () => {
+    const btn = opener();
+    const { unmount } = render(KeymapHelp, { rows: rows() });
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    unmount();
+    expect(document.activeElement).toBe(btn);
+  });
+
+  it("clause 3: an opener removed from the DOM falls back safely to the body without throwing", async () => {
+    const btn = opener();
+    const { rerender } = render(KeymapHelp, { rows: rows(), open: true });
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    btn.remove();
+    await expect(rerender({ open: false })).resolves.toBeUndefined();
+    expect(document.activeElement).toBe(document.body);
+    // The helper directly: release with a detached opener does not throw.
+    const b2 = opener();
+    const dialog = document.createElement("div");
+    dialog.tabIndex = -1;
+    document.body.appendChild(dialog);
+    const release = openOverlay(dialog, () => {});
+    expect(document.activeElement).toBe(dialog);
+    b2.remove();
+    expect(() => release()).not.toThrow();
+    expect(document.activeElement).toBe(document.body);
+    expect(() => release()).not.toThrow();
+  });
+
+  it("clause 3: repeated open and close leaves no keydown listeners behind", async () => {
+    const btn = opener();
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    const onclose = vi.fn();
+    const { rerender, unmount } = render(KeymapHelp, { rows: rows(), open: false, onclose });
+    for (let i = 0; i < 5; i++) {
+      await rerender({ open: true });
+      expect(document.activeElement).toBe(screen.getByRole("dialog"));
+      await rerender({ open: false });
+      expect(document.activeElement).toBe(btn);
+    }
+    unmount();
+    const keydownCalls = (spy: typeof add) => spy.mock.calls.filter(([type]) => type === "keydown");
+    expect(keydownCalls(add)).toHaveLength(5);
+    expect(keydownCalls(remove)).toHaveLength(5);
+    // Every listener added was removed (same function references).
+    const added = keydownCalls(add).map(([, fn]) => fn);
+    const removed = keydownCalls(remove).map(([, fn]) => fn);
+    expect(new Set(removed)).toEqual(new Set(added));
+    escape(document.body);
+    expect(onclose).not.toHaveBeenCalled();
+    add.mockRestore();
+    remove.mockRestore();
   });
 });
