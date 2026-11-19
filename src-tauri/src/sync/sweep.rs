@@ -11,31 +11,54 @@
 //!   row's `cursor` equals the run's `last_started`) is not selected again,
 //!   so an unchanged world makes no gh call. Orgs never discovered, or whose
 //!   latest discovery failed, are not swept: absence there means nothing.
-//! * Fetch: `gh::detail::fetch_batch` (one aliased query by node id), at
-//!   most [`MAX_BATCH`] PRs per query. Ids failing `node_id_ok` are skipped
-//!   and reported, never sent.
-//! * State: read from the fetched timeline (`closure_of`): a MERGED event
-//!   means MERGED; otherwise the last CLOSED / REOPENED event decides
-//!   CLOSED or still OPEN.
-//! * Transactions: each batch is stored with `store_detail_then` in one
-//!   transaction whose after-hook writes the new state, the detail versions,
-//!   the sweep markers and the caller's `pr_derived` recompute. A failing
-//!   batch (gh or DB) rolls back only itself; the other batches are still
-//!   fetched and stored, and its PRs stay selected for the next sweep.
+//! * Fetch: `gh::closure::fetch_closures` (#60: one aliased by-id query
+//!   asking `state`, `merged`, `mergedAt`, `closedAt`), at most
+//!   [`MAX_BATCH`] PRs per query, through `GhClient::graphql_partial`. Ids
+//!   failing `node_id_ok` are skipped and reported, never sent.
+//! * State: taken directly from `Closure::Found`: MERGED (with its
+//!   `mergedAt` and `closedAt`), CLOSED (with `closedAt`) or still OPEN.
+//!   Only a row still `OPEN` in the DB changes state.
+//! * Unverifiable PRs: `NotFound` (deleted, or hidden: GitHub answers
+//!   FORBIDDEN, e.g. for a repo behind org SAML/SSO enforcement, and #60
+//!   reads that as `NotFound`) and `NotPullRequest` never close or merge a
+//!   PR. It stays OPEN and its `sweep:<node id>` marker records only an
+//!   error code ([`UNVERIFIABLE_NOT_FOUND`] / [`UNVERIFIABLE_NOT_PR`],
+//!   never gh text) in `last_error`, keeping its previous `last_success`.
+//!   Retry policy: the marker's `cursor` is still set to the discovery run
+//!   it was checked against, exactly like a still-open PR, so it is asked
+//!   again once per later discovery run that again misses it, never on
+//!   every sweep (no hot loop for a permanently hidden PR). Its batch-mates
+//!   are stored normally.
+//! * Transactions: each batch is written through `store_detail_then` (with
+//!   no detail rows: the closure query fetches none, so discovery and
+//!   detail data are untouched) in one transaction whose after-hook writes
+//!   the new states, the sweep markers and the caller's `pr_derived`
+//!   recompute (with the batch's found PR ids). A failing batch (gh or DB)
+//!   rolls back only itself; the other batches are still fetched and
+//!   stored, and its PRs get no marker, so the next sweep selects them
+//!   again.
+//! * Batch errors: when any batch was sent, the run-level row
+//!   [`SWEEP_RUN_SCOPE`] records the first failing batch's error code
+//!   (`SyncErrorCode`, never gh text), or success when none failed.
 //! * `pr_local_state` is never read or written; `pull_request` rows are
-//!   only updated in place (state, `merged_at`, `closed_at`,
-//!   `remote_updated_at`), never inserted, replaced or deleted.
+//!   only updated in place (state, `merged_at`, `closed_at`), never
+//!   inserted, replaced or deleted. `remote_updated_at` is left alone: the
+//!   closure query does not return `updatedAt`, and that column is the
+//!   detail sync's version key.
 //!
-//! Read-only against GitHub (only `GhClient::graphql` detail queries), no
-//! shell strings, and nothing here logs.
+//! Read-only against GitHub (only the by-id closure query), no shell
+//! strings, and nothing here logs.
 
 use rusqlite::{Connection, Transaction, params};
 
-use super::detail::{DetailSyncError, record_versions, to_rows};
+use super::detail::DetailSyncError;
 use crate::db::detail::{DetailBatch, store_detail_then};
+use crate::db::sync_state::is_error_code;
 use crate::db::{Db, DbError, DbResult};
+use crate::events::SyncErrorCode;
 use crate::gh::client::GhClient;
-use crate::gh::detail::{EventKind, MAX_BATCH, PrDetail, fetch_batch, node_id_ok};
+use crate::gh::closure::{Closure, NodeClosure, PrState, fetch_closures};
+use crate::gh::detail::{MAX_BATCH, node_id_ok};
 
 /// `sync_state` scope prefix of one org's discovery run. Must equal the
 /// app lane's `commands::sync::org_scope` (pinned by a test).
@@ -54,37 +77,22 @@ pub fn sweep_scope(pr: &str) -> String {
     format!("{SWEEP_SCOPE_PREFIX}{pr}")
 }
 
-/// What a fetched PR's timeline says about its state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Closure {
-    Merged {
-        at: String,
-    },
-    Closed {
-        at: String,
-    },
-    /// Still open on GitHub: the user lost involvement (or search lags).
-    Open,
-}
+/// `sync_state` scope of the sweep run as a whole (batch-level errors).
+/// Distinct from the per-PR `sweep:<node id>` markers.
+pub const SWEEP_RUN_SCOPE: &str = "sweep";
 
-/// A merge is terminal, so any MERGED event means merged. Otherwise the
-/// last CLOSED or REOPENED event (timeline order) decides.
-pub fn closure_of(p: &PrDetail) -> Closure {
-    if let Some(m) = p.events.iter().find(|e| e.kind == EventKind::Merged) {
-        return Closure::Merged {
-            at: m.occurred_at.clone(),
-        };
-    }
-    match p
-        .events
-        .iter()
-        .rev()
-        .find(|e| matches!(e.kind, EventKind::Closed | EventKind::Reopened))
-    {
-        Some(e) if e.kind == EventKind::Closed => Closure::Closed {
-            at: e.occurred_at.clone(),
-        },
-        _ => Closure::Open,
+/// Marker error code: the by-id query returned no node (deleted, or hidden
+/// from the viewer: FORBIDDEN / SAML-SSO reads as not found).
+pub const UNVERIFIABLE_NOT_FOUND: &str = "NotFound";
+
+/// Marker error code: the id resolved to a node that is not a PullRequest.
+pub const UNVERIFIABLE_NOT_PR: &str = "NotPullRequest";
+
+/// The error code stored for a failed batch: a typed code, never gh text.
+pub fn batch_error_code(e: &DetailSyncError) -> SyncErrorCode {
+    match e {
+        DetailSyncError::Gh(g) => SyncErrorCode::from(g),
+        DetailSyncError::Db(_) => SyncErrorCode::Database,
     }
 }
 
@@ -128,6 +136,8 @@ pub struct Swept {
     pub merged: usize,
     pub closed: usize,
     pub still_open: usize,
+    /// `NotFound` / `NotPullRequest`: left OPEN, marker records the code.
+    pub unverifiable: usize,
 }
 
 /// One batch's result: the PR ids it held and what was stored.
@@ -154,50 +164,83 @@ impl SweepRun {
             t.merged += s.merged;
             t.closed += s.closed;
             t.still_open += s.still_open;
+            t.unverifiable += s.unverifiable;
         }
         t
     }
 }
 
-/// Writes one PR's state and its sweep marker. Runs inside the batch's
-/// transaction. Only a row still OPEN changes state.
-fn mark(
+/// Writes one PR's sweep marker: checked against `swept_against`, with
+/// `error` (an allow-listed code) when its state could not be verified.
+/// An unverifiable marker keeps the previous `last_success`.
+fn write_marker(
     tx: &Transaction,
-    p: &PrDetail,
-    c: &Closure,
+    pr: &str,
     swept_against: &str,
     now: &str,
+    error: Option<&str>,
 ) -> DbResult<()> {
-    match c {
-        Closure::Merged { at } => tx.execute(
-            "UPDATE pull_request SET state = 'MERGED', merged_at = ?2,
-                 closed_at = COALESCE(closed_at, ?2), remote_updated_at = ?3
-             WHERE node_id = ?1 AND state = 'OPEN'",
-            params![p.node_id, at, p.updated_at],
-        )?,
-        Closure::Closed { at } => tx.execute(
-            "UPDATE pull_request SET state = 'CLOSED', closed_at = ?2, remote_updated_at = ?3
-             WHERE node_id = ?1 AND state = 'OPEN'",
-            params![p.node_id, at, p.updated_at],
-        )?,
-        Closure::Open => tx.execute(
-            "UPDATE pull_request SET remote_updated_at = ?2 WHERE node_id = ?1",
-            params![p.node_id, p.updated_at],
-        )?,
-    };
+    if let Some(code) = error.filter(|c| !is_error_code(c)) {
+        return Err(DbError::InvalidSyncErrorCode(
+            code.chars().take(64).collect(),
+        ));
+    }
+    let success = error.is_none().then_some(now);
     tx.execute(
         "INSERT INTO sync_state (scope, last_started, last_success, last_error, cursor)
-         VALUES (?1, ?2, ?2, NULL, ?3)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(scope) DO UPDATE SET
-           last_started = excluded.last_started, last_success = excluded.last_success,
-           last_error = NULL, cursor = excluded.cursor",
-        params![sweep_scope(&p.node_id), now, swept_against],
+           last_started = excluded.last_started,
+           last_success = COALESCE(excluded.last_success, sync_state.last_success),
+           last_error = excluded.last_error, cursor = excluded.cursor",
+        params![sweep_scope(pr), now, success, error, swept_against],
     )?;
     Ok(())
 }
 
-/// Fetches one batch by node id and stores it in one transaction: detail
-/// rows, then state, sweep markers, detail versions and `recompute`.
+/// Writes one PR's state (only a row still OPEN changes, and only for a
+/// found MERGED / CLOSED PR) and its sweep marker. Runs inside the batch's
+/// transaction. Returns whether the PR was found (its row may change).
+fn mark(tx: &Transaction, n: &NodeClosure, swept_against: &str, now: &str) -> DbResult<bool> {
+    let error = match &n.closure {
+        Closure::Found {
+            state: PrState::Merged,
+            merged_at,
+            closed_at,
+        } => {
+            tx.execute(
+                "UPDATE pull_request SET state = 'MERGED', merged_at = ?2,
+                     closed_at = COALESCE(?3, ?2)
+                 WHERE node_id = ?1 AND state = 'OPEN'",
+                params![n.node_id, merged_at, closed_at],
+            )?;
+            None
+        }
+        Closure::Found {
+            state: PrState::Closed,
+            closed_at,
+            ..
+        } => {
+            tx.execute(
+                "UPDATE pull_request SET state = 'CLOSED', closed_at = ?2
+                 WHERE node_id = ?1 AND state = 'OPEN'",
+                params![n.node_id, closed_at],
+            )?;
+            None
+        }
+        Closure::Found {
+            state: PrState::Open,
+            ..
+        } => None,
+        Closure::NotFound => Some(UNVERIFIABLE_NOT_FOUND),
+        Closure::NotPullRequest { .. } => Some(UNVERIFIABLE_NOT_PR),
+    };
+    write_marker(tx, &n.node_id, swept_against, now, error)?;
+    Ok(error.is_none())
+}
+
+/// Fetches one batch's closure state by node id and stores it in one
+/// transaction: states, sweep markers, then `recompute` with the found ids.
 async fn sweep_batch<C, R>(
     c: &C,
     db: &Db,
@@ -210,27 +253,38 @@ where
     R: Fn(&Transaction, &[String]) -> DbResult<()>,
 {
     let refs: Vec<&str> = batch.iter().map(|a| a.node_id.as_str()).collect();
-    let fetched = fetch_batch(c, &refs).await?;
-    let closures: Vec<Closure> = fetched.iter().map(closure_of).collect();
-    let rows = DetailBatch {
-        prs: fetched.iter().map(to_rows).collect(),
-    };
+    let fetched = fetch_closures(c, &refs).await?;
+    // fetch_closures answers one NodeClosure per id, in request order.
+    if fetched.len() != batch.len()
+        || fetched
+            .iter()
+            .zip(batch)
+            .any(|(n, a)| n.node_id != a.node_id)
+    {
+        return Err(DetailSyncError::Gh(crate::gh::error::GhError::Parse(
+            "closure answers do not match the batch".into(),
+        )));
+    }
     db.write(|conn| {
-        store_detail_then(conn, &rows, now, |tx, stored| {
-            // fetch_batch returns PRs in request order (it checks each id).
-            for ((p, c), a) in fetched.iter().zip(&closures).zip(batch) {
-                mark(tx, p, c, &a.discovery_started, now)?;
+        store_detail_then(conn, &DetailBatch { prs: Vec::new() }, now, |tx, _| {
+            let mut found = Vec::new();
+            for (n, a) in fetched.iter().zip(batch) {
+                if mark(tx, n, &a.discovery_started, now)? {
+                    found.push(n.node_id.clone());
+                }
             }
-            record_versions(tx, &fetched, now)?;
-            recompute(tx, stored)
+            recompute(tx, &found)
         })
     })?;
     let mut s = Swept::default();
-    for c in &closures {
-        match c {
-            Closure::Merged { .. } => s.merged += 1,
-            Closure::Closed { .. } => s.closed += 1,
-            Closure::Open => s.still_open += 1,
+    for n in &fetched {
+        match &n.closure {
+            Closure::Found { state, .. } => match state {
+                PrState::Merged => s.merged += 1,
+                PrState::Closed => s.closed += 1,
+                PrState::Open => s.still_open += 1,
+            },
+            Closure::NotFound | Closure::NotPullRequest { .. } => s.unverifiable += 1,
         }
     }
     Ok(s)
@@ -241,10 +295,12 @@ where
 /// and stores each batch in its own transaction, calling `recompute` (the
 /// `pr_derived` recompute) inside it with the batch's PR ids. A failed
 /// batch is reported in its outcome and the loop moves on; its PRs get no
-/// sweep marker, so the next sweep selects them again. `now` is the
-/// `YYYY-MM-DDTHH:MM:SSZ` time stamped on stored rows.
+/// sweep marker, so the next sweep selects them again. When any batch was
+/// sent, [`SWEEP_RUN_SCOPE`] records the first failure's code (or success).
+/// `now` is the `YYYY-MM-DDTHH:MM:SSZ` time stamped on stored rows.
 ///
-/// Errs only if the selection itself cannot be read.
+/// Errs only if the selection itself cannot be read or the run row cannot
+/// be written.
 pub async fn sweep_closures<C, R>(
     c: &C,
     db: &Db,
@@ -268,6 +324,14 @@ where
             ids: chunk.iter().map(|a| a.node_id.clone()).collect(),
             result,
         });
+    }
+    if !run.batches.is_empty() {
+        let code = run
+            .batches
+            .iter()
+            .find_map(|b| b.result.as_ref().err())
+            .map(|e| batch_error_code(e).as_str());
+        db.record_sync_run(SWEEP_RUN_SCOPE, now, now, code)?;
     }
     Ok(run)
 }
