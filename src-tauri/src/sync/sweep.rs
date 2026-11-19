@@ -11,6 +11,16 @@
 //!   row's `cursor` equals the run's `last_started`) is not selected again,
 //!   so an unchanged world makes no gh call. Orgs never discovered, or whose
 //!   latest discovery failed, are not swept: absence there means nothing.
+//! * Ignored and archived repos (#62): PRs in a repo with `is_ignored = 1`
+//!   (the user's mute; docs/sync-design.md: "excluded client-side") or
+//!   `is_archived = 1` are never selected, so never fetched, matching the
+//!   inbox query (`inbox::query`, which hides both). Archived repos are
+//!   read-only on GitHub, so their PRs cannot be merged or closed there
+//!   while archived; asking would spend budget for nothing the inbox shows.
+//!   The filter is by repo id, never by name. Markers already written stay
+//!   as they are; once the repo is un-ignored (or un-archived) its PRs are
+//!   selected by the next sweep that finds them absent from a discovery run
+//!   they were not yet checked against.
 //! * Fetch: `gh::closure::fetch_closures` (#60: one aliased by-id query
 //!   asking `state`, `merged`, `mergedAt`, `closedAt`), at most
 //!   [`MAX_BATCH`] PRs per query, through `GhClient::graphql_partial`. Ids
@@ -104,12 +114,13 @@ pub struct Absent {
     pub discovery_started: String,
 }
 
-/// The OPEN PRs absent from their org's latest successful discovery and
-/// not yet swept against it, most recently updated first.
+/// The OPEN PRs, in repos neither ignored nor archived, absent from their
+/// org's latest successful discovery and not yet swept against it, most
+/// recently updated first.
 pub fn absent_open_prs(conn: &Connection) -> DbResult<Vec<Absent>> {
     let mut stmt = conn.prepare(
         "SELECT pr.node_id, d.last_started FROM pull_request pr
-         JOIN repo r ON r.id = pr.repo_id
+         JOIN repo r ON r.id = pr.repo_id AND r.is_ignored = 0 AND r.is_archived = 0
          JOIN org o ON o.id = r.org_id AND o.enabled = 1
          JOIN sync_state d ON d.scope = ?1 || o.login
          LEFT JOIN sync_state w ON w.scope = ?2 || pr.node_id

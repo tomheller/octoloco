@@ -1378,3 +1378,383 @@ async fn s4_74_clause3_rate_limit_through_the_real_runner_records_the_code_only(
     assert_eq!(snapshot(&t.db), before);
     assert_codes_only(&t.db);
 }
+
+// ---- #62 seeding: more orgs, repos and PRs -------------------------------
+
+/// A discovery run of a later time than `RUN2`.
+const RUN3: &str = "2026-11-18T11:30:00Z";
+
+/// Adds org `id` (`login`) under account 1, enabled.
+fn add_org(db: &Db, id: i64, login: &str) {
+    db.write(|c| {
+        c.execute(
+            "INSERT INTO org (id, account_id, login, enabled) VALUES (?1, 1, ?2, 1)",
+            rusqlite::params![id, login],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// Adds repo `id` named `org_login/name` under org `org`.
+fn add_repo(db: &Db, id: i64, org: i64, full_name: &str, ignored: bool, archived: bool) {
+    let name = full_name.split('/').nth(1).unwrap();
+    db.write(|c| {
+        c.execute(
+            "INSERT INTO repo (id, node_id, org_id, name, full_name, is_ignored, is_archived)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![
+                id,
+                format!("R_kgDO62_{id}"),
+                org,
+                name,
+                full_name,
+                ignored,
+                archived
+            ],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The id of the seeded `acme/widgets` repo.
+fn widgets(db: &Db) -> i64 {
+    db.read(|c| {
+        Ok(c.query_row(
+            "SELECT id FROM repo WHERE full_name = 'acme/widgets'",
+            [],
+            |r| r.get(0),
+        )?)
+    })
+    .unwrap()
+}
+
+/// Adds OPEN PR `n` to repo `repo`, stamped by the older run (absent from
+/// any later discovery).
+fn add_pr(db: &Db, n: u64, repo: i64) {
+    db.write(|c| {
+        c.execute(
+            "INSERT INTO pull_request (node_id, repo_id, number, title, url, state,
+                 created_at, remote_updated_at, summary_fetched_at)
+             SELECT ?1, ?2, ?3, 't', 'https://github.com/' || full_name || '/pull/' || ?3,
+                 'OPEN', '2026-10-01T00:00:00Z', ?4, ?5 FROM repo WHERE id = ?2",
+            rusqlite::params![pr_id(n), repo, n as i64, T1, OLD],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn set_repo_flag(db: &Db, repo: i64, column: &str, on: bool) {
+    // `column` is one of two fixed names, never input.
+    assert!(column == "is_ignored" || column == "is_archived");
+    db.write(|c| {
+        c.execute(
+            &format!("UPDATE repo SET {column} = ?2 WHERE id = ?1"),
+            rusqlite::params![repo, on],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// Records a discovery run of org `login`.
+fn org_run(db: &Db, login: &str, started: &str, error: Option<&str>) {
+    db.record_sync_run(&discovery_scope(login), started, NOW, error)
+        .unwrap();
+}
+
+fn selected(db: &Db) -> Vec<u64> {
+    let ids: Vec<String> = db
+        .read(absent_open_prs)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.node_id)
+        .collect();
+    nums(&ids)
+}
+
+/// Inside the first gh call, a concurrent writer stores PR `n` as CLOSED
+/// at `closed_at` (merged_at cleared).
+fn race_close(gh: &CountingGh, db: &Db, n: u64, closed_at: &'static str) {
+    let file: String = db
+        .read(|c| Ok(c.query_row("PRAGMA database_list", [], |r| r.get(2))?))
+        .unwrap();
+    *gh.race.lock().unwrap() = Some(Box::new(move || {
+        let c = rusqlite::Connection::open(&file).unwrap();
+        c.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let changed = c
+            .execute(
+                "UPDATE pull_request SET state = 'CLOSED', merged_at = NULL, closed_at = ?2
+                 WHERE node_id = ?1 AND state = 'OPEN'",
+                rusqlite::params![pr_id(n), closed_at],
+            )
+            .unwrap();
+        assert_eq!(changed, 1, "the race closed an OPEN row");
+    }));
+}
+
+// --- S4 clause 1 (#62): PRs in repos with is_ignored set are never selected or fetched by the closure sweep (counting fake sees no id from an ignored repo) ---
+
+#[tokio::test]
+async fn s4_62_clause1_ignored_repo_prs_never_selected_or_fetched() {
+    // Org acme: widgets (PRs 1, 2), ignored widgets-old (11, 12), and the
+    // look-alike widget (21). Org acme-labs: ignored widgets (31, same name
+    // as acme's live repo) and live widgets-old (41, same name as acme's
+    // ignored repo).
+    let t = seed("62c1-ignored", 2);
+    add_repo(&t.db, 10, 1, "acme/widgets-old", true, false);
+    add_repo(&t.db, 11, 1, "acme/widget", false, false);
+    add_org(&t.db, 2, "acme-labs");
+    add_repo(&t.db, 12, 2, "acme-labs/widgets", true, false);
+    add_repo(&t.db, 13, 2, "acme-labs/widgets-old", false, false);
+    for (n, repo) in [(11, 10), (12, 10), (21, 11), (31, 12), (41, 13)] {
+        add_pr(&t.db, n, repo);
+    }
+    discovery_run(&t.db, RUN, None);
+    org_run(&t.db, "acme-labs", RUN, None);
+    let all: Vec<(u64, Remote)> = [1, 2, 11, 12, 21, 31, 41]
+        .into_iter()
+        .map(|n| (n, Remote::Closed(CLOSED_AT)))
+        .collect();
+    let gh = CountingGh::with(&all);
+
+    assert_eq!(
+        selected(&t.db),
+        vec![1, 2, 21, 41],
+        "ignored never selected"
+    );
+    let r = sweep(&gh, &t.db).await;
+    assert_eq!(gh.calls().len(), 1, "batch-mates share one query");
+    assert_eq!(
+        gh.fetched(),
+        vec![1, 2, 21, 41],
+        "no id from an ignored repo"
+    );
+    assert_eq!(r.swept().closed, 4);
+    for n in [1, 2, 21, 41] {
+        assert_eq!(st(&t.db, n), "CLOSED", "PR {n}");
+    }
+    for n in [11, 12, 31] {
+        assert_eq!(st(&t.db, n), "OPEN", "ignored PR {n} untouched");
+        assert!(marker(&t.db, n).is_none(), "ignored PR {n} has no marker");
+    }
+
+    // Un-ignored again: the next sweep picks exactly its PRs up.
+    set_repo_flag(&t.db, 10, "is_ignored", false);
+    gh.reset();
+    sweep(&gh, &t.db).await;
+    assert_eq!(gh.fetched(), vec![11, 12]);
+    assert_eq!(st(&t.db, 11), "CLOSED");
+    assert_eq!(st(&t.db, 31), "OPEN", "acme-labs/widgets still ignored");
+}
+
+#[tokio::test]
+async fn s4_62_clause1_ignored_repo_in_full_batches_keeps_batch_mates() {
+    // 25 live PRs and 5 ignored ones in the same enabled org: the live ones
+    // fill batches of MAX_BATCH; no batch holds an ignored id.
+    let t = seed("62c1-batches", 25);
+    add_repo(&t.db, 10, 1, "acme/noisy", true, false);
+    for n in 101..=105 {
+        add_pr(&t.db, n, 10);
+    }
+    discovery_run(&t.db, RUN, None);
+    let all: Vec<(u64, Remote)> = (1..=25)
+        .chain(101..=105)
+        .map(|n| (n, Remote::Merged(MERGED_AT)))
+        .collect();
+    let gh = CountingGh::with(&all);
+    sweep(&gh, &t.db).await;
+    let sizes: Vec<usize> = gh.calls().iter().map(Vec::len).collect();
+    assert_eq!(sizes, vec![MAX_BATCH, MAX_BATCH, 5]);
+    assert_eq!(gh.fetched(), (1..=25).collect::<Vec<_>>());
+    for n in 1..=25 {
+        assert_eq!(st(&t.db, n), "MERGED", "batch-mate {n} stored");
+    }
+    for n in 101..=105 {
+        assert_eq!(st(&t.db, n), "OPEN", "ignored {n}");
+    }
+}
+
+#[tokio::test]
+async fn s4_62_clause1_repo_ignored_after_sweep_keeps_markers_then_resumes() {
+    let t = seed("62c1-later", 2);
+    let repo = widgets(&t.db);
+    discovery_run(&t.db, RUN, None);
+    let gh = CountingGh::with(&[(1, Remote::Open), (2, Remote::Open)]);
+    sweep(&gh, &t.db).await;
+    assert_eq!(gh.fetched(), vec![1, 2]);
+    let before: Vec<_> = [1, 2].map(|n| marker(&t.db, n).unwrap()).to_vec();
+    assert!(before.iter().all(|m| m.cursor.as_deref() == Some(RUN)));
+
+    // Ignored after being swept; a newer discovery again misses both.
+    set_repo_flag(&t.db, repo, "is_ignored", true);
+    discovery_run(&t.db, RUN2, None);
+    gh.reset();
+    let r = sweep(&gh, &t.db).await;
+    assert!(gh.calls().is_empty(), "{:?}", gh.calls());
+    assert!(r.batches.is_empty());
+    let after: Vec<_> = [1, 2].map(|n| marker(&t.db, n).unwrap()).to_vec();
+    assert_eq!(after, before, "markers left as they were, no error");
+    assert!(after.iter().all(|m| m.last_error.is_none()));
+    assert_codes_only(&t.db);
+
+    // Un-ignored: picked up on the next sweep, against the newer run.
+    set_repo_flag(&t.db, repo, "is_ignored", false);
+    sweep(&gh, &t.db).await;
+    assert_eq!(gh.fetched(), vec![1, 2]);
+    for n in [1, 2] {
+        assert_eq!(marker(&t.db, n).unwrap().cursor.as_deref(), Some(RUN2));
+    }
+}
+
+#[tokio::test]
+async fn s4_62_clause1_archived_repo_prs_are_not_swept_until_unarchived() {
+    // Decision (#62): archived repos are excluded like ignored ones,
+    // matching the inbox query.
+    let t = seed("62c1-archived", 1);
+    add_repo(&t.db, 10, 1, "acme/frozen", false, true);
+    add_pr(&t.db, 11, 10);
+    discovery_run(&t.db, RUN, None);
+    let gh = CountingGh::with(&[
+        (1, Remote::Closed(CLOSED_AT)),
+        (11, Remote::Closed(CLOSED_AT)),
+    ]);
+    sweep(&gh, &t.db).await;
+    assert_eq!(gh.fetched(), vec![1]);
+    assert_eq!(st(&t.db, 11), "OPEN");
+    set_repo_flag(&t.db, 10, "is_archived", false);
+    gh.reset();
+    sweep(&gh, &t.db).await;
+    assert_eq!(gh.fetched(), vec![11]);
+    assert_eq!(st(&t.db, 11), "CLOSED");
+}
+
+#[tokio::test]
+async fn s4_62_clause1_empty_sweep_writes_no_run_row() {
+    // Nothing discovered, everything present, or only ignored PRs absent:
+    // no batch is sent, so the run-level `sweep` row is never written.
+    let t = seed("62c1-empty", 3);
+    let gh = CountingGh::default();
+    sweep(&gh, &t.db).await;
+    assert!(
+        t.db.sync_state(SWEEP_RUN_SCOPE).unwrap().is_none(),
+        "never discovered"
+    );
+    discovery_run(&t.db, RUN, None);
+    present(&t.db, &[1, 2, 3]);
+    let r = sweep(&gh, &t.db).await;
+    assert!(r.batches.is_empty());
+    assert!(
+        t.db.sync_state(SWEEP_RUN_SCOPE).unwrap().is_none(),
+        "all present"
+    );
+    add_repo(&t.db, 10, 1, "acme/noisy", true, false);
+    add_pr(&t.db, 11, 10);
+    sweep(&gh, &t.db).await;
+    assert!(gh.calls().is_empty(), "{:?}", gh.calls());
+    assert!(
+        t.db.sync_state(SWEEP_RUN_SCOPE).unwrap().is_none(),
+        "only ignored absent"
+    );
+}
+
+// --- S4 clause 2 (#62): a test fails when the sweep stops requiring the org's latest discovery to have succeeded (last_error IS NULL) ---
+
+#[tokio::test]
+async fn s4_62_clause2_latest_discovery_failed_after_a_success_means_no_sweep() {
+    // RUN succeeded (last_success set), then RUN2 failed: the row keeps
+    // last_success but its latest run (last_started = RUN2) has an error.
+    let t = seed("62c2-failed", 3);
+    discovery_run(&t.db, RUN, None);
+    discovery_run(&t.db, RUN2, Some("Network"));
+    let d = t.db.sync_state(&discovery_scope("acme")).unwrap().unwrap();
+    assert_eq!(d.last_started.as_deref(), Some(RUN2));
+    assert!(d.last_success.is_some() && d.last_error.is_some());
+    let gh = CountingGh::with(&[(1, Remote::Closed(CLOSED_AT))]);
+
+    assert!(
+        selected(&t.db).is_empty(),
+        "failed latest run selects nothing"
+    );
+    let r = sweep(&gh, &t.db).await;
+    assert!(gh.calls().is_empty(), "{:?}", gh.calls());
+    assert!(r.batches.is_empty());
+    for n in 1..=3 {
+        assert_eq!(st(&t.db, n), "OPEN");
+        assert!(marker(&t.db, n).is_none());
+    }
+    // A later successful run: swept again.
+    discovery_run(&t.db, RUN3, None);
+    sweep(&gh, &t.db).await;
+    assert_eq!(gh.fetched(), vec![1, 2, 3]);
+    assert_eq!(st(&t.db, 1), "CLOSED");
+}
+
+#[tokio::test]
+async fn s4_62_clause2_only_the_failed_orgs_prs_are_held_back() {
+    // acme's latest discovery failed; acme-labs' succeeded. Each org's own
+    // latest run decides.
+    let t = seed("62c2-per-org", 2);
+    add_org(&t.db, 2, "acme-labs");
+    add_repo(&t.db, 10, 2, "acme-labs/widgets", false, false);
+    add_pr(&t.db, 11, 10);
+    discovery_run(&t.db, RUN, None);
+    discovery_run(&t.db, RUN2, Some("RateLimited"));
+    org_run(&t.db, "acme-labs", RUN2, None);
+    let gh = CountingGh::with(&[
+        (1, Remote::Closed(CLOSED_AT)),
+        (11, Remote::Closed(CLOSED_AT)),
+    ]);
+    sweep(&gh, &t.db).await;
+    assert_eq!(gh.fetched(), vec![11]);
+    assert_eq!(st(&t.db, 1), "OPEN");
+    assert_eq!(st(&t.db, 11), "CLOSED");
+}
+
+// --- S4 clause 3 (#62): a test fails when the merged/closed update stops being guarded by state = 'OPEN', using a row changed to CLOSED during the gh call ---
+
+#[tokio::test]
+async fn s4_62_clause3_row_closed_during_gh_call_is_not_overwritten_by_merged() {
+    let t = seed("62c3-merged", 2);
+    discovery_run(&t.db, RUN, None);
+    let gh = CountingGh::with(&[
+        (1, Remote::Merged(MERGED_AT)),
+        (2, Remote::Merged(MERGED_AT)),
+    ]);
+    race_close(&gh, &t.db, 1, CLOSED_AT);
+    sweep(&gh, &t.db).await;
+    assert_eq!(
+        state(&t.db, 1),
+        ("CLOSED".into(), None, Some(CLOSED_AT.into())),
+        "the MERGED update skips a row no longer OPEN"
+    );
+    assert_eq!(
+        state(&t.db, 2),
+        (
+            "MERGED".into(),
+            Some(MERGED_AT.into()),
+            Some(MERGED_AT.into())
+        ),
+        "its batch-mate still lands"
+    );
+}
+
+#[tokio::test]
+async fn s4_62_clause3_row_closed_during_gh_call_keeps_its_closed_at() {
+    // The sweep's (stale) CLOSED answer carries another closedAt; the row
+    // a concurrent writer already closed keeps its own.
+    const STALE: &str = "2026-11-18T09:55:00Z";
+    let t = seed("62c3-closed", 2);
+    discovery_run(&t.db, RUN, None);
+    let gh = CountingGh::with(&[(1, Remote::Closed(STALE)), (2, Remote::Closed(STALE))]);
+    race_close(&gh, &t.db, 1, CLOSED_AT);
+    sweep(&gh, &t.db).await;
+    assert_eq!(
+        state(&t.db, 1),
+        ("CLOSED".into(), None, Some(CLOSED_AT.into())),
+        "the CLOSED update skips a row no longer OPEN"
+    );
+    assert_eq!(state(&t.db, 2), ("CLOSED".into(), None, Some(STALE.into())));
+}
