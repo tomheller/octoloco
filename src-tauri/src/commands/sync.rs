@@ -42,9 +42,22 @@
 //!   text.
 //! * Events: one `sync://progress` with phase `Sweep` per sweep batch,
 //!   after the detail events and before `sync://done`.
+//! * A panic inside the sweep (#76) is caught at the sweep future
+//!   ([`CatchUnwind`], no extra dependency) and never unwinds through the
+//!   run: the in-memory start stamp goes back to what it was before this
+//!   sweep (so the next successful run sweeps again), nothing is written to
+//!   the `sweep` row here (writing it would store a fresh `last_started`
+//!   and so suppress the next sweep just as the stamp would), the panic
+//!   payload is dropped unread (its text reaches no table and no event),
+//!   and the run goes on to its `sync` row and its one `sync://done` with
+//!   `sweep_error` = `Database`, a code only. The run returning normally is
+//!   also what releases the scheduler's single-flight flag.
 
 use std::future::Future;
+use std::panic::AssertUnwindSafe;
+use std::pin::Pin;
 use std::sync::Mutex;
+use std::task::{Context, Poll};
 
 use crate::db::writers::now_iso;
 use crate::db::{Db, DbError, DbResult};
@@ -277,8 +290,39 @@ impl<W: SweepSyncer> SweepPhase<W> {
         sweep_due(self.last_sweep(db).as_deref(), now)
     }
 
-    fn mark_started(&self, now: &str) {
-        *self.last_started.lock().unwrap_or_else(|e| e.into_inner()) = Some(now.to_owned());
+    /// Stamps the start of a sweep; returns the stamp it replaced.
+    fn mark_started(&self, now: &str) -> Option<String> {
+        self.last_started
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace(now.to_owned())
+    }
+
+    /// Puts back the stamp [`Self::mark_started`] replaced (after a panic).
+    fn restore_started(&self, previous: Option<String>) {
+        *self.last_started.lock().unwrap_or_else(|e| e.into_inner()) = previous;
+    }
+}
+
+/// Polls a future inside [`std::panic::catch_unwind`]: a panic while
+/// polling ends the future with `Err(payload)` instead of unwinding into the
+/// caller. The inner future is boxed so no unsafe pin projection is needed,
+/// and it is never polled again after a panic. Unwind safety is asserted:
+/// after a panic the sweep's own state is discarded, the phase's stamp lives
+/// behind a poison-tolerant mutex and is reset by the caller, and the db
+/// reports a poisoned writer as a typed error rather than panicking.
+struct CatchUnwind<F: Future>(Pin<Box<F>>);
+
+impl<F: Future> Future for CatchUnwind<F> {
+    type Output = std::thread::Result<F::Output>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let inner = self.get_mut().0.as_mut();
+        match std::panic::catch_unwind(AssertUnwindSafe(|| inner.poll(cx))) {
+            Ok(Poll::Pending) => Poll::Pending,
+            Ok(Poll::Ready(v)) => Poll::Ready(Ok(v)),
+            Err(payload) => Poll::Ready(Err(payload)),
+        }
     }
 }
 
@@ -367,7 +411,10 @@ struct SweepOutcome {
 /// The sweep phase: when due, stamps its start, runs the sweep once and
 /// emits one sweep `sync://progress` per batch. A batch failure's code is
 /// already stored by the sweep itself; a failure before any batch is
-/// stored here as `Database`. Never touches discovery or detail data.
+/// stored here as `Database`, so one failed sweep writes its code once. A
+/// panic in the sweep is caught: the stamp is reset, nothing is stored,
+/// and the outcome carries `Database` (see the module docs). Never touches
+/// discovery or detail data.
 async fn run_sweep_phase<W, E, N>(db: &Db, phase: &SweepPhase<W>, sink: &E, now: &N) -> SweepOutcome
 where
     W: SweepSyncer,
@@ -378,12 +425,21 @@ where
     if !phase.is_due(db, &started) {
         return SweepOutcome::default();
     }
-    phase.mark_started(&started);
+    let previous = phase.mark_started(&started);
     let mut out = SweepOutcome {
         ran: true,
         ..SweepOutcome::default()
     };
-    match phase.syncer.sweep(db, &started).await {
+    let swept = CatchUnwind(Box::pin(phase.syncer.sweep(db, &started))).await;
+    let Ok(swept) = swept else {
+        // Panicked: the payload is dropped unread (no text is kept), the
+        // stamp goes back so the next successful run sweeps, and no row is
+        // written (a stored `last_started` would suppress that sweep too).
+        phase.restore_started(previous);
+        out.error = Some(SyncErrorCode::Database);
+        return out;
+    };
+    match swept {
         Err(_) => {
             out.error = Some(SyncErrorCode::Database);
             let _ = record_sync_state(db, SWEEP_RUN_SCOPE, &started, &now(), out.error);
