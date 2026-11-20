@@ -52,6 +52,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
+            init_logging(&app.path().app_log_dir()?)?;
             builder.mount_events(app);
             start_sync(app)?;
             Ok(())
@@ -73,6 +74,12 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Octoloco");
+}
+
+/// Starts structured logging (N3) in `log_dir`, the app log directory;
+/// the first step of `run`'s setup. Returns the log file's path.
+pub fn init_logging(log_dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    commands::logging::init(log_dir)
 }
 
 /// Opens the database, manages the sync scheduler and starts the interval
