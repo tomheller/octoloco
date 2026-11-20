@@ -13,8 +13,11 @@ use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::Connection;
 use rusqlite_migration::{M, Migrations};
 
+#[cfg(test)]
+mod connection_tests;
 pub mod detail;
 pub mod discovery;
+pub mod disposition;
 #[cfg(test)]
 mod inbox_view_tests;
 #[cfg(test)]
@@ -81,6 +84,13 @@ pub enum DbError {
         field: &'static str,
         why: &'static str,
     },
+    /// A local-state field failed its check. Names the field and the rule
+    /// only, never the refused value.
+    #[error("local state {field} refused: {why}")]
+    InvalidLocalState {
+        field: &'static str,
+        why: &'static str,
+    },
     #[error("detail names pull request {0}, which is not stored")]
     UnknownPr(String),
 }
@@ -88,6 +98,12 @@ pub enum DbError {
 pub type DbResult<T> = Result<T, DbError>;
 
 const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
+
+/// File name of the database inside the app data directory (D4).
+pub const DB_FILE_NAME: &str = "octoloco.db";
+
+/// Size of the read pool beside the single writer (K2).
+pub const READ_POOL_SIZE: u32 = 4;
 
 /// All migrations in order. Pragmas live in connection setup, not in migrations.
 pub fn migrations() -> Migrations<'static> {
@@ -136,11 +152,17 @@ impl Db {
             c.pragma_update(None, "foreign_keys", true)?;
             c.pragma_update(None, "query_only", true) // readers can never write
         });
-        let readers = Pool::builder().max_size(4).build(manager)?;
+        let readers = Pool::builder().max_size(READ_POOL_SIZE).build(manager)?;
         Ok(Self {
             writer: Mutex::new(writer),
             readers,
         })
+    }
+
+    /// Opens the DB as [`DB_FILE_NAME`] inside `app_data_dir` (D4), which
+    /// the caller has created.
+    pub fn open_in_dir(app_data_dir: &Path) -> DbResult<Self> {
+        Self::open(&app_data_dir.join(DB_FILE_NAME))
     }
 
     /// Runs `f` on the single writer connection.

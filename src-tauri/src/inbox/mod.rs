@@ -10,6 +10,8 @@ mod derive_gaps_tests;
 #[cfg(test)]
 mod derive_props;
 #[cfg(test)]
+mod derive_table_tests;
+#[cfg(test)]
 mod derive_tests;
 #[cfg(test)]
 mod query_tests;
