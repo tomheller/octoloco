@@ -8,6 +8,7 @@ lives in the local SQLite cache — see `docs/schema.sql` and `docs/sync-design.
 - Live canvas (hi-fi screens): https://claude.ai/artifact/P1RQ56KixNfMcxsiHe6PPd
 - Screen definitions: `design/canvas/*.dc.html` (+ `design/canvas/canvas.json` for layout)
 - Tokens: `design/tokens.css` — import once, theme with `data-theme` on `<html>`
+- Logo, app icon, tray icons, badges: `design/logo/` (overview: `design/logo/preview.png`)
 
 The `.dc.html` files are reference markup, not production code. Each is a self-contained HTML page
 (inline styles + a small `renderVals()` data block); read them for exact structure, spacing and copy.
@@ -108,6 +109,49 @@ single lines (collapsible). Right panel 272px: reviewers (user/team/bot + state)
 - Light and dark are equal citizens; dark uses lighter tints for fg and deep low-chroma bgs. Text ≥ 4.5:1 everywhere.
 - Fonts: Inter (UI), JetBrains Mono (repo#num, SHAs, paths, sizes, kbd) with tabular numerals.
 - Icons: 24-grid stroke icons, 1.8px stroke, round caps (Lucide-compatible shapes). Sizes 13–17px.
+
+## 3b. Logo, tray & badges (`design/logo/`)
+
+**Mark** — eight rounded segments (*octo*) form an open ring around a check (*inbox zero*). White on an
+indigo tile (`#5B54EE → #4239CF`, vertical), or single-colour. Wordmark: lowercase **octoloco**, Inter SemiBold,
+−2% tracking, outlined (no font dependency). Keep clear space ≥ ¼ tile around the lockup; never recolour the
+segments individually, rotate the mark, or put the check outside the ring.
+
+| File | Use |
+|---|---|
+| `app-icon.svg`, `png/app-icon-1024.png` | App icon (macOS grid, 824 tile in 1024). Source for `pnpm tauri icon design/logo/png/app-icon-1024.png` |
+| `app-icon-fullbleed.svg` | Full-bleed variant (store listings, social) |
+| `mark.svg` | `currentColor` mark for the UI (replaces the circle-check placeholder in the title bar) |
+| `mark-indigo/ink/white.svg` | Single-colour marks |
+| `logo-light.svg`, `logo-dark.svg` (+ `@2x` PNG) | Lockups for README / about screen |
+| `generate.py` | Regenerates everything (`pip install fonttools`, needs `rsvg-convert` + Inter) |
+
+**Tray icon** — same ring; the centre carries state:
+
+| State | Glyph | When |
+|---|---|---|
+| zero | ring + check | Nothing needs me |
+| needs | ring + filled dot | ≥ 1 Needs-me item (count goes in the badge / title) |
+| sync | ring, 3 bright + 5 dim segments, 8 frames rotating ~90 ms | Sync running (stop after sync; ≤ 1 loop if < 700 ms) |
+| offline | dimmed ring + dash | No network; cached data |
+| error | ring + "!" | gh not authenticated / sync failing |
+
+Platform handling:
+
+- **macOS** — `tray/macos/*Template(@2x).png`: black + alpha only, set as template so the menu bar tints it.
+  Colour is not allowed here, so the count is shown as the tray **title** text next to the icon (`9`), not a badge.
+  Dock badge uses the system badge (`set_badge_label`), no custom art.
+- **Windows / Linux** — `tray/dark-panel/` (light glyph, default for Win 11 and most Linux panels) and
+  `tray/light-panel/` (dark glyph). Pick by OS theme and swap on theme change.
+  - Count badge `tray-needs-{1..9,9plus}`: indigo `#4F46E5` circle/pill, white Inter Bold digits, cut out of the ring
+    with a 2px gap so it reads on any panel. Use at 22px+ only.
+  - At 16px use `tray-needs-dot` (no digits — they're illegible) and put the count in the tooltip.
+  - `tray-error-badge`: red `#C2362B` "!" badge; overrides the count.
+- **Windows taskbar overlay** — `overlay/overlay-{1..9,9plus,error}`: 16px circle with white ring, set via
+  the taskbar overlay icon API when the window is open.
+
+Badge rules: count = Needs-me items only (not Waiting, not snoozed, not muted repos). Above 9 show `9+`.
+Error beats count; offline shows no badge. Inbox zero shows the check, never a `0`.
 
 ## 4. Tokens (summary — full list in `design/tokens.css`)
 
