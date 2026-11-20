@@ -106,6 +106,13 @@ export type InboxRow_Deserialize = {
 	additions?: number | null,
 	/**  Lines deleted; null when not stored (distinct from 0). */
 	deletions?: number | null,
+	/**  `pull_request.head_sha`; null when not stored (U11). */
+	head_sha?: string | null,
+	/**
+	 *  `pr_local_state.last_viewed_sha`; null when the PR has no local
+	 *  state row or was never viewed (U11).
+	 */
+	last_viewed_sha?: string | null,
 };
 
 /**  One listed PR as the UI shows it (output only). */
@@ -139,6 +146,13 @@ export type InboxRow_Serialize = {
 	additions: number | null,
 	/**  Lines deleted; null when not stored (distinct from 0). */
 	deletions: number | null,
+	/**  `pull_request.head_sha`; null when not stored (U11). */
+	head_sha: string | null,
+	/**
+	 *  `pr_local_state.last_viewed_sha`; null when the PR has no local
+	 *  state row or was never viewed (U11).
+	 */
+	last_viewed_sha: string | null,
 };
 
 /**  How many PRs each list holds (output only). */
