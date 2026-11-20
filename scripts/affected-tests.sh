@@ -21,6 +21,7 @@ fi
 rs_files=()
 web_files=()
 for f in "$@"; do
+  f="${f#./}"
   case "$f" in
     src-tauri/*.rs) rs_files+=("$f") ;;
     src/*.ts|src/*.svelte|src/*.js) web_files+=("$f") ;;
