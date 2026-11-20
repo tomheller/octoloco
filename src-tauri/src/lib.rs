@@ -87,13 +87,19 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
     let db = Arc::new(db::Db::open(&dir.join("octoloco.db"))?);
+    // Tray (native menu): first model now, refreshed after every sync.
+    let tray = commands::tray::start_tray(app, &db)?;
     let clock = SharedClock::system();
     let runner = AppSyncRunner {
         db: Arc::clone(&db),
         syncer: GhOrgSyncer(gh::client::RealGhClient),
         detail: GhDetailSyncer(gh::client::RealGhClient),
         sweep: SweepPhase::new(GhSweepSyncer(gh::client::RealGhClient)),
-        sink: events::TauriSink(app.handle().clone()),
+        sink: commands::tray::TrayRefreshSink {
+            inner: events::TauriSink(app.handle().clone()),
+            db: Arc::clone(&db),
+            tray,
+        },
     };
     let interval: Duration = read_interval(&db);
     let sched: Arc<AppScheduler> = Arc::new(sync::scheduler::Scheduler::new(

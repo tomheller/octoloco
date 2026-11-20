@@ -6,5 +6,6 @@ pub mod orgs;
 pub mod ping;
 pub mod sync;
 pub mod sync_status;
+pub mod tray;
 pub mod triggers;
 pub mod viewed;
