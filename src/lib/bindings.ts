@@ -35,6 +35,8 @@ export const commands = {
 	 *  starts gh).
 	 */
 	markPrViewed: (prId: string, headSha: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mark_pr_viewed", { prId, headSha }, options),
+	/**  A PR's summary and stored detail (database only; never starts gh). */
+	getPrDetail: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<PrDetailView_Serialize>("get_pr_detail", { prId }, options),
 };
 
 /** Events */
@@ -49,6 +51,86 @@ export type Bucket = "NeedsMe" | "Pinned" | "Waiting" | "Done";
 
 /**  Why `check_gh` failed. Codes only: never raw stderr, tokens or env. */
 export type CheckGhError = "GhMissing" | "NotAuthenticated" | "RateLimited" | "Network" | "GraphQl" | "Parse" | "Forbidden";
+
+/**  One check run. */
+export type CheckRun = CheckRun_Serialize | CheckRun_Deserialize;
+
+/**  One check run. */
+export type CheckRun_Deserialize = {
+	id: string,
+	head_sha: string,
+	name: string,
+	status?: string | null,
+	conclusion?: string | null,
+	is_required?: boolean | null,
+	details_url?: string | null,
+	completed_at?: string | null,
+};
+
+/**  One check run. */
+export type CheckRun_Serialize = {
+	id: string,
+	head_sha: string,
+	name: string,
+	status: string | null,
+	conclusion: string | null,
+	is_required: boolean | null,
+	details_url: string | null,
+	completed_at: string | null,
+};
+
+/**  One comment; `body` is the stored preview. */
+export type Comment = Comment_Serialize | Comment_Deserialize;
+
+/**  One comment; `body` is the stored preview. */
+export type Comment_Deserialize = {
+	id: string,
+	author_login?: string | null,
+	body?: string | null,
+	url?: string | null,
+	created_at: string,
+};
+
+/**  One comment; `body` is the stored preview. */
+export type Comment_Serialize = {
+	id: string,
+	author_login: string | null,
+	body: string | null,
+	url: string | null,
+	created_at: string,
+};
+
+/**  Why `get_pr_detail` failed. Codes only: never the requested id. */
+export type DetailError = 
+/**  No stored PR has this id. */
+"NotFound" | 
+/**  Reading the local database failed. */
+"Database";
+
+/**  One timeline event. */
+export type Event = Event_Serialize | Event_Deserialize;
+
+/**  One timeline event. */
+export type Event_Deserialize = {
+	id: string,
+	kind: string,
+	actor_login?: string | null,
+	actor_is_bot: boolean,
+	occurred_at: string,
+	head_sha?: string | null,
+	payload?: string | null,
+};
+
+/**  One timeline event. */
+export type Event_Serialize = {
+	id: string,
+	kind: string,
+	actor_login: string | null,
+	actor_is_bot: boolean,
+	occurred_at: string,
+	head_sha: string | null,
+	payload: string | null,
+};
 
 export type GhStatus = GhStatus_Serialize | GhStatus_Deserialize;
 
@@ -221,10 +303,100 @@ export type OrgsError = "GhMissing" | "NotAuthenticated" | "RateLimited" | "Netw
 /**  Reading or writing the local database failed. */
 "Database";
 
+/**  One person or team involved in the PR, and how. */
+export type Participant = {
+	login: string,
+	/**  AUTHOR, ASSIGNEE, REVIEW_REQUESTED, REVIEWER or MENTIONED. */
+	role: string,
+	is_team: boolean,
+};
+
 /**  Reply to the `ping` round-trip used to prove the typed IPC wiring. */
 export type Pong = {
 	message: string,
 	app_version: string,
+};
+
+/**  A PR's summary and stored detail (output only). */
+export type PrDetailView = PrDetailView_Serialize | PrDetailView_Deserialize;
+
+/**  A PR's summary and stored detail (output only). */
+export type PrDetailView_Deserialize = {
+	summary: PrSummary_Deserialize,
+	reviews: Review_Deserialize[],
+	threads: Thread_Deserialize[],
+	/**  PR-level comments (not in a thread). */
+	comments: Comment_Deserialize[],
+	check_runs: CheckRun_Deserialize[],
+	events: Event_Deserialize[],
+};
+
+/**  A PR's summary and stored detail (output only). */
+export type PrDetailView_Serialize = {
+	summary: PrSummary_Serialize,
+	reviews: Review_Serialize[],
+	threads: Thread_Serialize[],
+	/**  PR-level comments (not in a thread). */
+	comments: Comment_Serialize[],
+	check_runs: CheckRun_Serialize[],
+	events: Event_Serialize[],
+};
+
+/**  The PR's own stored fields. */
+export type PrSummary = PrSummary_Serialize | PrSummary_Deserialize;
+
+/**  The PR's own stored fields. */
+export type PrSummary_Deserialize = {
+	node_id: string,
+	/**  The PR's repo, "org/name". */
+	repo_full_name: string,
+	number: number,
+	title: string,
+	body?: string | null,
+	url: string,
+	author_login?: string | null,
+	/**  OPEN, CLOSED or MERGED. */
+	state: string,
+	is_draft: boolean,
+	head_ref?: string | null,
+	head_sha?: string | null,
+	base_ref?: string | null,
+	review_decision?: string | null,
+	mergeable?: string | null,
+	ci_state?: string | null,
+	created_at: string,
+	remote_updated_at: string,
+	/**  Label names, sorted. */
+	labels: string[],
+	/**  Sorted by role, then login. */
+	participants: Participant[],
+};
+
+/**  The PR's own stored fields. */
+export type PrSummary_Serialize = {
+	node_id: string,
+	/**  The PR's repo, "org/name". */
+	repo_full_name: string,
+	number: number,
+	title: string,
+	body: string | null,
+	url: string,
+	author_login: string | null,
+	/**  OPEN, CLOSED or MERGED. */
+	state: string,
+	is_draft: boolean,
+	head_ref: string | null,
+	head_sha: string | null,
+	base_ref: string | null,
+	review_decision: string | null,
+	mergeable: string | null,
+	ci_state: string | null,
+	created_at: string,
+	remote_updated_at: string,
+	/**  Label names, sorted. */
+	labels: string[],
+	/**  Sorted by role, then login. */
+	participants: Participant[],
 };
 
 export type RateSample = {
@@ -232,6 +404,27 @@ export type RateSample = {
 	remaining: number,
 	limit: number,
 	reset: number,
+};
+
+/**  One review. */
+export type Review = Review_Serialize | Review_Deserialize;
+
+/**  One review. */
+export type Review_Deserialize = {
+	id: string,
+	author_login?: string | null,
+	state: string,
+	commit_sha?: string | null,
+	submitted_at?: string | null,
+};
+
+/**  One review. */
+export type Review_Serialize = {
+	id: string,
+	author_login: string | null,
+	state: string,
+	commit_sha: string | null,
+	submitted_at: string | null,
 };
 
 /**  One scope's sync status. */
@@ -439,6 +632,29 @@ export type SyncProgress_Serialize = {
 export type SyncStatusError = 
 /**  Reading the local database failed. */
 "Database";
+
+/**  One review thread with its comments, oldest first. */
+export type Thread = Thread_Serialize | Thread_Deserialize;
+
+/**  One review thread with its comments, oldest first. */
+export type Thread_Deserialize = {
+	id: string,
+	path?: string | null,
+	line?: number | null,
+	is_resolved: boolean,
+	is_outdated: boolean,
+	comments: Comment_Deserialize[],
+};
+
+/**  One review thread with its comments, oldest first. */
+export type Thread_Serialize = {
+	id: string,
+	path: string | null,
+	line: number | null,
+	is_resolved: boolean,
+	is_outdated: boolean,
+	comments: Comment_Serialize[],
+};
 
 /**  What a trigger did. Being refused is an outcome, not an error. */
 export type TriggerOutcome = 
