@@ -25,6 +25,7 @@ pub mod orgs;
 #[cfg(test)]
 mod queries_tests;
 pub mod sync_state;
+pub mod viewed;
 #[cfg(test)]
 mod write_panic_tests;
 pub mod writers;
@@ -70,6 +71,13 @@ pub enum DbError {
     #[error("detail for pull request {pr}: invalid {field}: {why}")]
     InvalidDetail {
         pr: String,
+        field: &'static str,
+        why: &'static str,
+    },
+    /// A viewed-state field failed its check. Names the field and the rule
+    /// only, never the refused value.
+    #[error("viewed state {field} refused: {why}")]
+    InvalidViewed {
         field: &'static str,
         why: &'static str,
     },
