@@ -3,6 +3,7 @@
 pub mod detail;
 pub mod gh_status;
 pub mod inbox;
+pub mod logging;
 pub mod orgs;
 pub mod ping;
 pub mod sync;
