@@ -69,6 +69,11 @@ pub struct InboxRow {
     pub additions: Option<u32>,
     /// Lines deleted; null when not stored (distinct from 0).
     pub deletions: Option<u32>,
+    /// `pull_request.head_sha`; null when not stored (U11).
+    pub head_sha: Option<String>,
+    /// `pr_local_state.last_viewed_sha`; null when the PR has no local
+    /// state row or was never viewed (U11).
+    pub last_viewed_sha: Option<String>,
 }
 
 /// How many PRs each list holds (output only).
@@ -135,6 +140,8 @@ impl TryFrom<inbox::InboxItem> for InboxRow {
             review_decision: i.review_decision,
             additions: i.additions.map(small).transpose()?,
             deletions: i.deletions.map(small).transpose()?,
+            head_sha: None,
+            last_viewed_sha: None,
         })
     }
 }
@@ -170,11 +177,45 @@ pub fn inbox_list_with(
         bucket: bucket.into(),
         repo_id: repo_id.map(i64::from),
     };
-    db.write(|c| inbox::inbox_list(c, &me, &filter))
-        .map_err(db_err)?
+    let (items, shas) = db
+        .write(|c| {
+            let items = inbox::inbox_list(c, &me, &filter)?;
+            let shas = items
+                .iter()
+                .map(|i| shas_of(c, &i.node_id))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((items, shas))
+        })
+        .map_err(db_err)?;
+    items
         .into_iter()
-        .map(InboxRow::try_from)
+        .zip(shas)
+        .map(|(i, (head, viewed))| {
+            let mut row = InboxRow::try_from(i)?;
+            row.head_sha = head;
+            row.last_viewed_sha = viewed;
+            Ok(row)
+        })
         .collect()
+}
+
+/// The PR's `pull_request.head_sha` and `pr_local_state.last_viewed_sha`
+/// (U11); `None` when not stored, or when no local state row exists.
+fn shas_of(
+    c: &rusqlite::Connection,
+    node_id: &str,
+) -> Result<(Option<String>, Option<String>), DbError> {
+    use rusqlite::OptionalExtension;
+    Ok(c.query_row(
+        "SELECT pr.head_sha, l.last_viewed_sha
+         FROM pull_request pr
+         LEFT JOIN pr_local_state l ON l.pr_id = pr.node_id
+         WHERE pr.node_id = ?1",
+        [node_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()?
+    .unwrap_or((None, None)))
 }
 
 /// How many PRs each list holds for the stored viewer, from SQLite only.

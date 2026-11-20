@@ -730,3 +730,74 @@ fn i1_c1_generated_typescript_has_the_fields_with_optionals_nullable() {
 // Covered by r4_c2_commands_make_zero_gh_calls_with_a_fake_gh_on_path, whose
 // child (r4_c2_child_runs_the_commands_under_a_fake_gh) now also reads and
 // asserts the enriched fields, and by crate::tests::generated_bindings_are_up_to_date.
+
+// --- U11 (#94): rows carry head_sha and last_viewed_sha for "changed since you last looked" ---
+
+#[test]
+fn u11_rows_carry_head_sha_and_last_viewed_sha_from_their_tables() {
+    let t = temp_db("shas");
+    seed(&t.db);
+    t.db.write(|c| {
+        c.execute(
+            "UPDATE pull_request SET head_sha = 'aaaa1111' WHERE node_id = ?1",
+            [pr_id(3)],
+        )?;
+        c.execute(
+            "UPDATE pull_request SET head_sha = 'bbbb2222' WHERE node_id = ?1",
+            [pr_id(1)],
+        )?;
+        c.execute(
+            "UPDATE pr_local_state SET last_viewed_sha = 'cccc3333' WHERE pr_id = ?1",
+            [pr_id(3)],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    let three = needs.iter().find(|r| r.node_id == pr_id(3)).unwrap();
+    assert_eq!(three.head_sha.as_deref(), Some("aaaa1111"));
+    assert_eq!(three.last_viewed_sha.as_deref(), Some("cccc3333"));
+    // PR 1 has no pr_local_state row: last_viewed_sha is None.
+    let one = needs.iter().find(|r| r.node_id == pr_id(1)).unwrap();
+    assert_eq!(one.head_sha.as_deref(), Some("bbbb2222"));
+    assert_eq!(one.last_viewed_sha, None);
+    let n: i64 =
+        t.db.read(|c| {
+            Ok(c.query_row(
+                "SELECT COUNT(*) FROM pr_local_state WHERE pr_id = ?1",
+                [pr_id(1)],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(n, 0, "PR 1 must have no local state row");
+    let json = serde_json::to_value(one).unwrap();
+    assert!(json["last_viewed_sha"].is_null());
+    // PR 2 (Waiting): no head sha stored and no local state row.
+    let two = &inbox_list_with(&t.db, Bucket::Waiting, None).unwrap()[0];
+    assert_eq!(
+        (two.head_sha.clone(), two.last_viewed_sha.clone()),
+        (None, None)
+    );
+}
+
+#[test]
+fn u11_bindings_expose_head_sha_and_last_viewed_sha() {
+    let committed = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(crate::BINDINGS_PATH),
+    )
+    .expect("read committed bindings");
+    let start = committed
+        .find("export type InboxRow_Serialize = {")
+        .expect("InboxRow_Serialize");
+    let body = &committed[start..start + committed[start..].find("};").unwrap()];
+    for field in [
+        "\thead_sha: string | null,",
+        "\tlast_viewed_sha: string | null,",
+    ] {
+        assert!(
+            body.contains(field),
+            "{field} missing from InboxRow_Serialize"
+        );
+    }
+}
