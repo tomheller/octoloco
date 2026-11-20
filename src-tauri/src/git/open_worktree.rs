@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::cmd::{GitError, git};
+pub use super::worktree::expand_root;
 use crate::settings;
 
 /// A recorded worktree.
@@ -37,21 +38,6 @@ fn name_ok(s: &str) -> bool {
         && s != ".."
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-}
-
-/// `~` or `~/x` expanded against `home`; the result must be absolute.
-pub fn expand_root(root: &str, home: Option<&Path>) -> Result<PathBuf, GitError> {
-    let p = match root.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            let home = home.ok_or_else(|| GitError::Layout("no home directory for ~".into()))?;
-            home.join(rest.trim_start_matches('/'))
-        }
-        _ => PathBuf::from(root),
-    };
-    if !p.is_absolute() {
-        return Err(GitError::Layout(format!("root {root:?} is not absolute")));
-    }
-    Ok(p)
 }
 
 /// Renders `layout` for one PR and checks it stays inside `root`.
@@ -167,7 +153,8 @@ pub fn open_in_worktree(conn: &Connection, pr_id: &str, now: &str) -> Result<Wor
         .ok_or_else(|| GitError::NotCloned(pr.full_name.clone()))?;
     let s = settings::load(conn)?;
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let root = expand_root(&s.worktree_root, home.as_deref())?;
+    let root = expand_root(&s.worktree_root, home.as_deref())
+        .map_err(|e| GitError::Layout(format!("root {:?}: {e}", s.worktree_root)))?;
     let path = render_layout(&s.worktree_layout, &root, &pr.org, &pr.repo, pr.number)?;
     if path.exists() {
         return Err(GitError::PathTaken(path.display().to_string()));
