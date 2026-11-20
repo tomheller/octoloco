@@ -54,6 +54,13 @@ pub enum DbError {
     InvalidParticipant { login: String, why: &'static str },
     #[error("sync_state error {0:?} is not a short error code")]
     InvalidSyncErrorCode(String),
+    /// A `sync_state` field failed its allow-list or length cap. Names the
+    /// field and the rule only, never the refused value.
+    #[error("sync_state {field} refused: {why}")]
+    InvalidSyncState {
+        field: &'static str,
+        why: &'static str,
+    },
     #[error("{0:?} is not a GitHub login")]
     InvalidOrgLogin(String),
     #[error("no org {0:?} is stored")]
