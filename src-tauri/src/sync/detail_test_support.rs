@@ -149,6 +149,7 @@ impl FakeGh {
             "headRefOid": head,
             "reviews": {"nodes": []},
             "reviewThreads": {"nodes": []},
+            "files": {"totalCount": 0, "nodes": []},
             "comments": {"nodes": [{
                 "id": format!("IC_{id}"),
                 "bodyText": format!("comment at {updated}"),
