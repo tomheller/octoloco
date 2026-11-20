@@ -158,3 +158,92 @@ fn db_methods_use_writer_and_reader() {
     drop(db);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Every GitHub token prefix, written out here so that dropping one from
+/// the module's refusal list fails these tests.
+const TOKEN_PREFIXES: [&str; 6] = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
+
+/// A fake token body, assembled at run time.
+fn body(len: usize) -> String {
+    "q7".repeat(len).chars().take(len).collect()
+}
+
+#[test]
+fn refusal_list_is_exactly_the_six_token_prefixes() {
+    assert_eq!(CREDENTIAL_PREFIXES.as_slice(), TOKEN_PREFIXES.as_slice());
+}
+
+#[test]
+fn every_token_prefix_is_refused_in_every_free_text_field_without_echo() {
+    let conn = open_in_memory().unwrap();
+    store_gh_status(&conn, &ok_row()).unwrap();
+    // 30 characters keep the login within 39; 36 is a real token body.
+    let (login_body, long_body) = (body(30), body(36));
+    for prefix in TOKEN_PREFIXES {
+        let login_token = format!("{prefix}{login_body}");
+        let token = format!("{prefix}{long_body}");
+        let cases = [
+            (
+                "user_login",
+                GhStatusRow {
+                    user_login: Some(login_token.clone()),
+                    ..ok_row()
+                },
+            ),
+            (
+                "scopes",
+                GhStatusRow {
+                    scopes: vec!["repo".into(), token.clone()],
+                    ..ok_row()
+                },
+            ),
+            (
+                "rate_limits",
+                GhStatusRow {
+                    rate_limits: vec![RateLimitRow {
+                        resource: token.clone(),
+                        remaining: 1,
+                        limit: 1,
+                        reset: 1,
+                    }],
+                    ..ok_row()
+                },
+            ),
+            (
+                "error_code",
+                GhStatusRow {
+                    error_code: Some(token.clone()),
+                    ..ok_row()
+                },
+            ),
+        ];
+        for (field, row) in &cases {
+            let err = store_gh_status(&conn, row).unwrap_err();
+            assert!(
+                matches!(err, DbError::InvalidGhStatus { field: f, .. } if f == *field),
+                "{prefix} in {field}: {err:?}"
+            );
+            let shown = format!("{err} {err:?}");
+            assert!(
+                !shown.contains(&login_body[..20]) && !shown.contains(prefix),
+                "{prefix} in {field} echoed: {shown}"
+            );
+        }
+    }
+    assert_eq!(load_gh_status(&conn).unwrap(), Some(ok_row()));
+    assert!(!all_text(&conn).contains(&login_body[..20]));
+}
+
+#[test]
+fn short_emu_logins_are_stored_and_loaded_as_user_login() {
+    let conn = open_in_memory().unwrap();
+    for login in ["ghs_q9z8", "gho_abcdef123456"] {
+        let row = GhStatusRow {
+            user_login: Some(login.into()),
+            ..ok_row()
+        };
+        store_gh_status(&conn, &row).unwrap();
+        let got = load_gh_status(&conn).unwrap().unwrap();
+        assert_eq!(got.user_login.as_deref(), Some(login));
+    }
+}

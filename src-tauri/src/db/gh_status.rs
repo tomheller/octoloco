@@ -44,13 +44,35 @@ fn refuse(field: &'static str, why: &'static str) -> DbError {
     DbError::InvalidGhStatus { field, why }
 }
 
-/// True for strings shaped like a GitHub token (`ghp_`, `gho_`, `ghu_`,
-/// `ghs_`, `ghr_`, `github_pat_`), in any case.
+/// GitHub token prefixes. A text field starting with one is refused where
+/// it is not a login; anywhere one is followed by [`TOKEN_MIN_BODY`] token
+/// characters, the field is refused whatever it is.
+pub(super) const CREDENTIAL_PREFIXES: [&str; 6] =
+    ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"];
+/// Token characters after a prefix that make a value look like a real token.
+const TOKEN_MIN_BODY: usize = 20;
+
+/// True for strings that start with a GitHub token prefix, in any case.
 fn looks_like_credential(s: &str) -> bool {
     let l = s.to_ascii_lowercase();
-    ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"]
-        .iter()
-        .any(|p| l.starts_with(p))
+    CREDENTIAL_PREFIXES.iter().any(|p| l.starts_with(p))
+}
+
+/// True when `s` holds a real-looking GitHub token anywhere: a prefix (any
+/// case) followed by at least [`TOKEN_MIN_BODY`] of `[A-Za-z0-9_]`. Short
+/// EMU logins such as `ghs_q9z8` (D8) do not match.
+fn holds_token(s: &str) -> bool {
+    let l = s.to_ascii_lowercase().into_bytes();
+    (0..l.len()).any(|i| {
+        CREDENTIAL_PREFIXES.iter().any(|p| {
+            l[i..].starts_with(p.as_bytes())
+                && l[i + p.len()..]
+                    .iter()
+                    .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_')
+                    .count()
+                    >= TOKEN_MIN_BODY
+        })
+    })
 }
 
 /// Scope and resource names: lower-case ASCII letters, digits, '_', ':'
@@ -61,19 +83,20 @@ fn is_name(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_:-".contains(&b))
         && !looks_like_credential(s)
+        && !holds_token(s)
 }
 
 fn check(row: &GhStatusRow) -> DbResult<()> {
-    if !is_timestamp(&row.checked_at) {
+    if !is_timestamp(&row.checked_at) || holds_token(&row.checked_at) {
         return Err(refuse("checked_at", "not a timestamp"));
     }
     if let Some(code) = &row.error_code
-        && (!is_error_code(code) || looks_like_credential(code))
+        && (!is_error_code(code) || looks_like_credential(code) || holds_token(code))
     {
         return Err(refuse("error_code", "not a short error code"));
     }
     if let Some(login) = &row.user_login
-        && !is_account_login(login)
+        && (!is_account_login(login) || holds_token(login))
     {
         return Err(refuse("user_login", "not a GitHub login"));
     }
