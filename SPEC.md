@@ -39,6 +39,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - D5 [approved, must] `v_inbox` takes `me` as a parameter and excludes events from muted bots. | gate: src-tauri/src/db/inbox_view_tests.rs
 - D6 [approved, must] Typed query modules cover repos, PRs, local state and settings, tested on an in-memory DB. | gate: src-tauri/src/db/queries_tests.rs
 - D7 [approved, aim] How many days are merged/closed PRs kept for search before the retention job deletes them?
+- D8 [approved, must] The signed-in account and PR participants may be GitHub Enterprise Managed User logins (handle, one underscore, alphanumeric shortcode, at most 39 characters in all); org names and search qualifiers keep the strict login alphabet. | gate: src-tauri/src/db/login_tests.rs
 
 ## S · Sync
 - S1 [approved, must] Discovery uses a bounded number of GraphQL search queries per org per cycle, not per-repo calls. | gate: src-tauri/src/sync/discovery_tests.rs
