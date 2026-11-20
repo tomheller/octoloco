@@ -2,7 +2,9 @@
   // Detail slot placeholder (U3; #73): the PR's title and url as text. The
   // real detail pane is a later item; this only proves the slot opens.
   // Focusing the pane marks the PR viewed (U11; #89): last_viewed_at and,
-  // when the row carries one, the head sha as last_viewed_sha.
+  // when the row carries one, the head sha as last_viewed_sha. The row's
+  // stored head_sha and last_viewed_sha (#95) are exposed so newCommitsSince
+  // can count from the last view.
   import type { InboxRow } from "../bindings";
   import { viewedStore, type ViewedStore } from "../stores/viewed";
 
@@ -10,7 +12,7 @@
 
   function onfocusin() {
     if (!row) return;
-    viewed.markViewed(row.node_id, (row as { head_sha?: unknown }).head_sha ?? null);
+    viewed.markViewed(row.node_id, row.head_sha ?? null);
   }
 </script>
 
@@ -19,6 +21,8 @@
   aria-label="Pull request detail"
   data-testid="detail-slot"
   data-id={row?.node_id ?? ""}
+  data-head-sha={row?.head_sha ?? ""}
+  data-last-viewed-sha={row?.last_viewed_sha ?? ""}
   tabindex="-1"
   {onfocusin}
 >

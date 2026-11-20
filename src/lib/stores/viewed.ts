@@ -6,9 +6,11 @@
 // newCommitsSince counts the commits after last_viewed_sha.
 //
 // Persistence is a port (`persist`), so the store stays pure and testable;
-// the database write needs a backend command, which is not part of this
-// store. Nothing here throws: a failing clock or persist leaves the store
-// usable.
+// the app's store persists through `saveViewed`, which calls the
+// mark_pr_viewed backend command (#95). Nothing here throws: a failing clock
+// or persist leaves the store usable.
+
+import { commands } from "../bindings";
 
 export interface ViewedEntry {
   /** ISO-8601 time the detail pane was last focused. */
@@ -151,5 +153,19 @@ export function newCommitsSince(commits: readonly unknown[] | null | undefined, 
   return shas.slice(i + 1).filter((s) => s !== null).length;
 }
 
+/**
+ * Saves a view through the mark_pr_viewed command (#95). The command needs a
+ * head sha, so a view with no known sha is kept in memory only. Never
+ * throws or rejects: a failing save leaves the in-memory state as it is.
+ */
+export async function saveViewed(nodeId: string, entry: ViewedEntry): Promise<void> {
+  if (!validId(nodeId) || entry.last_viewed_sha === null) return;
+  try {
+    await commands.markPrViewed(nodeId, entry.last_viewed_sha);
+  } catch {
+    // the backend being down never breaks the pane
+  }
+}
+
 /** The app's viewed store; the detail pane marks into it by default. */
-export const viewedStore: ViewedStore = createViewedStore();
+export const viewedStore: ViewedStore = createViewedStore({ persist: saveViewed });
