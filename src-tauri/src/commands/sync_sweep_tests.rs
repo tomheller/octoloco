@@ -1784,3 +1784,199 @@ fn s4_c3_76_panic_still_emits_one_typed_done_with_a_code_only() {
         "{stored}"
     );
 }
+
+// --- S4 clause 1 (#80): dropping or aborting the run future while the sweep is in flight restores the previous in-memory sweep stamp through a drop guard, so the next successful run sweeps again ---
+
+/// Starts one sweeping run, waits until its sweep is parked on the gate,
+/// then drops the run future: the sweep is cancelled mid-flight. Returns
+/// the stamp seen while the sweep was in flight.
+fn cancel_mid_sweep(
+    t: &TempDb,
+    org: &SeedingSyncer,
+    sweep: &SweepPhase<FakeSweep>,
+    log: &Log,
+    clock: &IsoClock,
+) -> Option<String> {
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    *sweep.syncer.gate.lock().unwrap() = Some((Arc::clone(&entered), release));
+    let sink = Recorder::new(log);
+    block_on(async {
+        let run = run_sync_sweeping_with(&t.db, org, &NoDetail, sweep, &sink, clock.now_fn());
+        tokio::pin!(run);
+        tokio::select! {
+            _ = &mut run => panic!("the held-open sweep finished on its own"),
+            () = entered.notified() => {}
+        }
+        // The sweep is parked: its stamp is set. Dropping `run` here
+        // cancels it mid-sweep.
+        sweep.last_started()
+    })
+}
+
+#[test]
+fn s4_c1_80_dropping_the_run_mid_sweep_restores_the_previous_stamp() {
+    let t = temp_db("80-c1-drop");
+    let log: Log = Arc::default();
+    let org = SeedingSyncer::new(&[1], &log);
+    let sweep = SweepPhase::new(FakeSweep::new(SweepAnswer::Ok));
+    let clock = IsoClock::at(T0);
+    let run = |sweep: &SweepPhase<FakeSweep>| {
+        block_on(run_sync_sweeping_with(
+            &t.db,
+            &org,
+            &NoDetail,
+            sweep,
+            &Recorder::new(&log),
+            clock.now_fn(),
+        ))
+    };
+
+    // No stamp yet: a cancelled first sweep leaves none.
+    let in_flight = cancel_mid_sweep(&t, &org, &sweep, &log, &clock);
+    assert!(in_flight.is_some(), "stamped while in flight");
+    assert_eq!(sweep.syncer.calls(), 1);
+    assert_eq!(sweep.last_started(), None, "no stamp left after the drop");
+    assert_eq!(sweep_run_rows(&t.db), 0, "nothing stored for the sweep");
+
+    // Seconds later the next successful run sweeps and keeps its stamp.
+    clock.set(T0 + 10);
+    let done = run(&sweep);
+    assert!(done.sweep_ran && done.sweep_error.is_none());
+    assert_eq!(
+        sweep.syncer.calls(),
+        2,
+        "swept again after the cancellation"
+    );
+    let kept = sweep
+        .last_started()
+        .expect("a finished sweep keeps its stamp");
+    assert_eq!(Some(&kept), sweep.syncer.nows.lock().unwrap().last());
+
+    // A later cancelled sweep puts back that earlier stamp, not its own.
+    clock.set(T0 + 700);
+    let in_flight = cancel_mid_sweep(&t, &org, &sweep, &log, &clock);
+    assert_ne!(in_flight, Some(kept.clone()), "the in-flight stamp was new");
+    assert_eq!(sweep.syncer.calls(), 3);
+    assert_eq!(sweep.last_started(), Some(kept), "previous stamp restored");
+
+    // So the next successful run, seconds later, still sweeps.
+    clock.set(T0 + 705);
+    assert!(run(&sweep).sweep_ran, "still due after the cancellation");
+    assert_eq!(sweep.syncer.calls(), 4);
+}
+
+// --- S4 clause 2 (#80): the single-flight flag is released after such a cancellation and 300 concurrent triggers during the held-open sweep still start nothing ---
+
+#[test]
+fn s4_c2_80_aborted_held_open_sweep_keeps_single_flight_then_releases() {
+    let t = temp_db("80-c2-abort");
+    let log: Log = Arc::default();
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let fake = FakeSweep::logged(SweepAnswer::Ok, &log);
+    *fake.gate.lock().unwrap() = Some((Arc::clone(&entered), Arc::clone(&release)));
+    let r = parts(&t, &log, fake);
+    let sched = Arc::new(Scheduler::new(
+        ZeroClock,
+        FakeAppRunner(Arc::clone(&r)),
+        Duration::from_secs(60),
+    ));
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .unwrap();
+    let (first, refusals, running, in_flight) = rt.block_on(async {
+        let s1 = Arc::clone(&sched);
+        let first = tokio::spawn(async move { s1.trigger(Trigger::Manual).await.is_ok() });
+        entered.notified().await;
+        let in_flight = r.sweep.last_started();
+        let running = sched.is_running();
+        let mut handles = Vec::new();
+        for i in 0..300 {
+            let s = Arc::clone(&sched);
+            let trig = [Trigger::Manual, Trigger::Focus, Trigger::Interval][i % 3];
+            handles.push(tokio::spawn(async move { s.trigger(trig).await.err() }));
+        }
+        let mut refusals = Vec::new();
+        for h in handles {
+            refusals.push(h.await.unwrap());
+        }
+        // Abort the run while its sweep is still parked.
+        first.abort();
+        (first.await, refusals, running, in_flight)
+    });
+    assert!(
+        first
+            .as_ref()
+            .is_err_and(tokio::task::JoinError::is_cancelled),
+        "the run was cancelled mid-sweep: {first:?}"
+    );
+    assert!(running, "in flight during the held-open sweep");
+    assert!(in_flight.is_some(), "stamped while in flight");
+    assert_eq!(refusals.len(), 300);
+    assert!(
+        refusals.iter().all(|r| *r == Some(Refused::AlreadyRunning)),
+        "{refusals:?}"
+    );
+    assert_eq!(
+        r.runs.load(Ordering::SeqCst),
+        1,
+        "300 triggers started nothing"
+    );
+    assert_eq!(r.sweep.syncer.calls(), 1);
+    assert_eq!(r.sweep.syncer.max_in_flight.load(Ordering::SeqCst), 1);
+    assert!(!sched.is_running(), "flag released after the cancellation");
+    assert_eq!(r.sweep.last_started(), None, "no stamp left");
+    assert!(
+        !logged(&log).iter().any(|e| e == "sync://done"),
+        "a cancelled run emits no done"
+    );
+
+    // The next trigger runs at once and sweeps again.
+    assert!(rt.block_on(sched.trigger(Trigger::Manual)).is_ok());
+    assert_eq!(r.runs.load(Ordering::SeqCst), 2);
+    assert_eq!(r.sweep.syncer.calls(), 2, "swept again");
+    assert!(
+        r.sweep.last_started().is_some(),
+        "the finished sweep keeps its stamp"
+    );
+    assert!(!sched.is_running());
+}
+
+// --- S4 clause 3 (#80): a normally finished sweep keeps its new stamp and a panic still restores the old one, so the existing sweep tests pass unmodified ---
+
+#[test]
+fn s4_c3_80_finished_sweeps_keep_their_stamp_and_a_panic_restores_the_old_one() {
+    let t = temp_db("80-c3-keep");
+    let log: Log = Arc::default();
+    let org = SeedingSyncer::new(&[1], &log);
+    let sweep = SweepPhase::new(FakeSweep::new(SweepAnswer::Ok));
+    let clock = IsoClock::at(T0);
+    let run = |sweep: &SweepPhase<FakeSweep>| {
+        block_on(run_sync_sweeping_with(
+            &t.db,
+            &org,
+            &NoDetail,
+            sweep,
+            &Recorder::new(&log),
+            clock.now_fn(),
+        ))
+    };
+    assert!(run(&sweep).sweep_ran);
+    let ok_stamp = sweep.last_started().expect("ok sweep keeps its stamp");
+    // A sweep that fails with an error (not a panic) also finished: it
+    // keeps its new stamp, as before #80.
+    *sweep.syncer.answer.lock().unwrap() = SweepAnswer::DbErr;
+    clock.set(T0 + 700);
+    assert!(run(&sweep).sweep_error.is_some());
+    let err_stamp = sweep.last_started().expect("failed sweep keeps its stamp");
+    assert_ne!(err_stamp, ok_stamp);
+    // A panic puts back the stamp it replaced.
+    *sweep.syncer.answer.lock().unwrap() = SweepAnswer::Panic;
+    clock.set(T0 + 1400);
+    assert!(run(&sweep).sweep_ran);
+    assert_eq!(sweep.last_started(), Some(err_stamp), "panic restored");
+    assert_eq!(sweep.syncer.calls(), 3);
+}

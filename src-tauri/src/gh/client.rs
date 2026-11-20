@@ -77,25 +77,55 @@ pub(crate) async fn real_graphql_partial(
 
 pub struct RealGhClient;
 
+/// What `RealGhClient::auth_status` does, with the parent environment
+/// explicit (tests inject a PATH whose `gh` is a logging fake).
+pub(crate) async fn real_auth_status(
+    parent: HashMap<OsString, OsString>,
+) -> Result<String, GhError> {
+    runner::run_env(&args(&["auth", "status"]), parent).await
+}
+
+/// What `RealGhClient::viewer` does, with the parent environment explicit.
+pub(crate) async fn real_viewer(parent: HashMap<OsString, OsString>) -> Result<Value, GhError> {
+    parse(&runner::run_env(&args(&["api", "user"]), parent).await?)
+}
+
+/// What `RealGhClient::rate_limit` does, with the parent environment explicit.
+pub(crate) async fn real_rate_limit(parent: HashMap<OsString, OsString>) -> Result<Value, GhError> {
+    parse(&runner::run_env(&args(&["api", "rate_limit"]), parent).await?)
+}
+
+/// What `RealGhClient::my_teams` does, with the parent environment explicit.
+pub(crate) async fn real_my_teams(
+    page: u32,
+    parent: HashMap<OsString, OsString>,
+) -> Result<Value, GhError> {
+    let endpoint = format!("user/teams?per_page={TEAMS_PAGE_SIZE}&page={page}");
+    parse(&runner::run_env(&args(&["api", &endpoint]), parent).await?)
+}
+
+fn process_env() -> HashMap<OsString, OsString> {
+    std::env::vars_os().collect()
+}
+
 impl GhClient for RealGhClient {
     async fn auth_status(&self) -> Result<String, GhError> {
-        runner::run(&args(&["auth", "status"])).await
+        real_auth_status(process_env()).await
     }
     async fn viewer(&self) -> Result<Value, GhError> {
-        parse(&runner::run(&args(&["api", "user"])).await?)
+        real_viewer(process_env()).await
     }
     async fn graphql(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError> {
-        real_graphql(query, vars, std::env::vars_os().collect()).await
+        real_graphql(query, vars, process_env()).await
     }
     async fn graphql_partial(&self, query: &str, vars: &[(&str, &str)]) -> Result<Value, GhError> {
-        real_graphql_partial(query, vars, std::env::vars_os().collect()).await
+        real_graphql_partial(query, vars, process_env()).await
     }
     async fn rate_limit(&self) -> Result<Value, GhError> {
-        parse(&runner::run(&args(&["api", "rate_limit"])).await?)
+        real_rate_limit(process_env()).await
     }
     async fn my_teams(&self, page: u32) -> Result<Value, GhError> {
-        let endpoint = format!("user/teams?per_page={TEAMS_PAGE_SIZE}&page={page}");
-        parse(&runner::run(&args(&["api", &endpoint])).await?)
+        real_my_teams(page, process_env()).await
     }
 }
 

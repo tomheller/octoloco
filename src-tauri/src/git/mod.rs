@@ -1,9 +1,10 @@
-//! Local git (W): spawns the `git` CLI with argument arrays, never a shell.
-//! Owned by the git lane.
+//! Local git (W): worktree management, spawning the `git` CLI with
+//! argument arrays, never a shell. Owned by the git lane.
 
 pub mod cmd;
 pub mod open_worktree;
 pub mod reconcile;
+pub mod worktree;
 
 #[cfg(test)]
 mod open_worktree_tests;
