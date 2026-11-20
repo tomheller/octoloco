@@ -1,5 +1,6 @@
 //! `#[tauri::command]` handlers, grouped by area.
 
+pub mod detail;
 pub mod gh_status;
 pub mod inbox;
 pub mod orgs;

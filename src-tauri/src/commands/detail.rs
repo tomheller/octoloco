@@ -1,0 +1,307 @@
+//! `get_pr_detail` (U9, part 1): one read-only command returning a PR's
+//! summary (the `pull_request` row with its repo, labels and participants)
+//! and its stored detail (`db::detail::load_detail`: reviews, threads,
+//! comments, check runs, events). Reads SQLite only, on the read pool;
+//! never starts gh. Failures cross IPC as typed codes only, never the id.
+//! Files changed are not part of this command.
+
+use std::sync::Arc;
+
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri::State;
+
+use crate::db::detail::{self, CheckRunRow, CommentRow, EventRow, ReviewRow, ThreadRow};
+use crate::db::{Db, DbError};
+
+/// Why `get_pr_detail` failed. Codes only: never the requested id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum DetailError {
+    /// No stored PR has this id.
+    NotFound,
+    /// Reading the local database failed.
+    Database,
+}
+
+/// One person or team involved in the PR, and how.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Participant {
+    pub login: String,
+    /// AUTHOR, ASSIGNEE, REVIEW_REQUESTED, REVIEWER or MENTIONED.
+    pub role: String,
+    pub is_team: bool,
+}
+
+/// The PR's own stored fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct PrSummary {
+    pub node_id: String,
+    /// The PR's repo, "org/name".
+    pub repo_full_name: String,
+    pub number: u32,
+    pub title: String,
+    pub body: Option<String>,
+    pub url: String,
+    pub author_login: Option<String>,
+    /// OPEN, CLOSED or MERGED.
+    pub state: String,
+    pub is_draft: bool,
+    pub head_ref: Option<String>,
+    pub head_sha: Option<String>,
+    pub base_ref: Option<String>,
+    pub review_decision: Option<String>,
+    pub mergeable: Option<String>,
+    pub ci_state: Option<String>,
+    pub created_at: String,
+    pub remote_updated_at: String,
+    /// Label names, sorted.
+    pub labels: Vec<String>,
+    /// Sorted by role, then login.
+    pub participants: Vec<Participant>,
+}
+
+/// One review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Review {
+    pub id: String,
+    pub author_login: Option<String>,
+    pub state: String,
+    pub commit_sha: Option<String>,
+    pub submitted_at: Option<String>,
+}
+
+/// One comment; `body` is the stored preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Comment {
+    pub id: String,
+    pub author_login: Option<String>,
+    pub body: Option<String>,
+    pub url: Option<String>,
+    pub created_at: String,
+}
+
+/// One review thread with its comments, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Thread {
+    pub id: String,
+    pub path: Option<String>,
+    pub line: Option<u32>,
+    pub is_resolved: bool,
+    pub is_outdated: bool,
+    pub comments: Vec<Comment>,
+}
+
+/// One check run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct CheckRun {
+    pub id: String,
+    pub head_sha: String,
+    pub name: String,
+    pub status: Option<String>,
+    pub conclusion: Option<String>,
+    pub is_required: Option<bool>,
+    pub details_url: Option<String>,
+    pub completed_at: Option<String>,
+}
+
+/// One timeline event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Event {
+    pub id: String,
+    pub kind: String,
+    pub actor_login: Option<String>,
+    pub actor_is_bot: bool,
+    pub occurred_at: String,
+    pub head_sha: Option<String>,
+    pub payload: Option<String>,
+}
+
+/// A PR's summary and stored detail (output only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct PrDetailView {
+    pub summary: PrSummary,
+    pub reviews: Vec<Review>,
+    pub threads: Vec<Thread>,
+    /// PR-level comments (not in a thread).
+    pub comments: Vec<Comment>,
+    pub check_runs: Vec<CheckRun>,
+    pub events: Vec<Event>,
+}
+
+fn small<T: TryFrom<i64>>(n: i64) -> Result<T, DetailError> {
+    T::try_from(n).map_err(|_| DetailError::Database)
+}
+
+impl From<ReviewRow> for Review {
+    fn from(r: ReviewRow) -> Self {
+        Self {
+            id: r.id,
+            author_login: r.author_login,
+            state: r.state,
+            commit_sha: r.commit_sha,
+            submitted_at: r.submitted_at,
+        }
+    }
+}
+
+impl From<CommentRow> for Comment {
+    fn from(c: CommentRow) -> Self {
+        Self {
+            id: c.id,
+            author_login: c.author_login,
+            body: c.body,
+            url: c.url,
+            created_at: c.created_at,
+        }
+    }
+}
+
+impl TryFrom<ThreadRow> for Thread {
+    type Error = DetailError;
+    fn try_from(t: ThreadRow) -> Result<Self, DetailError> {
+        Ok(Self {
+            id: t.id,
+            path: t.path,
+            line: t.line.map(small).transpose()?,
+            is_resolved: t.is_resolved,
+            is_outdated: t.is_outdated,
+            comments: t.comments.into_iter().map(Comment::from).collect(),
+        })
+    }
+}
+
+impl From<CheckRunRow> for CheckRun {
+    fn from(c: CheckRunRow) -> Self {
+        Self {
+            id: c.id,
+            head_sha: c.head_sha,
+            name: c.name,
+            status: c.status,
+            conclusion: c.conclusion,
+            is_required: c.is_required,
+            details_url: c.details_url,
+            completed_at: c.completed_at,
+        }
+    }
+}
+
+impl From<EventRow> for Event {
+    fn from(e: EventRow) -> Self {
+        Self {
+            id: e.id,
+            kind: e.kind,
+            actor_login: e.actor_login,
+            actor_is_bot: e.actor_is_bot,
+            occurred_at: e.occurred_at,
+            head_sha: e.head_sha,
+            payload: e.payload,
+        }
+    }
+}
+
+/// The summary columns read for one PR, before the number is narrowed.
+type SummaryRow = (PrSummary, i64);
+
+fn summary(c: &Connection, pr_id: &str) -> Result<Option<SummaryRow>, DbError> {
+    let row = c
+        .query_row(
+            "SELECT pr.node_id, r.full_name, pr.number, pr.title, pr.body, pr.url,
+                    pr.author_login, pr.state, pr.is_draft, pr.head_ref, pr.head_sha,
+                    pr.base_ref, pr.review_decision, pr.mergeable, pr.ci_state,
+                    pr.created_at, pr.remote_updated_at
+             FROM pull_request pr JOIN repo r ON r.id = pr.repo_id
+             WHERE pr.node_id = ?1",
+            [pr_id],
+            |r| {
+                Ok((
+                    PrSummary {
+                        node_id: r.get(0)?,
+                        repo_full_name: r.get(1)?,
+                        number: 0,
+                        title: r.get(3)?,
+                        body: r.get(4)?,
+                        url: r.get(5)?,
+                        author_login: r.get(6)?,
+                        state: r.get(7)?,
+                        is_draft: r.get(8)?,
+                        head_ref: r.get(9)?,
+                        head_sha: r.get(10)?,
+                        base_ref: r.get(11)?,
+                        review_decision: r.get(12)?,
+                        mergeable: r.get(13)?,
+                        ci_state: r.get(14)?,
+                        created_at: r.get(15)?,
+                        remote_updated_at: r.get(16)?,
+                        labels: Vec::new(),
+                        participants: Vec::new(),
+                    },
+                    r.get(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((mut s, number)) = row else {
+        return Ok(None);
+    };
+    s.labels = c
+        .prepare(
+            "SELECT l.name FROM pr_label pl JOIN label l ON l.id = pl.label_id
+             WHERE pl.pr_id = ?1 ORDER BY l.name",
+        )?
+        .query_map([pr_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    s.participants = c
+        .prepare(
+            "SELECT login, role, is_team FROM pr_participant
+             WHERE pr_id = ?1 ORDER BY role, login",
+        )?
+        .query_map([pr_id], |r| {
+            Ok(Participant {
+                login: r.get(0)?,
+                role: r.get(1)?,
+                is_team: r.get(2)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(Some((s, number)))
+}
+
+/// The summary and stored detail of `pr_id`, from SQLite only.
+pub fn get_pr_detail_with(db: &Db, pr_id: &str) -> Result<PrDetailView, DetailError> {
+    let read = db
+        .read(|c| {
+            let Some(s) = summary(c, pr_id)? else {
+                return Ok(None);
+            };
+            Ok(detail::load_detail(c, pr_id)?.map(|d| (s, d)))
+        })
+        .map_err(|_| DetailError::Database)?;
+    let Some(((mut summary, number), d)) = read else {
+        return Err(DetailError::NotFound);
+    };
+    summary.number = small(number)?;
+    Ok(PrDetailView {
+        summary,
+        reviews: d.reviews.into_iter().map(Review::from).collect(),
+        threads: d
+            .threads
+            .into_iter()
+            .map(Thread::try_from)
+            .collect::<Result<_, _>>()?,
+        comments: d.comments.into_iter().map(Comment::from).collect(),
+        check_runs: d.check_runs.into_iter().map(CheckRun::from).collect(),
+        events: d.events.into_iter().map(Event::from).collect(),
+    })
+}
+
+/// A PR's summary and stored detail (database only; never starts gh).
+#[tauri::command]
+#[specta::specta]
+pub fn get_pr_detail(db: State<'_, Arc<Db>>, pr_id: String) -> Result<PrDetailView, DetailError> {
+    get_pr_detail_with(&db, &pr_id)
+}
+
+#[cfg(test)]
+#[path = "detail_tests.rs"]
+mod detail_tests;
