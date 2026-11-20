@@ -29,7 +29,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::orgs::set_org_enabled,
             commands::inbox::inbox_list,
             commands::inbox::inbox_counts,
-            commands::viewed::mark_pr_viewed
+            commands::viewed::mark_pr_viewed,
+            commands::detail::get_pr_detail
         ])
         .events(events::sync_events())
 }
@@ -52,6 +53,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
+            init_logging(&app.path().app_log_dir()?)?;
             builder.mount_events(app);
             start_sync(app)?;
             Ok(())
@@ -75,6 +77,12 @@ pub fn run() {
         .expect("error while running Octoloco");
 }
 
+/// Starts structured logging (N3) in `log_dir`, the app log directory;
+/// the first step of `run`'s setup. Returns the log file's path.
+pub fn init_logging(log_dir: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    commands::logging::init(log_dir)
+}
+
 /// Opens the database, manages the sync scheduler and starts the interval
 /// driver (S8).
 fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -87,13 +95,19 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
     let db = Arc::new(db::Db::open(&dir.join("octoloco.db"))?);
+    // Tray (native menu): first model now, refreshed after every sync.
+    let tray = commands::tray::start_tray(app, &db)?;
     let clock = SharedClock::system();
     let runner = AppSyncRunner {
         db: Arc::clone(&db),
         syncer: GhOrgSyncer(gh::client::RealGhClient),
         detail: GhDetailSyncer(gh::client::RealGhClient),
         sweep: SweepPhase::new(GhSweepSyncer(gh::client::RealGhClient)),
-        sink: events::TauriSink(app.handle().clone()),
+        sink: commands::tray::TrayRefreshSink {
+            inner: events::TauriSink(app.handle().clone()),
+            db: Arc::clone(&db),
+            tray,
+        },
     };
     let interval: Duration = read_interval(&db);
     let sched: Arc<AppScheduler> = Arc::new(sync::scheduler::Scheduler::new(
