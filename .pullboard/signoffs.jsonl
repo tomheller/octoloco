@@ -1,0 +1,5 @@
+{"id":"R1","by":"Tom","on":"2026-11-20","text":"The app never changes GitHub state: only allow-listed read operations run, and mutations or non-GET `gh api` calls are rejected."}
+{"id":"R2","by":"Tom","on":"2026-11-20","text":"`gh` and `git` are spawned with argument arrays, never through a shell string."}
+{"id":"R3","by":"Tom","on":"2026-11-20","text":"Tokens and credentials are never logged or read directly; all auth goes through `gh`."}
+{"id":"D1","by":"Tom","on":"2026-11-20","text":"Remote data and local state live in separate tables; a re-sync never alters pr_local_state."}
+{"id":"D5","by":"Tom","on":"2026-11-20","text":"`v_inbox` takes `me` as a parameter and excludes events from muted bots."}
