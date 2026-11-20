@@ -1,1 +1,3 @@
-//! Placeholder module; owned by the git lane.
+//! Local git: worktree management. Owned by the git lane.
+
+pub mod worktree;
