@@ -14,8 +14,7 @@
 //! MENTIONED rows naming me, and requests to teams I am not in, stays.
 
 use super::derive::{
-    Bucket, Check, Event, Me, Participant, Pr, Reason, Review, Role, Thread, ThreadComment,
-    derive,
+    Bucket, Check, Event, Me, Participant, Pr, Reason, Review, Role, Thread, ThreadComment, derive,
 };
 use proptest::prelude::*;
 
@@ -74,12 +73,25 @@ fn pr() -> impl Strategy<Value = Pr> {
             pick(&["OPEN", "open", "CLOSED", "MERGED"]),
             any::<bool>(),
             opt(sha()),
-            opt(pick(&["APPROVED", "approved", "CHANGES_REQUESTED", "REVIEW_REQUIRED", ""])),
+            opt(pick(&[
+                "APPROVED",
+                "approved",
+                "CHANGES_REQUESTED",
+                "REVIEW_REQUIRED",
+                "",
+            ])),
         ),
         (
-            opt(pick(&["MERGEABLE", "CONFLICTING", "conflicting", "UNKNOWN"])),
+            opt(pick(&[
+                "MERGEABLE",
+                "CONFLICTING",
+                "conflicting",
+                "UNKNOWN",
+            ])),
             opt(pick(&["CLEAN", "clean", "BLOCKED", "DIRTY", "UNSTABLE"])),
-            opt(pick(&["SUCCESS", "FAILURE", "failure", "ERROR", "PENDING", " "])),
+            opt(pick(&[
+                "SUCCESS", "FAILURE", "failure", "ERROR", "PENDING", " ",
+            ])),
             ts(),
             ts(),
         ),
@@ -133,7 +145,14 @@ fn participant() -> impl Strategy<Value = Participant> {
 fn review() -> impl Strategy<Value = Review> {
     (
         opt(login()),
-        pick(&["APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED", "PENDING", "pending"]),
+        pick(&[
+            "APPROVED",
+            "CHANGES_REQUESTED",
+            "COMMENTED",
+            "DISMISSED",
+            "PENDING",
+            "pending",
+        ]),
         opt(sha()),
         opt(ts()),
     )
@@ -168,7 +187,14 @@ fn check() -> impl Strategy<Value = Check> {
     (
         sha(),
         opt(pick(&["COMPLETED", "completed", "IN_PROGRESS", "QUEUED"])),
-        opt(pick(&["SUCCESS", "FAILURE", "TIMED_OUT", "CANCELLED", "NEUTRAL", "SKIPPED"])),
+        opt(pick(&[
+            "SUCCESS",
+            "FAILURE",
+            "TIMED_OUT",
+            "CANCELLED",
+            "NEUTRAL",
+            "SKIPPED",
+        ])),
     )
         .prop_map(|(head_sha, status, conclusion)| Check {
             head_sha,
