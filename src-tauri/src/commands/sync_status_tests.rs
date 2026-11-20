@@ -280,26 +280,146 @@ fn s9_c2_serialized_error_is_a_typed_code() {
     assert_eq!(unknown, serde_json::json!("Unknown"));
 }
 
-/// The command's source (tests excluded) reaches no gh client, process or
-/// network API: it only takes a `Db`.
+// --- S9 (#49): sync_status never starts gh, shown by behaviour with a logging fake gh first on PATH ---
+
+/// Env vars set only for the child process: the fake gh dir and which
+/// operation the child runs under it.
+const FAKE_DIR_VAR: &str = "OCTOLOCO_A49_FAKE_GH_DIR";
+const OP_VAR: &str = "OCTOLOCO_A49_OP";
+const CHILD: &str =
+    "commands::sync_status::sync_status_tests::s9_49_child_runs_an_op_under_a_fake_gh";
+
+/// Runs `op` in a child copy of this test binary whose PATH starts with a
+/// fake `gh` that logs every argv, with a fake token and a dead proxy so
+/// nothing could reach GitHub. Returns every logged call, one line each.
+fn gh_calls_while(op: &str) -> Vec<String> {
+    let dir =
+        std::env::temp_dir().join(format!("octoloco-a49-fake-gh-{op}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("calls.log");
+    let script = format!(
+        "#!/bin/sh\nprintf 'gh' >> '{l}'\nfor a in \"$@\"; do printf ' %s' \"$a\" >> '{l}'; done\n\
+         printf '\\n' >> '{l}'\necho '{{}}'\n",
+        l = log.display()
+    );
+    let gh = dir.join("gh");
+    std::fs::write(&gh, script).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let proxy = "http://127.0.0.1:9";
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            CHILD,
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+        .env("HOME", &dir)
+        .env("GH_CONFIG_DIR", dir.join("gh-config"))
+        .env("GH_TOKEN", "gho_fake_token_for_a49")
+        .env("GITHUB_TOKEN", "gho_fake_token_for_a49")
+        .env("HTTPS_PROXY", proxy)
+        .env("HTTP_PROXY", proxy)
+        .env("ALL_PROXY", proxy)
+        .env(FAKE_DIR_VAR, &dir)
+        .env(OP_VAR, op)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let calls: Vec<String> = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "child {op} failed or did not run: {stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    calls
+}
+
 #[test]
-fn s9_c2_command_source_never_reaches_gh_or_the_network() {
-    let src = include_str!("sync_status.rs");
-    let body = src.split("#[cfg(test)]").next().unwrap();
-    for banned in [
-        "crate::gh",
-        "gh::",
-        "GhClient",
-        "RealGhClient",
-        "std::process",
-        "Command::new",
-        "reqwest",
-        "TcpStream",
-        "tokio::net",
-        "async fn",
-    ] {
-        assert!(!body.contains(banned), "sync_status.rs uses {banned}");
+fn s9_49_c1_sync_status_never_starts_a_fake_gh_on_path() {
+    let calls = gh_calls_while("sync_status");
+    assert!(calls.is_empty(), "sync_status started gh: {calls:?}");
+}
+
+/// The same harness sees gh however a changed command would reach it: a
+/// helper function, an aliased import, a fully qualified path, or a plain
+/// process spawn. Each shape below is `sync_status_with` plus that one
+/// change, so a command changed that way fails the test above.
+#[test]
+fn s9_49_c2_the_fake_gh_catches_every_way_a_changed_command_reaches_gh() {
+    for op in ["via_helper", "via_alias", "via_full_path", "via_process"] {
+        let calls = gh_calls_while(op);
+        assert!(
+            !calls.is_empty(),
+            "{op} reached gh but the fake saw nothing"
+        );
+        assert!(
+            calls.iter().all(|c| c.starts_with("gh ")),
+            "{op}: {calls:?}"
+        );
     }
+}
+
+/// A helper elsewhere that starts gh through the real client.
+fn status_helper() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    use crate::gh::client::{GhClient, RealGhClient};
+    let _ = rt.block_on(RealGhClient.auth_status());
+}
+
+/// Runs only as the child of the tests above (it needs the fake gh env):
+/// seeds a database, runs the named op, and returns.
+#[test]
+#[ignore = "child process of the s9_49 fake-gh tests"]
+fn s9_49_child_runs_an_op_under_a_fake_gh() {
+    let (Some(_), Some(op)) = (std::env::var_os(FAKE_DIR_VAR), std::env::var_os(OP_VAR)) else {
+        return;
+    };
+    let (db, dir) = file_db("a49-child");
+    db.record_sync_run("sync", "2026-11-17T10:00:00Z", "2026-11-17T10:01:00Z", None)
+        .unwrap();
+    raw_row(&db, "discovery:acme", None, None, Some("RateLimited"));
+    let rt = || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    };
+    let got = sync_status_with(&db).unwrap();
+    assert_eq!(got.len(), 2);
+    match op.to_str().unwrap() {
+        "sync_status" => {}
+        "via_helper" => status_helper(),
+        "via_alias" => {
+            use crate::gh::client::GhClient as Ask;
+            use crate::gh::client::RealGhClient as Quiet;
+            let _ = rt().block_on(Ask::auth_status(&Quiet));
+        }
+        "via_full_path" => {
+            let _ = rt().block_on(crate::gh::runner::run(&[
+                "auth".to_string(),
+                "status".to_string(),
+            ]));
+        }
+        "via_process" => {
+            let _ = std::process::Command::new("gh").arg("--version").output();
+        }
+        other => panic!("unknown op {other}"),
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 // --- S9 clause 3 (#38): registered in the IPC builder and bindings.ts is regenerated ---
