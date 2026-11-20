@@ -2,6 +2,7 @@
 //! the inbox list/count queries. Owned by the inbox lane.
 
 pub mod derive;
+pub mod disposition;
 pub mod query;
 pub mod store;
 
@@ -13,6 +14,8 @@ mod derive_props;
 mod derive_table_tests;
 #[cfg(test)]
 mod derive_tests;
+#[cfg(test)]
+mod disposition_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]
