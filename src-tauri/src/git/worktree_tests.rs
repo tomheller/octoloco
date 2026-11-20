@@ -395,3 +395,27 @@ fn errors_carry_no_git_output() {
     assert!(!text.contains("nope"), "{text}");
     assert!(!text.contains("fatal"), "{text}");
 }
+
+// --- #99 (W1): a symlinked parent never leads to writes outside the root ---
+
+#[test]
+fn w1_symlinked_parent_creates_nothing_outside_the_root() {
+    let f = fixture("symlink-parent");
+    let outside = f.tmp.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(&f.root).unwrap();
+    std::os::unix::fs::symlink(&outside, f.root.join("owner")).unwrap();
+
+    assert_eq!(
+        create(&f, "owner/sub/repo"),
+        Err(WorktreeError::OutsideRoot)
+    );
+    assert!(!outside.join("sub").exists());
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    assert!(linked(&f).is_empty(), "{:?}", linked(&f));
+
+    // A normal owner/repo path under the root still works.
+    let wt = create(&f, "octo/repo").unwrap();
+    assert!(wt.starts_with(f.root.canonicalize().unwrap()));
+    assert!(wt.join("pr.txt").exists());
+}

@@ -239,6 +239,15 @@ pub fn create_worktree(
         return Err(WorktreeError::Exists);
     }
     if let Some(parent) = target.parent() {
+        // A symlinked component could lead out of the root: check the
+        // deepest existing ancestor before creating any directory.
+        let existing = parent
+            .ancestors()
+            .find(|a| a.symlink_metadata().is_ok())
+            .ok_or(WorktreeError::Io)?;
+        if !canonical(existing)?.starts_with(&root_c) {
+            return Err(WorktreeError::OutsideRoot);
+        }
         std::fs::create_dir_all(parent).map_err(|_| WorktreeError::Io)?;
         // A symlinked parent could lead out of the root.
         if !canonical(parent)?.starts_with(&root_c) {
