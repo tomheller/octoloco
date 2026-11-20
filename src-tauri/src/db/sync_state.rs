@@ -6,6 +6,7 @@
 //! never free text: [`record_sync_run`] checks the code against an
 //! allow-list (see [`is_error_code`]) and refuses anything else.
 
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::detail::{MAX_ID_LEN, is_node_id};
@@ -159,14 +160,26 @@ pub fn clear_sync_state_prefix(conn: &Connection, prefix: &str) -> DbResult<usiz
 
 const COLUMNS: &str = "scope, last_started, last_success, last_error, cursor, etag";
 
+/// Column `idx` as text when it holds valid UTF-8 text, else `None`. A
+/// blob, non-UTF-8 text, a number or NULL reads as an absent value instead
+/// of failing the whole row, so one corrupted `cursor` or `etag` never
+/// hides the row's scope and run timestamps. Valid text keeps its exact
+/// bytes.
+fn lenient_text(r: &Row, idx: usize) -> rusqlite::Result<Option<String>> {
+    Ok(match r.get_ref(idx)? {
+        ValueRef::Text(bytes) => std::str::from_utf8(bytes).ok().map(str::to_owned),
+        ValueRef::Null | ValueRef::Integer(_) | ValueRef::Real(_) | ValueRef::Blob(_) => None,
+    })
+}
+
 fn row(r: &Row) -> rusqlite::Result<SyncStateRow> {
     Ok(SyncStateRow {
         scope: r.get(0)?,
         last_started: r.get(1)?,
         last_success: r.get(2)?,
         last_error: r.get(3)?,
-        cursor: r.get(4)?,
-        etag: r.get(5)?,
+        cursor: lenient_text(r, 4)?,
+        etag: lenient_text(r, 5)?,
     })
 }
 
@@ -228,3 +241,7 @@ mod sync_state_tests;
 #[cfg(test)]
 #[path = "sync_state_marker_tests.rs"]
 mod sync_state_marker_tests;
+
+#[cfg(test)]
+#[path = "sync_state_lenient_tests.rs"]
+mod sync_state_lenient_tests;
