@@ -4,7 +4,14 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import InboxDetail from "../inbox/InboxDetail.svelte";
 import { inboxRow } from "../inbox/fixtures";
-import { createViewedStore, newCommitsSince, normSha, viewedStore, type ViewedState } from "./viewed";
+import { createViewedStore, newCommitsSince, normSha, saveViewed, viewedStore, type ViewedState } from "./viewed";
+
+// #95: the backend command is stubbed; each test sets how it behaves.
+const { markPrViewed } = vi.hoisted(() => ({ markPrViewed: vi.fn() }));
+vi.mock("../bindings", async (orig) => ({
+  ...(await orig<typeof import("../bindings")>()),
+  commands: { markPrViewed },
+}));
 
 const T0 = Date.UTC(2026, 10, 20, 9, 0);
 const A = "a".repeat(40);
@@ -176,5 +183,65 @@ describe("U11 clause 3 (#89): new commits are counted from last_viewed_sha", () 
     expect(newCommitsSince(after, viewed.get("PR_1")?.last_viewed_sha)).toBe(2);
     viewed.markViewed("PR_1", D);
     expect(newCommitsSince(after, viewed.get("PR_1")?.last_viewed_sha)).toBe(0);
+  });
+});
+
+// --- #95: viewed state is saved through the mark_pr_viewed command ---
+describe("U11 (#95): viewed state persists through mark_pr_viewed", () => {
+  it("clause 1: saveViewed calls the command with the PR id and head sha", async () => {
+    markPrViewed.mockReset().mockResolvedValue(null);
+    await saveViewed("PR_1", { last_viewed_at: "2026-11-20T09:00:00.000Z", last_viewed_sha: A });
+    expect(markPrViewed).toHaveBeenCalledWith("PR_1", A);
+  });
+
+  it("clause 1: a view with no known sha is not sent", async () => {
+    markPrViewed.mockReset().mockResolvedValue(null);
+    await saveViewed("PR_1", { last_viewed_at: "2026-11-20T09:00:00.000Z", last_viewed_sha: null });
+    expect(markPrViewed).not.toHaveBeenCalled();
+  });
+
+  it("clause 1: focusing the pane on the app store calls the command", () => {
+    markPrViewed.mockReset().mockResolvedValue(null);
+    render(InboxDetail, { row: inboxRow({ node_id: "PR_CMD_95", head_sha: B }) });
+    screen.getByTestId("detail-slot").focus();
+    expect(markPrViewed).toHaveBeenCalledWith("PR_CMD_95", B);
+  });
+
+  it("clause 2: the pane reads head_sha and last_viewed_sha from the row", () => {
+    render(InboxDetail, { row: inboxRow({ node_id: "PR_ROW_95", head_sha: D, last_viewed_sha: B }) });
+    const pane = screen.getByTestId("detail-slot");
+    expect(pane.dataset.headSha).toBe(D);
+    expect(newCommitsSince([A, B, C, D], pane.dataset.lastViewedSha)).toBe(2);
+  });
+
+  it("clause 2: focusing marks the row's typed head_sha without a cast", () => {
+    const viewed = createViewedStore({ now: () => T0 });
+    render(InboxDetail, { row: inboxRow({ node_id: "PR_TYPED_95", head_sha: C }), viewed });
+    screen.getByTestId("detail-slot").focus();
+    expect(viewed.get("PR_TYPED_95")?.last_viewed_sha).toBe(C);
+  });
+
+  it("clause 3: a rejecting or throwing save leaves the pane usable and state intact", async () => {
+    for (const fail of [
+      () => markPrViewed.mockReset().mockRejectedValue(new Error("db down")),
+      () =>
+        markPrViewed.mockReset().mockImplementation(() => {
+          throw new Error("no backend");
+        }),
+    ]) {
+      fail();
+      await expect(saveViewed("PR_1", { last_viewed_at: "2026-11-20T09:00:00.000Z", last_viewed_sha: A })).resolves.toBeUndefined();
+      const viewed = createViewedStore({ now: () => T0, persist: saveViewed });
+      const { unmount } = render(InboxDetail, { row: inboxRow({ node_id: "PR_FAIL_95", head_sha: A }), viewed });
+      const pane = screen.getByTestId("detail-slot");
+      pane.focus();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(viewed.get("PR_FAIL_95")).toEqual({ last_viewed_at: "2026-11-20T09:00:00.000Z", last_viewed_sha: A });
+      expect(screen.getByTestId("detail-title").textContent).toBe("PR 1");
+      pane.blur();
+      pane.focus();
+      expect(document.activeElement).toBe(pane);
+      unmount();
+    }
   });
 });
