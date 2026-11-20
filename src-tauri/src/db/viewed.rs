@@ -3,7 +3,7 @@
 //! remote table is written, and every other `pr_local_state` column
 //! (disposition, snoozed_until, note, ...) is left as it was.
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 
 use super::detail::{is_node_id, is_timestamp};
 use super::{Db, DbError, DbResult};
