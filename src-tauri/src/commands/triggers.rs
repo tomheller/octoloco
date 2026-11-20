@@ -211,7 +211,8 @@ pub struct AppSyncRunner {
     pub syncer: GhOrgSyncer<RealGhClient>,
     pub detail: GhDetailSyncer<RealGhClient>,
     pub sweep: SweepPhase<GhSweepSyncer<RealGhClient>>,
-    pub sink: TauriSink<tauri::Wry>,
+    /// Emits through Tauri; refreshes the tray after `sync://done`.
+    pub sink: crate::commands::tray::TrayRefreshSink<TauriSink<tauri::Wry>>,
 }
 
 impl SyncRunner for AppSyncRunner {
