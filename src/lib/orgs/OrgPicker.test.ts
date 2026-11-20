@@ -287,16 +287,38 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
     await waitFor(() => expect(step3().dataset.state).toBe("done"));
   });
 
-  it("empty-org run with a run-level error, then enabling the first org: current, no warning", async () => {
+  it("empty-org run with a run-level error, then enabling the first org: current, says the run failed (#54 clause 3)", async () => {
     const { api, step3, toggle } = await picker([{ login: "acme", enabled: false }]);
     api.emitDone(doneEvent([], { ok: false, error: "Database" }));
     await new Promise((r) => setTimeout(r, 10));
     expect(step3().dataset.state).toBe("todo");
     await toggle("acme", "true");
     await waitFor(() => expect(step3().dataset.state).toBe("current"));
-    expect(step3().textContent).toContain("Waiting for first sync");
+    expect(step3().textContent).toContain("Last sync failed at 15:00 (Database); no enabled org synced yet");
+    expect(step3().textContent).not.toContain("Waiting for first sync");
     expect(step3().textContent).not.toContain("needs attention");
-    expect(step3().textContent).not.toContain("Database");
+  });
+
+  it("#54 clause 1: an unexplained ok:false run needs attention and never reads Synced", async () => {
+    const { api, step3 } = await picker([{ login: "acme", enabled: true }]);
+    api.emitDone(doneEvent([okOrg("acme")], { ok: false }));
+    await waitFor(() => expect(step3().dataset.state).toBe("attention"));
+    expect(step3().textContent).toContain("Sync failed at 15:00");
+    expect(step3().textContent).not.toContain("Synced");
+  });
+
+  it("#54 clause 2: once a failed org is disabled, the done step does not name its failure", async () => {
+    const { api, step3, toggle } = await picker([
+      { login: "acme", enabled: true },
+      { login: "beta", enabled: true },
+    ]);
+    api.emitDone(doneEvent([okOrg("acme"), badOrg("beta")]));
+    await waitFor(() => expect(step3().dataset.state).toBe("attention"));
+    expect(step3().textContent).not.toContain("Synced");
+    await toggle("beta", "false");
+    await waitFor(() => expect(step3().dataset.state).toBe("done"));
+    expect(step3().textContent).toContain("Synced at 15:00");
+    expect(step3().textContent).not.toMatch(/failed/);
   });
 
   it("done stays done while a later run is in flight", async () => {
