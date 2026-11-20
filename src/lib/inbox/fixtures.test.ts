@@ -53,3 +53,20 @@ describe("U1 clause 1 (#71): inbox row fixture helper", () => {
     for (const f of users) expect(readFileSync(f, "utf8")).toMatch(/from "[./]*(inbox\/)?fixtures"/);
   });
 });
+
+// --- U11 (#97): fixture rows carry head_sha and last_viewed_sha ---
+describe("U11 (#97): fixture rows carry head_sha and last_viewed_sha", () => {
+  it("inboxRow() returns both keys, null by default", () => {
+    const r = inboxRow() as Record<string, unknown>;
+    expect(r).toHaveProperty("head_sha", null);
+    expect(r).toHaveProperty("last_viewed_sha", null);
+  });
+
+  it("an override replaces both", () => {
+    // A variable, not a fresh literal: no excess-property check before the bindings declare them.
+    const over = { number: 3, head_sha: "abc123", last_viewed_sha: "def456" };
+    const r = inboxRow(over) as Record<string, unknown>;
+    expect(r.head_sha).toBe("abc123");
+    expect(r.last_viewed_sha).toBe("def456");
+  });
+});
