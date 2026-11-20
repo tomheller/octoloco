@@ -716,7 +716,7 @@ fn s7_c3_characters_outside_the_alphabet_are_refused() {
     // refuse-list of those would let them through; the allow-list does not.
     let users = [
         "bob.smith",
-        "bob_smith",
+        "bob_smith_x",
         "bob+1",
         "bob@x",
         "b'ob",
