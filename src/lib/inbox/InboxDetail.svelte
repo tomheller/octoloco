@@ -1,12 +1,27 @@
 <script lang="ts">
   // Detail slot placeholder (U3; #73): the PR's title and url as text. The
   // real detail pane is a later item; this only proves the slot opens.
+  // Focusing the pane marks the PR viewed (U11; #89): last_viewed_at and,
+  // when the row carries one, the head sha as last_viewed_sha.
   import type { InboxRow } from "../bindings";
+  import { viewedStore, type ViewedStore } from "../stores/viewed";
 
-  let { row = null }: { row?: InboxRow | null } = $props();
+  let { row = null, viewed = viewedStore }: { row?: InboxRow | null; viewed?: ViewedStore } = $props();
+
+  function onfocusin() {
+    if (!row) return;
+    viewed.markViewed(row.node_id, (row as { head_sha?: unknown }).head_sha ?? null);
+  }
 </script>
 
-<aside class="detail" aria-label="Pull request detail" data-testid="detail-slot" data-id={row?.node_id ?? ""}>
+<aside
+  class="detail"
+  aria-label="Pull request detail"
+  data-testid="detail-slot"
+  data-id={row?.node_id ?? ""}
+  tabindex="-1"
+  {onfocusin}
+>
   {#if row}
     <p class="ref">{row.repo_full_name}#{row.number}</p>
     <h2 data-testid="detail-title">{row.title}</h2>
@@ -19,6 +34,7 @@
 <style>
   .detail {
     box-sizing: border-box;
+    outline: none;
     min-width: 0;
     padding: var(--s-5) var(--s-6);
     background: var(--surface);
