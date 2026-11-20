@@ -17,6 +17,7 @@
   // refresh of the same PRs, and a pinned PR shown in two sections is
   // selected in both.
   import Icon from "../shell/Icon.svelte";
+  import type { Api } from "../api";
   import type { Bucket, InboxRow } from "../bindings";
   import type { Keymap } from "../keyboard/keymap";
   import InboxDetail from "./InboxDetail.svelte";
@@ -40,6 +41,7 @@
     now,
     viewportHeight = null,
     onopen = () => {},
+    loadDetail,
   }: {
     inbox: InboxScreenState;
     /** The app's central keymap; null leaves the list mouse/arrow-only. */
@@ -50,6 +52,8 @@
     viewportHeight?: number | null;
     /** Called once each time the detail slot opens a PR. */
     onopen?: (id: string) => void;
+    /** get_pr_detail for the detail pane; the pane's default when absent. */
+    loadDetail?: Api["getPrDetail"];
   } = $props();
 
   /** Sections the user expanded or collapsed, over the view model's default. */
@@ -183,7 +187,7 @@
     {/if}
   </section>
 
-  <InboxDetail row={openedRow} />
+  <InboxDetail row={openedRow} load={loadDetail} />
 </div>
 
 {#snippet rowView(item: Item, _st: { focused: boolean; selected: boolean })}
