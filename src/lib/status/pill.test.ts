@@ -439,7 +439,7 @@ describe("U19 clause 3 (#53): a later event restores the normal pill state", () 
 });
 
 // --- U19 (#51): a failing pill shows an explicit attention state, never Synced ---
-describe("U19 (#51): the pill's own failure is never shown as Synced", () => {
+describe("U19 clause 3 (#51): the pill's own failure is never shown as Synced", () => {
   const throwing = (field: string): PillInput =>
     Object.defineProperty({}, field, {
       enumerable: true,

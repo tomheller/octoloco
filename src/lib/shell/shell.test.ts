@@ -280,13 +280,13 @@ describe("U3 clause 1 (#40): token-only styling (U20)", () => {
   });
 
   // #51: the list is complete, not a sample.
-  it("knows all 148 CSS named colours and the system colours", () => {
+  it("U20 clause 1 (#51): knows all 148 CSS named colours and the system colours", () => {
     expect(new Set(NAMED_COLOURS).size).toBe(148);
     expect(NAMED_COLOURS).toEqual(expect.arrayContaining(["rebeccapurple", "lightgoldenrodyellow", "papayawhip", "darkslategrey"]));
     expect(SYSTEM_COLOURS).toEqual(expect.arrayContaining(["Canvas", "CanvasText", "AccentColor", "Mark", "GrayText", "WindowText"]));
   });
 
-  it.each([...NAMED_COLOURS, ...SYSTEM_COLOURS])("the scanner rejects the colour keyword %s everywhere", (name) => {
+  it.each([...NAMED_COLOURS, ...SYSTEM_COLOURS])("U20 clause 1 (#51): the scanner rejects the colour keyword %s everywhere", (name) => {
     const places = [
       `.a { color: ${name}; }`,
       `.a { background: ${name}; }`,
@@ -306,7 +306,7 @@ describe("U3 clause 1 (#40): token-only styling (U20)", () => {
     }
   });
 
-  it("colour words inside token names, identifiers and other properties are not colours", () => {
+  it("U20 clause 1 (#51): colour words inside token names, identifiers and other properties are not colours", () => {
     const good = [
       ".a { color: var(--text-2); background: var(--needs-bg); border-color: var(--border); }",
       ".a { white-space: nowrap; font-family: var(--font-sans); }",
@@ -346,7 +346,7 @@ describe("U3 clause 1 (#40): token-only styling (U20)", () => {
 });
 
 // --- U19 (#51): if the pill logic fails, the title bar says so, never Synced ---
-describe("U19 (#51): a failed pill is an explicit attention state", () => {
+describe("U19 clause 3 (#51): a failed pill is an explicit attention state", () => {
   it("the title bar renders the attention pill with its token tone and warning icon", () => {
     const evil = {
       get gh(): never {

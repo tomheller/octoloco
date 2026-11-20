@@ -108,7 +108,7 @@ describe("U3 clause 3 (#40): the theme choice persists", () => {
 });
 
 // --- U20 (#51): the localStorage accessor itself throws (blocked site data) ---
-describe("U20 (#51): reading window.localStorage throws", () => {
+describe("U20 clause 2 (#51): reading window.localStorage throws", () => {
   const targets = [globalThis, window] as const;
   let saved: Array<[object, PropertyDescriptor | undefined]> = [];
 
