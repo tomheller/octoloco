@@ -1,4 +1,19 @@
-//! Local git: clone-root scanning and worktree management. Owned by the git lane.
+//! Local git (W): clone-root scanning and worktree management, spawning the
+//! `git` CLI with argument arrays, never a shell. Owned by the git lane.
 
 pub mod clone_scan;
+pub mod cmd;
+pub mod open_worktree;
+pub mod reconcile;
 pub mod worktree;
+
+#[cfg(test)]
+mod open_worktree_tests;
+#[cfg(test)]
+mod reconcile_tests;
+#[cfg(test)]
+mod test_repo;
+
+pub use cmd::GitError;
+pub use open_worktree::{Worktree, open_in_worktree};
+pub use reconcile::{ReconcileReport, reconcile_worktrees};
