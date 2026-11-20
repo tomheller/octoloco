@@ -47,6 +47,10 @@ if [ "${#rs_files[@]}" -gt 0 ]; then
 fi
 
 if [ "${#web_files[@]}" -gt 0 ]; then
+  # Same install guard as gate.sh: runner checkouts start without node_modules.
+  if [ ! -d node_modules ] || ! cmp -s pnpm-lock.yaml node_modules/.pnpm/lock.yaml; then
+    pnpm install --frozen-lockfile --prefer-offline --config.confirm-modules-purge=false
+  fi
   pnpm exec vitest run "${web_files[@]}" || status=1
 fi
 
