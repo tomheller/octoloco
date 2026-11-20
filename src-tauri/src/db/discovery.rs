@@ -12,6 +12,9 @@ use super::{Db, DbError, DbResult};
 
 #[cfg(test)]
 mod discovery_tests;
+#[cfg(test)]
+#[path = "login_tests.rs"]
+mod login_tests;
 
 /// One repository seen by discovery, in the org being synced.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,9 +128,27 @@ pub(crate) fn is_github_login(s: &str) -> bool {
         && !s.contains("--")
 }
 
-/// A user login: a GitHub login, or one followed by the `[bot]` suffix.
+/// An account (user) login: a GitHub login, or an Enterprise Managed User
+/// login `handle_shortcode` (D8): a GitHub-login handle, exactly one '_',
+/// and a non-empty ASCII alphanumeric shortcode, at most 39 characters in
+/// all. Org names stay on the strict [`is_github_login`].
+pub(crate) fn is_account_login(s: &str) -> bool {
+    if s.len() > MAX_LOGIN_LEN {
+        return false;
+    }
+    match s.split_once('_') {
+        None => is_github_login(s),
+        Some((handle, code)) => {
+            is_github_login(handle)
+                && !code.is_empty()
+                && code.bytes().all(|b| b.is_ascii_alphanumeric())
+        }
+    }
+}
+
+/// A user login: an account login, or one followed by the `[bot]` suffix.
 pub(crate) fn is_user_login(s: &str) -> bool {
-    is_github_login(s.strip_suffix(BOT_SUFFIX).unwrap_or(s))
+    is_account_login(s.strip_suffix(BOT_SUFFIX).unwrap_or(s))
 }
 
 /// Allow-list for team slugs: ASCII letters, digits, '-' and '_',
