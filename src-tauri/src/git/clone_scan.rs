@@ -1,0 +1,232 @@
+//! Clone-root scan (W3): finds git clones under the configured clone roots,
+//! reads `git remote -v`, matches github.com remotes to `repo.full_name`,
+//! and records the clone in `repo.local_path`.
+//!
+//! A root is scanned two levels deep (`root/<repo>` and `root/<org>/<repo>`);
+//! a directory that is a clone is not descended into. Non-git directories,
+//! unreadable directories, failing `git` calls and remotes that are not
+//! github.com URLs are skipped, never errors. `git` is spawned with an
+//! argument array, without a shell, and with the variables that would
+//! redirect it to another repository removed.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use rusqlite::{Connection, params};
+
+use crate::db::DbResult;
+
+/// How deep below a root a clone may sit.
+pub const MAX_DEPTH: usize = 2;
+
+/// Variables that would make git read a repository other than `-C`'s.
+const SCRUBBED_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_CEILING_DIRECTORIES",
+];
+
+/// The result of one scan.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScanReport {
+    /// Clones found (directories with a `.git`).
+    pub clones: usize,
+    /// `owner/name` (lower case) -> clone paths whose remotes name it, sorted.
+    pub found: BTreeMap<String, Vec<PathBuf>>,
+    /// `repo` rows whose `local_path` changed.
+    pub updated: usize,
+}
+
+/// Extracts `owner/name` from a github.com remote URL in any of the forms
+/// git accepts: `https://github.com/o/r(.git)`, `git@github.com:o/r.git`,
+/// `ssh://git@github.com[:22]/o/r.git`, `git://github.com/o/r.git`. The
+/// host is compared case-insensitively; the result is lower case. Anything
+/// else (another host, a local path, extra path segments) is `None`.
+pub fn parse_remote_url(url: &str) -> Option<String> {
+    let rest = if let Some(r) = url.strip_prefix("git@") {
+        let (host, path) = r.split_once(':')?;
+        host.eq_ignore_ascii_case("github.com").then_some(path)?
+    } else {
+        let (scheme, r) = url.split_once("://")?;
+        if !["https", "http", "ssh", "git"].contains(&scheme.to_ascii_lowercase().as_str()) {
+            return None;
+        }
+        let (authority, path) = r.split_once('/')?;
+        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        let host = host.split_once(':').map_or(host, |(h, _)| h);
+        host.eq_ignore_ascii_case("github.com").then_some(path)?
+    };
+    let rest = rest.strip_prefix('/').unwrap_or(rest);
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    let (owner, name) = rest.split_once('/')?;
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s != "."
+            && s != ".."
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    (ok(owner) && ok(name)).then(|| format!("{owner}/{name}").to_ascii_lowercase())
+}
+
+/// Every distinct `owner/name` named by `git remote -v` output. Lines that
+/// do not parse are skipped.
+pub fn parse_remote_v(output: &str) -> Vec<String> {
+    let mut out: Vec<String> = output
+        .lines()
+        .filter_map(|l| {
+            let mut parts = l.split_whitespace();
+            let _name = parts.next()?;
+            parse_remote_url(parts.next()?)
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// `git -C dir remote -v` stdout, or `None` if git fails or prints non-UTF-8.
+fn remote_v(dir: &Path, extra_env: &[(OsString, OsString)]) -> Option<String> {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir).args(["remote", "-v"]);
+    for k in SCRUBBED_ENV {
+        cmd.env_remove(k);
+    }
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd.envs(extra_env.iter().map(|(k, v)| (k, v)));
+    let out = cmd.output().ok()?;
+    out.status.success().then_some(())?;
+    String::from_utf8(out.stdout).ok()
+}
+
+fn is_clone(dir: &Path) -> bool {
+    dir.join(".git").symlink_metadata().is_ok()
+}
+
+/// Clone directories under `root`, at most [`MAX_DEPTH`] levels down, in
+/// sorted order. Symlinked directories are not followed.
+fn find_clones(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if is_clone(root) {
+        out.push(root.to_path_buf());
+        return;
+    }
+    if depth == MAX_DEPTH {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    for d in dirs {
+        find_clones(&d, depth + 1, out);
+    }
+}
+
+/// Scans `roots` and maps each github.com `owner/name` to its clones.
+pub fn scan_roots(roots: &[PathBuf], extra_env: &[(OsString, OsString)]) -> ScanReport {
+    let mut clones = Vec::new();
+    for root in roots {
+        let Ok(root) = root.canonicalize() else {
+            continue;
+        };
+        if root.is_dir() {
+            find_clones(&root, 0, &mut clones);
+        }
+    }
+    clones.sort();
+    clones.dedup();
+    let mut report = ScanReport {
+        clones: clones.len(),
+        ..ScanReport::default()
+    };
+    for clone in clones {
+        let Some(out) = remote_v(&clone, extra_env) else {
+            continue;
+        };
+        for full_name in parse_remote_v(&out) {
+            report
+                .found
+                .entry(full_name)
+                .or_default()
+                .push(clone.clone());
+        }
+    }
+    report
+}
+
+/// The configured clone roots, in id order.
+pub fn clone_roots(conn: &Connection) -> DbResult<Vec<PathBuf>> {
+    let mut st = conn.prepare("SELECT path FROM clone_root ORDER BY id")?;
+    let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+    Ok(rows
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .map(PathBuf::from)
+        .collect())
+}
+
+/// Sets `repo.local_path` for every repo whose `full_name` (any case) was
+/// found. A repo whose current `local_path` is among its found clones keeps
+/// it; otherwise the first clone in path order is recorded. Repos that were
+/// not found are left alone. One transaction; returns rows changed.
+pub fn apply_matches(conn: &Connection, found: &BTreeMap<String, Vec<PathBuf>>) -> DbResult<usize> {
+    let tx = conn.unchecked_transaction()?;
+    let mut updated = 0;
+    {
+        let mut select =
+            tx.prepare("SELECT id, local_path FROM repo WHERE lower(full_name) = ?1")?;
+        let mut update = tx.prepare("UPDATE repo SET local_path = ?2 WHERE id = ?1")?;
+        for (full_name, paths) in found {
+            let rows: Vec<(i64, Option<String>)> = select
+                .query_map([full_name], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            let paths: Vec<String> = paths
+                .iter()
+                .filter_map(|p| p.to_str().map(str::to_string))
+                .collect();
+            let Some(first) = paths.first() else { continue };
+            for (id, current) in rows {
+                if current.as_ref().is_some_and(|c| paths.contains(c)) {
+                    continue;
+                }
+                updated += update.execute(params![id, first])?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(updated)
+}
+
+/// Reads the clone roots from the database, scans them and records
+/// matches in `repo.local_path`.
+pub fn scan_clone_roots(conn: &Connection) -> DbResult<ScanReport> {
+    scan_clone_roots_env(conn, &[])
+}
+
+/// [`scan_clone_roots`] with extra variables for every `git` child.
+pub fn scan_clone_roots_env(
+    conn: &Connection,
+    extra_env: &[(OsString, OsString)],
+) -> DbResult<ScanReport> {
+    let roots = clone_roots(conn)?;
+    let mut report = scan_roots(&roots, extra_env);
+    report.updated = apply_matches(conn, &report.found)?;
+    Ok(report)
+}
+
+#[cfg(test)]
+#[path = "clone_scan_tests.rs"]
+mod clone_scan_tests;
