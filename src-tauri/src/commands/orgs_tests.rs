@@ -371,3 +371,230 @@ fn org_commands_are_registered_and_in_the_committed_bindings() {
         }
     }
 }
+
+// --- S5 (#52): the commands as shipped (RealGhClient, the real runner) against a logging fake gh first on PATH ---
+
+/// Env vars set only for the child process: the fake gh dir and which
+/// operation the child runs under it.
+const FAKE_DIR_VAR: &str = "OCTOLOCO_A52_FAKE_GH_DIR";
+const OP_VAR: &str = "OCTOLOCO_A52_OP";
+const CHILD: &str = "commands::orgs::orgs_tests::s5_52_child_runs_an_op_under_a_fake_gh";
+
+/// The file the fake gh prints for `gh api --hostname github.com <endpoint>`
+/// (the endpoint is `$4`): every byte outside `[A-Za-z0-9]` becomes `_`,
+/// matching the script's `tr`.
+fn reply_file(endpoint: &str) -> String {
+    let key: String = endpoint
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("r_{key}")
+}
+
+/// Runs `op` in a child copy of this test binary whose PATH starts with a
+/// fake `gh` that logs every argv (one line per call) and prints the reply
+/// file for its endpoint (`[]` if none). The child gets a fake token and a
+/// dead proxy, so nothing could reach GitHub. Returns every logged call.
+fn gh_calls_while(op: &str, replies: &[(&str, String)]) -> Vec<String> {
+    let dir =
+        std::env::temp_dir().join(format!("octoloco-a52-fake-gh-{op}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (endpoint, body) in replies {
+        std::fs::write(dir.join(reply_file(endpoint)), body).unwrap();
+    }
+    let log = dir.join("calls.log");
+    let script = format!(
+        "#!/bin/sh\nprintf 'gh' >> '{l}'\nfor a in \"$@\"; do printf ' %s' \"$a\" >> '{l}'; done\n\
+         printf '\\n' >> '{l}'\n\
+         key=$(printf '%s' \"$4\" | tr -c 'A-Za-z0-9' '_')\n\
+         if [ -f '{d}/r_'\"$key\" ]; then cat '{d}/r_'\"$key\"; else echo '[]'; fi\n",
+        l = log.display(),
+        d = dir.display()
+    );
+    let gh = dir.join("gh");
+    std::fs::write(&gh, script).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let proxy = "http://127.0.0.1:9";
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            CHILD,
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env_clear()
+        .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+        .env("HOME", &dir)
+        .env("GH_CONFIG_DIR", dir.join("gh-config"))
+        .env("GH_TOKEN", "gho_fake_token_for_a52")
+        .env("GITHUB_TOKEN", "gho_fake_token_for_a52")
+        .env("HTTPS_PROXY", proxy)
+        .env("HTTP_PROXY", proxy)
+        .env("ALL_PROXY", proxy)
+        .env(FAKE_DIR_VAR, &dir)
+        .env(OP_VAR, op)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let calls: Vec<String> = std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "child {op} failed or did not run: {stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    calls
+}
+
+fn logins_json(logins: &[String]) -> String {
+    serde_json::to_string(&org_page(
+        &logins.iter().map(String::as_str).collect::<Vec<_>>(),
+    ))
+    .unwrap()
+}
+
+// --- S5 clause 1 (#52): list_orgs and set_org_enabled with a fake gh on PATH that logs every call show it was never invoked ---
+
+#[test]
+fn s5_52_c1_list_orgs_and_set_org_enabled_never_start_a_fake_gh_on_path() {
+    let calls = gh_calls_while("list_and_set", &[]);
+    assert!(
+        calls.is_empty(),
+        "list_orgs or set_org_enabled started gh: {calls:?}"
+    );
+}
+
+// --- S5 clause 2 (#52): the test fails when list_orgs is changed to start gh through the real runner ---
+
+/// `list_orgs_with` plus one call through the real runner (directly, or
+/// through the RealGhClient it is handed): the fake on PATH logs it, so a
+/// list_orgs changed either way fails the clause 1 test above.
+#[test]
+fn s5_52_c2_the_fake_gh_catches_list_orgs_starting_gh_through_the_real_runner() {
+    for op in ["list_then_runner", "list_then_client"] {
+        let calls = gh_calls_while(op, &[("user", r#"{"login":"octo"}"#.into())]);
+        assert_eq!(
+            calls,
+            ["gh api --hostname github.com user"],
+            "{op} reached gh but the fake did not log it"
+        );
+    }
+}
+
+// --- S5 clause 3 (#52): refresh_orgs makes exactly the viewer read and the user/orgs page reads, shown by the same fake gh log ---
+
+#[test]
+fn s5_52_c3_refresh_orgs_makes_the_viewer_read_then_one_org_page() {
+    let calls = gh_calls_while(
+        "refresh_one_page",
+        &[
+            ("user", r#"{"login":"octo"}"#.into()),
+            (
+                "user/orgs?per_page=100&page=1",
+                logins_json(&["acme".into(), "beta".into()]),
+            ),
+        ],
+    );
+    assert_eq!(
+        calls,
+        [
+            "gh api --hostname github.com user",
+            "gh api --hostname github.com user/orgs?per_page=100&page=1",
+        ]
+    );
+}
+
+#[test]
+fn s5_52_c3_refresh_orgs_follows_a_full_page_to_the_next_and_stops() {
+    let full: Vec<String> = (0..100).map(|i| format!("org{i:03}")).collect();
+    let calls = gh_calls_while(
+        "refresh_two_pages",
+        &[
+            ("user", r#"{"login":"octo"}"#.into()),
+            ("user/orgs?per_page=100&page=1", logins_json(&full)),
+            (
+                "user/orgs?per_page=100&page=2",
+                logins_json(&["zeta".into()]),
+            ),
+        ],
+    );
+    assert_eq!(
+        calls,
+        [
+            "gh api --hostname github.com user",
+            "gh api --hostname github.com user/orgs?per_page=100&page=1",
+            "gh api --hostname github.com user/orgs?per_page=100&page=2",
+        ]
+    );
+}
+
+/// Runs only as the child of the s5_52 tests (it needs the fake gh env).
+/// Every op uses the commands' bodies as shipped, with `RealGhClient`.
+#[test]
+#[ignore = "child process of the s5_52 fake-gh tests"]
+fn s5_52_child_runs_an_op_under_a_fake_gh() {
+    let (Some(_), Some(op)) = (std::env::var_os(FAKE_DIR_VAR), std::env::var_os(OP_VAR)) else {
+        return;
+    };
+    let (db, dir) = file_db("a52-child");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let seed = |db: &Db| db.upsert_viewer_orgs("octo", &["acme", "beta"]).unwrap();
+    match op.to_str().unwrap() {
+        "list_and_set" => {
+            assert_eq!(list_orgs_with(&db, &RealGhClient), Ok(vec![]));
+            seed(&db);
+            assert_eq!(list_orgs_with(&db, &RealGhClient).unwrap().len(), 2);
+            set_org_enabled_with(&db, "beta", true).unwrap();
+            assert_eq!(
+                set_org_enabled_with(&db, "nobody", true),
+                Err(OrgsError::UnknownOrg)
+            );
+            let got = list_orgs_with(&db, &RealGhClient).unwrap();
+            assert_eq!(
+                got.iter()
+                    .map(|o| (o.login.as_str(), o.enabled))
+                    .collect::<Vec<_>>(),
+                [("acme", false), ("beta", true)]
+            );
+        }
+        "list_then_runner" => {
+            seed(&db);
+            list_orgs_with(&db, &RealGhClient).unwrap();
+            let _ = rt.block_on(crate::gh::runner::run(&[
+                "api".to_string(),
+                "user".to_string(),
+            ]));
+        }
+        "list_then_client" => {
+            seed(&db);
+            list_orgs_with(&db, &RealGhClient).unwrap();
+            let _ = rt.block_on(RealGhClient.viewer());
+        }
+        "refresh_one_page" => {
+            let got = rt.block_on(refresh_orgs_with(&db, &RealGhClient)).unwrap();
+            assert_eq!(
+                got.iter()
+                    .map(|o| (o.login.as_str(), o.enabled))
+                    .collect::<Vec<_>>(),
+                [("acme", false), ("beta", false)]
+            );
+        }
+        "refresh_two_pages" => {
+            let got = rt.block_on(refresh_orgs_with(&db, &RealGhClient)).unwrap();
+            assert_eq!(got.len(), 101);
+        }
+        other => panic!("unknown op {other}"),
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
