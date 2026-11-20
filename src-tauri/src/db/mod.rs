@@ -17,6 +17,7 @@ use rusqlite_migration::{M, Migrations};
 mod connection_tests;
 pub mod detail;
 pub mod discovery;
+pub mod disposition;
 #[cfg(test)]
 mod inbox_view_tests;
 #[cfg(test)]
@@ -80,6 +81,13 @@ pub enum DbError {
     /// only, never the refused value.
     #[error("viewed state {field} refused: {why}")]
     InvalidViewed {
+        field: &'static str,
+        why: &'static str,
+    },
+    /// A local-state field failed its check. Names the field and the rule
+    /// only, never the refused value.
+    #[error("local state {field} refused: {why}")]
+    InvalidLocalState {
         field: &'static str,
         why: &'static str,
     },
