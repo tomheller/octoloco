@@ -1,1 +1,17 @@
-//! Placeholder module; owned by the git lane.
+//! Local git (W): spawns the `git` CLI with argument arrays, never a shell.
+//! Owned by the git lane.
+
+pub mod cmd;
+pub mod open_worktree;
+pub mod reconcile;
+
+#[cfg(test)]
+mod open_worktree_tests;
+#[cfg(test)]
+mod reconcile_tests;
+#[cfg(test)]
+mod test_repo;
+
+pub use cmd::GitError;
+pub use open_worktree::{Worktree, open_in_worktree};
+pub use reconcile::{ReconcileReport, reconcile_worktrees};
