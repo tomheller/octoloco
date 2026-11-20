@@ -28,7 +28,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::orgs::refresh_orgs,
             commands::orgs::set_org_enabled,
             commands::inbox::inbox_list,
-            commands::inbox::inbox_counts
+            commands::inbox::inbox_counts,
+            commands::viewed::mark_pr_viewed
         ])
         .events(events::sync_events())
 }

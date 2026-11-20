@@ -7,3 +7,4 @@ pub mod ping;
 pub mod sync;
 pub mod sync_status;
 pub mod triggers;
+pub mod viewed;

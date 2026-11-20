@@ -30,6 +30,11 @@ export const commands = {
 	inboxList: (bucket: Bucket, repoId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<InboxRow_Serialize[]>("inbox_list", { bucket, repoId }, options),
 	/**  Counts every inbox bucket (database only; never starts gh). */
 	inboxCounts: (options?: InvokeOptions) => __TAURI_INVOKE<InboxTally>("inbox_counts", undefined, options),
+	/**
+	 *  Records that a PR was viewed now at `head_sha` (database only; never
+	 *  starts gh).
+	 */
+	markPrViewed: (prId: string, headSha: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mark_pr_viewed", { prId, headSha }, options),
 };
 
 /** Events */
@@ -148,6 +153,15 @@ export type InboxTally = {
 	waiting: number,
 	done: number,
 };
+
+/**  Why `mark_pr_viewed` failed. Codes only: never the refused value. */
+export type MarkViewedError = 
+/**  The head sha is not a git sha (40 or 64 hex digits). */
+"BadSha" | 
+/**  The PR id is not a GitHub node id. */
+"BadPrId" | 
+/**  Writing the local database failed. */
+"Database";
 
 /**  One stored org as the UI shows it. */
 export type Org = {
