@@ -25,6 +25,9 @@ r2d2 = "0.8.10"
 rusqlite = { version = "0.41", features = ["bundled"] }
 r2d2_sqlite = "0.36"
 
+[dev-dependencies]
+proptest = "1"
+
 [profile.release]
 codegen-units = 1
 lto = true
