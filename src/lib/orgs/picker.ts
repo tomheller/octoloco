@@ -116,6 +116,8 @@ export interface RunResultIn {
   error?: unknown;
   /** Per-org results; `org` is the login from OrgSyncResult.org. */
   orgs?: unknown;
+  /** The detail phase's outcome ({ error }), when the run had one. */
+  detail?: unknown;
 }
 
 export type SyncStepState = "todo" | "current" | "done" | "attention";
@@ -190,8 +192,8 @@ export function firstRunSteps(input: {
   runResult?: RunResultIn | null;
   /** The live run's headline (Syncing n/N, stalled message, ...). */
   runHeadline?: string | null;
-  /** The last finished run's headline (Synced at hh:mm, Sync failed ...). */
-  finishedHeadline?: string | null;
+  /** When the last finished run ended, as hh:mm; anything else is dropped. */
+  finishedTime?: string | null;
 }): Step[] {
   const i = typeof input === "object" && input !== null ? input : {};
   const ghDone = i.ghState === "ok";
@@ -204,9 +206,9 @@ export function firstRunSteps(input: {
   const text = (v: unknown, d: string) => (typeof v === "string" && v ? v : d);
   let syncDetail: string;
   if (sync === "todo") syncDetail = "Waiting for an enabled org";
-  else if (sync === "current") syncDetail = i.runPhase === "syncing" ? text(i.runHeadline, "Syncing") : "Waiting for first sync";
+  else if (sync === "current" && i.runPhase === "syncing") syncDetail = text(i.runHeadline, "Syncing");
   else if (sync === "attention" && i.runPhase === "stalled") syncDetail = text(i.runHeadline, "Sync needs attention");
-  else syncDetail = text(i.finishedHeadline, sync === "done" ? "Synced" : "Sync needs attention");
+  else syncDetail = finishedText(sync, logins, i.runResult, i.finishedTime);
   return [
     { id: "gh", title: "Check the GitHub CLI", detail: text(i.ghTitle, "Not checked yet"), state: state(ghDone, true) },
     {
@@ -217,6 +219,60 @@ export function firstRunSteps(input: {
     },
     { id: "sync", title: "First sync", detail: syncDetail, state: sync },
   ];
+}
+
+const SAFE_CODE = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+
+function safeCode(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  return typeof v === "string" && SAFE_CODE.test(v) ? v : "Unknown";
+}
+
+/**
+ * Step 3 text from the last finished run (#54), built from the same facts as
+ * the step state so the two never disagree:
+ * - done: "Synced at hh:mm", ignoring failed orgs that are no longer enabled;
+ * - attention: says what failed and never reads "Synced", even for an
+ *   ok:false run that no failed org explains;
+ * - current after a failed run that covered no enabled org: says the run
+ *   failed, not that it is waiting for the first sync.
+ */
+function finishedText(
+  sync: SyncStepState,
+  logins: readonly string[],
+  result: RunResultIn | null | undefined,
+  time: unknown,
+): string {
+  const t = typeof time === "string" && /^\d{2}:\d{2}$/.test(time) ? time : null;
+  const at = t ? ` at ${t}` : "";
+  const r = typeof result === "object" && result !== null ? result : null;
+  const on = new Set(logins.map((l) => l.toLowerCase()));
+  const rows = (Array.isArray(r?.orgs) ? (r.orgs as unknown[]) : []).filter(
+    (o): o is { org?: unknown; ok?: unknown } => typeof o === "object" && o !== null,
+  );
+  const anyFailed = rows.some((o) => o.ok !== true);
+  const failedEnabled = new Set(
+    rows
+      .filter((o) => o.ok !== true && typeof o.org === "string" && on.has(o.org.toLowerCase()))
+      .map((o) => (o.org as string).toLowerCase()),
+  ).size;
+  const runErr = r ? safeCode(r.error) : null;
+  const runFailed = r !== null && (runErr !== null || (r.ok !== true && !anyFailed));
+  const det = typeof r?.detail === "object" && r.detail !== null ? safeCode((r.detail as { error?: unknown }).error) : null;
+  const detailFail = det ? `; PR details failed (${det})` : "";
+
+  if (sync === "done") return `Synced${at}${detailFail}`;
+  if (sync === "attention") {
+    if (runErr) return `Sync failed${at} (${runErr})${detailFail}`;
+    if (failedEnabled) {
+      const n = on.size;
+      return `Sync${at}: ${failedEnabled} of ${n} enabled ${n === 1 ? "org" : "orgs"} failed${detailFail}`;
+    }
+    return `Sync failed${at}${detailFail}`;
+  }
+  // current, no run in flight
+  if (runFailed) return `Last sync failed${at}${runErr ? ` (${runErr})` : ""}; no enabled org synced yet`;
+  return "Waiting for first sync";
 }
 
 function state(done: boolean, ready: boolean): StepState {
