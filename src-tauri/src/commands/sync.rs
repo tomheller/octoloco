@@ -52,6 +52,11 @@
 //!   and the run goes on to its `sync` row and its one `sync://done` with
 //!   `sweep_error` = `Database`, a code only. The run returning normally is
 //!   also what releases the scheduler's single-flight flag.
+//! * Dropping or aborting the run future while the sweep is in flight
+//!   (#80) also puts the in-memory start stamp back, through a drop guard
+//!   ([`StampGuard`]) armed when the stamp is set and disarmed only when the
+//!   sweep finishes normally, so the next successful run sweeps again. The
+//!   scheduler's own drop guard releases the single-flight flag.
 
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -298,9 +303,44 @@ impl<W: SweepSyncer> SweepPhase<W> {
             .replace(now.to_owned())
     }
 
-    /// Puts back the stamp [`Self::mark_started`] replaced (after a panic).
+    /// Puts back the stamp [`Self::mark_started`] replaced (after a panic
+    /// or a cancelled sweep).
     fn restore_started(&self, previous: Option<String>) {
         *self.last_started.lock().unwrap_or_else(|e| e.into_inner()) = previous;
+    }
+}
+
+/// Puts the phase's previous start stamp back when dropped while armed: a
+/// sweep that panics, or whose run future is dropped or aborted mid-sweep,
+/// leaves no stamp of its own. [`Self::keep`] disarms it once the sweep
+/// finished normally, so that sweep's new stamp stays.
+struct StampGuard<'a, W: SweepSyncer> {
+    phase: &'a SweepPhase<W>,
+    previous: Option<Option<String>>,
+}
+
+impl<'a, W: SweepSyncer> StampGuard<'a, W> {
+    /// Stamps the start of a sweep at `now` and arms the guard with the
+    /// stamp it replaced.
+    fn stamp(phase: &'a SweepPhase<W>, now: &str) -> Self {
+        let previous = phase.mark_started(now);
+        Self {
+            phase,
+            previous: Some(previous),
+        }
+    }
+
+    /// The sweep finished normally: its new stamp stays.
+    fn keep(mut self) {
+        self.previous = None;
+    }
+}
+
+impl<W: SweepSyncer> Drop for StampGuard<'_, W> {
+    fn drop(&mut self) {
+        if let Some(previous) = self.previous.take() {
+            self.phase.restore_started(previous);
+        }
     }
 }
 
@@ -446,8 +486,9 @@ struct SweepOutcome {
 /// already stored by the sweep itself; a failure before any batch is
 /// stored here as `Database`, so one failed sweep writes its code once. A
 /// panic in the sweep is caught: the stamp is reset, nothing is stored,
-/// and the outcome carries `Database` (see the module docs). Never touches
-/// discovery or detail data.
+/// and the outcome carries `Database` (see the module docs). If the run
+/// future is dropped mid-sweep the stamp is reset too ([`StampGuard`]).
+/// Never touches discovery or detail data.
 async fn run_sweep_phase<W, E, N>(db: &Db, phase: &SweepPhase<W>, sink: &E, now: &N) -> SweepOutcome
 where
     W: SweepSyncer,
@@ -458,7 +499,7 @@ where
     if !phase.is_due(db, &started) {
         return SweepOutcome::default();
     }
-    let previous = phase.mark_started(&started);
+    let stamp = StampGuard::stamp(phase, &started);
     let mut out = SweepOutcome {
         ran: true,
         ..SweepOutcome::default()
@@ -468,10 +509,11 @@ where
         // Panicked: the payload is dropped unread (no text is kept), the
         // stamp goes back so the next successful run sweeps, and no row is
         // written (a stored `last_started` would suppress that sweep too).
-        phase.restore_started(previous);
+        drop(stamp);
         out.error = Some(SyncErrorCode::Database);
         return out;
     };
+    stamp.keep();
     match swept {
         Err(_) => {
             out.error = Some(SyncErrorCode::Database);

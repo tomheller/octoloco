@@ -1,6 +1,9 @@
 # gh fixtures
 
-Recorded `gh` JSON used by `FixtureGhClient`. Re-recording is a manual step.
+`gh` JSON used by `FixtureGhClient` and the gh tests. Most files were
+recorded from `gh` and sanitized; the closure files (`closure_*.json`) were
+written by hand to GitHub's response shape (see their section). Recording
+or re-recording is a manual step.
 
 1. Run a read-only call, e.g. `gh api user > viewer.json` or `gh api rate_limit > rate_limit.json`.
 2. Sanitize before committing: replace logins, ids, emails, org and repo names
@@ -101,8 +104,8 @@ where `closure_query(4)` is the text `closure::closure_query(4)` returns and
 every id passes `detail::node_id_ok`. This is a read-only query the
 allow-list in `src/gh/allowlist.rs` permits. gh prints the body on stdout
 and exits 1 because of the `errors` entry; keep the stdout as-is (a JSON
-object with an `errors` array is what `runner::run_env_graphql_body`
-tolerates on a non-zero exit). Then sanitize: every node id becomes a fake
+object with a non-empty `errors` array is what
+`runner::run_env_graphql_body` tolerates on a non-zero exit). Then sanitize: every node id becomes a fake
 `PR_kwDOExAmPl...` id (the ones `closure_tests.rs` asks for, the NOT_FOUND
 message quoting the deleted one), timestamps may stay, and nothing else (no
 tokens, logins or repo names) is in the response. Check with `git diff`
