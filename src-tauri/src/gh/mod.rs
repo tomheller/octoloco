@@ -2,6 +2,8 @@
 
 pub mod allowlist;
 pub mod check;
+#[cfg(test)]
+mod check_tests;
 pub mod client;
 #[cfg(test)]
 mod client_tests;
@@ -21,3 +23,5 @@ mod orgs_tests;
 #[cfg(test)]
 mod rate_limit_tests;
 pub mod runner;
+#[cfg(test)]
+mod teams_tests;
