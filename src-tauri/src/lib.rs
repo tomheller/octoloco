@@ -30,7 +30,12 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::inbox::inbox_list,
             commands::inbox::inbox_counts,
             commands::viewed::mark_pr_viewed,
-            commands::detail::get_pr_detail
+            commands::detail::get_pr_detail,
+            commands::disposition::mark_done,
+            commands::disposition::snooze,
+            commands::disposition::pin,
+            commands::disposition::unpin,
+            commands::disposition::undo
         ])
         .events(events::sync_events())
 }

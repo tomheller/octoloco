@@ -37,6 +37,16 @@ export const commands = {
 	markPrViewed: (prId: string, headSha: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mark_pr_viewed", { prId, headSha }, options),
 	/**  A PR's summary and stored detail (database only; never starts gh). */
 	getPrDetail: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<PrDetailView_Serialize>("get_pr_detail", { prId }, options),
+	/**  Marks a PR done now (database only; never starts gh). */
+	markDone: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("mark_done", { prId }, options),
+	/**  Snoozes a PR until `until` (database only; never starts gh). */
+	snooze: (prId: string, until: string, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("snooze", { prId, until }, options),
+	/**  Pins a PR (database only; never starts gh). */
+	pin: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("pin", { prId }, options),
+	/**  Unpins a PR (database only; never starts gh). */
+	unpin: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("unpin", { prId }, options),
+	/**  Undoes an action from its token (database only; never starts gh). */
+	undo: (token: UndoToken_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("undo", { token }, options),
 };
 
 /** Events */
@@ -105,6 +115,17 @@ export type DetailError =
 /**  No stored PR has this id. */
 "NotFound" | 
 /**  Reading the local database failed. */
+"Database";
+
+/**  Why a disposition command failed. Codes only: never the refused value. */
+export type DispositionError = 
+/**  The PR id is not a GitHub node id. */
+"BadPrId" | 
+/**  A time is not a `YYYY-MM-DDTHH:MM:SSZ` timestamp. */
+"BadTime" | 
+/**  An undo token's disposition is not INBOX, DONE or SNOOZED. */
+"BadSnapshot" | 
+/**  Reading or writing the local database failed. */
 "Database";
 
 /**  One timeline event. */
@@ -671,6 +692,31 @@ export type TriggerOutcome =
 "NotDue" | 
 /**  The sync service is not set up (the app failed to open its database). */
 "Unavailable";
+
+/**  A PR's local state before an action; hand it to `undo` to put it back. */
+export type UndoToken = UndoToken_Serialize | UndoToken_Deserialize;
+
+/**  A PR's local state before an action; hand it to `undo` to put it back. */
+export type UndoToken_Deserialize = {
+	pr_id: string,
+	/**  INBOX, DONE or SNOOZED. */
+	disposition: string,
+	pinned: boolean,
+	done_at?: string | null,
+	snoozed_until?: string | null,
+	handled_until?: string | null,
+};
+
+/**  A PR's local state before an action; hand it to `undo` to put it back. */
+export type UndoToken_Serialize = {
+	pr_id: string,
+	/**  INBOX, DONE or SNOOZED. */
+	disposition: string,
+	pinned: boolean,
+	done_at: string | null,
+	snoozed_until: string | null,
+	handled_until: string | null,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
