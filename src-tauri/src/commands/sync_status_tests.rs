@@ -345,11 +345,15 @@ fn gh_calls_while(op: &str) -> Vec<String> {
     calls
 }
 
+// --- S9 clause 1 (#49): a test runs sync_status with a fake gh on PATH that logs every call and shows it was never invoked ---
+
 #[test]
 fn s9_49_c1_sync_status_never_starts_a_fake_gh_on_path() {
     let calls = gh_calls_while("sync_status");
     assert!(calls.is_empty(), "sync_status started gh: {calls:?}");
 }
+
+// --- S9 clause 2 (#49): the test fails when the command is changed to reach gh through a helper, an alias or another import form ---
 
 /// The same harness sees gh however a changed command would reach it: a
 /// helper function, an aliased import, a fully qualified path, or a plain
@@ -368,6 +372,18 @@ fn s9_49_c2_the_fake_gh_catches_every_way_a_changed_command_reaches_gh() {
             "{op}: {calls:?}"
         );
     }
+}
+
+// --- S9 clause 3 (#49): the text-matching source scan is removed so it cannot give false comfort ---
+
+/// No test here reads the command's source text any more: the behavioural
+/// fake-gh test above is the only proof that sync_status never starts gh.
+#[test]
+fn s9_49_c3_no_test_scans_the_command_source_text() {
+    let tests = include_str!("sync_status_tests.rs");
+    let scan = format!("{}!(\"{}.rs\")", "include_str", "sync_status");
+    assert!(!tests.contains(&scan), "a source-text scan is back");
+    assert!(!tests.contains(&format!("{}_never_reaches_gh_or_the_network", "source")));
 }
 
 /// A helper elsewhere that starts gh through the real client.
