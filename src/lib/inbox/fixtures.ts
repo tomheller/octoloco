@@ -33,6 +33,8 @@ const BASE_ROW = {
   review_decision: null as string | null,
   additions: 10 as number | null,
   deletions: 2 as number | null,
+  head_sha: null as string | null,
+  last_viewed_sha: null as string | null,
 };
 
 /** The enriched fields every fixture row carries (see #67). */
