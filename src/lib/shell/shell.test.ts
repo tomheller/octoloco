@@ -8,6 +8,7 @@ import App from "../../App.svelte";
 import Shell from "./Shell.svelte";
 import { GH_OK, mockApi } from "./mockApi";
 import { statusBar } from "../status/bar";
+import { statusPill } from "../status/pill";
 import { tauriApi, toCode } from "../api";
 
 const utc = (ms: number) => new Date(ms).toISOString().slice(11, 16);
@@ -162,8 +163,49 @@ describe("U3 clause 2 (#40): live pill in the title bar", () => {
 });
 
 // --- U3 clause 1 (#40): styled only from design token variables ---
-const COLOUR_WORDS =
-  "white|black|red|green|blue|yellow|orange|purple|pink|gray|grey|silver|maroon|navy|teal|olive|lime|aqua|fuchsia|brown|gold|indigo|violet|cyan|magenta|beige|tan|coral|salmon|crimson";
+// #51: every CSS named colour (CSS Color 4 <named-color>, all 148) and every
+// system colour (current and deprecated), not a short list.
+const NAMED_COLOURS = [
+  "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond", "blue",
+  "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue", "cornsilk",
+  "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki",
+  "darkmagenta", "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen", "darkslateblue",
+  "darkslategray", "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue", "dimgray", "dimgrey",
+  "dodgerblue", "firebrick", "floralwhite", "forestgreen", "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod",
+  "gray", "green", "greenyellow", "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender",
+  "lavenderblush", "lawngreen", "lemonchiffon", "lightblue", "lightcoral", "lightcyan", "lightgoldenrodyellow",
+  "lightgray", "lightgreen", "lightgrey", "lightpink", "lightsalmon", "lightseagreen", "lightskyblue",
+  "lightslategray", "lightslategrey", "lightsteelblue", "lightyellow", "lime", "limegreen", "linen", "magenta",
+  "maroon", "mediumaquamarine", "mediumblue", "mediumorchid", "mediumpurple", "mediumseagreen", "mediumslateblue",
+  "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue", "mintcream", "mistyrose", "moccasin",
+  "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange", "orangered", "orchid", "palegoldenrod",
+  "palegreen", "paleturquoise", "palevioletred", "papayawhip", "peachpuff", "peru", "pink", "plum", "powderblue",
+  "purple", "rebeccapurple", "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown", "seagreen",
+  "seashell", "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen",
+  "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet", "wheat", "white", "whitesmoke", "yellow",
+  "yellowgreen",
+] as const;
+
+const SYSTEM_COLOURS = [
+  // CSS Color 4 system colours.
+  "AccentColor", "AccentColorText", "ActiveText", "ButtonBorder", "ButtonFace", "ButtonText", "Canvas", "CanvasText",
+  "Field", "FieldText", "GrayText", "Highlight", "HighlightText", "LinkText", "Mark", "MarkText", "SelectedItem",
+  "SelectedItemText", "VisitedText",
+  // Deprecated system colours, still accepted by browsers.
+  "ActiveBorder", "ActiveCaption", "AppWorkspace", "Background", "ButtonHighlight", "ButtonShadow", "CaptionText",
+  "InactiveBorder", "InactiveCaption", "InactiveCaptionText", "InfoBackground", "InfoText", "Menu", "MenuText",
+  "Scrollbar", "ThreeDDarkShadow", "ThreeDFace", "ThreeDHighlight", "ThreeDLightShadow", "ThreeDShadow", "Window",
+  "WindowFrame", "WindowText",
+] as const;
+
+// Longest first so "darkslategray" wins over "gray"; a name only counts as
+// a whole keyword, never as part of a token name like var(--needs-bg).
+const COLOUR_WORDS = [...NAMED_COLOURS, ...SYSTEM_COLOURS].sort((a, b) => b.length - a.length).join("|");
+const KEYWORD = `(?<![\\w-])(${COLOUR_WORDS})(?![\\w-])`;
+
+// Properties whose value may carry a colour (custom properties included).
+const COLOUR_PROPS =
+  "color|background(?:-[a-z]+)*|border(?:-[a-z]+)*|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|caret-color|accent-color|text-decoration(?:-color)?|text-emphasis(?:-color)?|column-rule(?:-color)?|scrollbar-color|flood-color|lighting-color|stop-color|--[\\w-]+";
 
 /** Returns the hard-coded colours found in CSS or markup text. */
 function findHardCodedColours(text: string): string[] {
@@ -173,15 +215,15 @@ function findHardCodedColours(text: string): string[] {
     // Ignore in-page anchors like href="#/" or "#inbox" — they are not hex-only.
     found.push(m[0]);
   }
-  for (const m of noComments.matchAll(/\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\s*\(/gi)) found.push(m[0]);
-  const decl = new RegExp(
-    `(?:^|[;{\\s"'])(?:color|background(?:-color)?|border(?:-[a-z]+)*|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|caret-color|accent-color|text-decoration(?:-color)?)\\s*:\\s*[^;}"']*\\b(${COLOUR_WORDS})\\b`,
-    "gi",
-  );
-  for (const m of noComments.matchAll(decl)) found.push(m[1]);
-  for (const m of noComments.matchAll(new RegExp(`\\b(?:fill|stroke|color)\\s*=\\s*["'](${COLOUR_WORDS}|#[0-9a-fA-F]{3,8})["']`, "gi"))) {
-    found.push(m[1]);
+  for (const m of noComments.matchAll(/\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\s*\(/gi)) found.push(m[0]);
+  // A colour property's value, up to the end of the declaration.
+  const decl = new RegExp(`(?:^|[;{\\s"'])(?:${COLOUR_PROPS})\\s*:\\s*([^;}"']*)`, "gi");
+  const keyword = new RegExp(KEYWORD, "gi");
+  for (const m of noComments.matchAll(decl)) {
+    for (const k of m[1].matchAll(keyword)) found.push(k[1]);
   }
+  const attr = new RegExp(`\\b(?:fill|stroke|color|stop-color|flood-color|lighting-color|bgcolor)\\s*=\\s*["']\\s*(${COLOUR_WORDS}|#[0-9a-fA-F]{3,8})\\s*["']`, "gi");
+  for (const m of noComments.matchAll(attr)) found.push(m[1]);
   return found;
 }
 
@@ -237,6 +279,45 @@ describe("U3 clause 1 (#40): token-only styling (U20)", () => {
     for (const css of good) expect(findHardCodedColours(css), css).toEqual([]);
   });
 
+  // #51: the list is complete, not a sample.
+  it("knows all 148 CSS named colours and the system colours", () => {
+    expect(new Set(NAMED_COLOURS).size).toBe(148);
+    expect(NAMED_COLOURS).toEqual(expect.arrayContaining(["rebeccapurple", "lightgoldenrodyellow", "papayawhip", "darkslategrey"]));
+    expect(SYSTEM_COLOURS).toEqual(expect.arrayContaining(["Canvas", "CanvasText", "AccentColor", "Mark", "GrayText", "WindowText"]));
+  });
+
+  it.each([...NAMED_COLOURS, ...SYSTEM_COLOURS])("the scanner rejects the colour keyword %s everywhere", (name) => {
+    const places = [
+      `.a { color: ${name}; }`,
+      `.a { background: ${name}; }`,
+      `.a { background-color: ${name.toUpperCase()}; }`,
+      `.a { border: 1px solid ${name}; }`,
+      `.a { border-left-color: ${name} }`,
+      `.a { outline: 2px dashed ${name}; }`,
+      `.a { box-shadow: 0 0 2px ${name}; }`,
+      `.a { text-decoration: underline ${name}; }`,
+      `.a { --x: ${name}; }`,
+      `<span style="color:${name}">x</span>`,
+      `<path fill="${name}" />`,
+      `<path stroke='${name}' />`,
+    ];
+    for (const css of places) {
+      expect(findHardCodedColours(css).map((c) => c.toLowerCase()), css).toEqual([name.toLowerCase()]);
+    }
+  });
+
+  it("colour words inside token names, identifiers and other properties are not colours", () => {
+    const good = [
+      ".a { color: var(--text-2); background: var(--needs-bg); border-color: var(--border); }",
+      ".a { white-space: nowrap; font-family: var(--font-sans); }",
+      ".mark, .canvas, .menu { display: block; } .tan-row { color: inherit; }",
+      ".a { background: var(--surface) url(icon.svg); outline: none; border: 0; }",
+      ".a { color: inherit; background: currentColor; fill: none; stroke: currentcolor; } .b { color: transparent; }",
+      '<mark class="highlight">Window menu</mark>',
+    ];
+    for (const css of good) expect(findHardCodedColours(css), css).toEqual([]);
+  });
+
   it("the rendered shell carries no inline colours", async () => {
     render(App, { api: mockApi(), formatTime: utc });
     await waitFor(() => expect(pill().textContent).toBe("Synced"));
@@ -261,6 +342,30 @@ describe("U3 clause 1 (#40): token-only styling (U20)", () => {
     for (const tone of ["neutral", "needs", "wait", "attn", "fail"]) {
       expect(css).toMatch(new RegExp(`\\.tone-${tone}\\s*\\{\\s*background:\\s*var\\(--${tone}-bg\\);\\s*color:\\s*var\\(--${tone}-fg\\);`));
     }
+  });
+});
+
+// --- U19 (#51): if the pill logic fails, the title bar says so, never Synced ---
+describe("U19 (#51): a failed pill is an explicit attention state", () => {
+  it("the title bar renders the attention pill with its token tone and warning icon", () => {
+    const evil = {
+      get gh(): never {
+        throw new Error("boom");
+      },
+    };
+    const p = statusPill(evil as never);
+    render(Shell, {
+      pill: p,
+      facts: { lastSynced: null, rate: null, errors: [] },
+      gh: { label: "gh · checking…", tone: "wait" },
+      theme: "system",
+      onTheme: () => {},
+    });
+    expect(pill().textContent).toBe("Sync status unavailable");
+    expect(pill().textContent).not.toContain("Synced");
+    expect(pill().dataset.kind).toBe("unavailable");
+    expect(pill().className).toContain("tone-attn");
+    expect(pill().querySelector("path")?.getAttribute("d")).toBeTruthy();
   });
 });
 
