@@ -17,6 +17,7 @@ use rusqlite_migration::{M, Migrations};
 mod connection_tests;
 pub mod detail;
 pub mod discovery;
+pub mod gh_status;
 #[cfg(test)]
 mod inbox_view_tests;
 #[cfg(test)]
@@ -85,6 +86,13 @@ pub enum DbError {
     },
     #[error("detail names pull request {0}, which is not stored")]
     UnknownPr(String),
+    /// A gh status field failed its check. Names the field and the rule
+    /// only, never the refused value.
+    #[error("gh status {field} refused: {why}")]
+    InvalidGhStatus {
+        field: &'static str,
+        why: &'static str,
+    },
 }
 
 pub type DbResult<T> = Result<T, DbError>;
@@ -110,6 +118,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!(
             "../../migrations/0006_inbox_muted_bots_edges.sql"
         )),
+        M::up(include_str!("../../migrations/0007_gh_status.sql")),
     ])
 }
 
