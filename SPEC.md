@@ -40,7 +40,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - D6 [approved, must] Typed query modules cover repos, PRs, local state and settings, tested on an in-memory DB. | gate: src-tauri/src/db/queries_tests.rs
 - D7 [approved, aim] How many days are merged/closed PRs kept for search before the retention job deletes them?
 - D8 [approved, must] The signed-in account and PR participants may be GitHub Enterprise Managed User logins (handle, one underscore, alphanumeric shortcode, at most 39 characters in all); org names and search qualifiers keep the strict login alphabet. | gate: src-tauri/src/db/login_tests.rs
-- D9 [draft, aim] Users can keep private local notes and a reusable checklist per PR; sync never overwrites this state and nothing is posted to GitHub. | gate: review
+- D9 [draft, aim] Users keep private notes and reusable per-PR checklists locally; sync preserves them and never posts them to GitHub. | gate: review
 
 ## S · Sync
 - S1 [approved, must] Discovery uses a bounded number of GraphQL search queries per org per cycle, not per-repo calls. | gate: src-tauri/src/sync/discovery_tests.rs
@@ -73,7 +73,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - I11 [approved, must] My own activity never resurfaces a PR. | gate: src-tauri/src/inbox/resurface_tests.rs | serves: I3
 - I12 [approved, must] The scheduler tick wakes expired snoozes without waiting for a sync. | gate: src-tauri/src/inbox/snooze_tests.rs | serves: I3
 - I13 [approved, must] Pinned PRs sort to the top of their bucket regardless of disposition. | gate: src-tauri/src/inbox/query_tests.rs | serves: U1
-- I14 [draft, aim] Users can set local follow-up reminders for Waiting PRs; due reminders surface without changing the PR bucket or GitHub state. | gate: review
+- I14 [draft, aim] Users set local reminders for Waiting PRs; due reminders surface without changing the PR bucket or GitHub state. | gate: review
 
 ## W · Worktrees
 - W1 [approved, must] The main clone's working tree is never modified; worktrees are created under the configurable central root (default ~/worktrees). | gate: src-tauri/src/git/worktree_tests.rs
@@ -105,8 +105,8 @@ Write each requirement as one row under its section, in this format. The fence k
 - U18 [approved, must] Changed settings take effect without restart where reasonable. | gate: review | serves: U17
 - U19 [approved, must] Offline, error and rate-limited states are shown per DESIGN.md, always over cached data. | gate: review | serves: R4
 - U20 [approved, must] Styling comes from CSS-variable tokens in `design/tokens.css`; no logic that belongs in Rust lives in Svelte. | gate: review
-- U21 [draft, aim] A review session lets the user select Needs-me PRs, move through them in a focused queue, and see a local summary when finished. | gate: review
-- U22 [draft, aim] The detail view shows cached parent and child PR context when branch relationships identify a stack, with navigation between related PRs. | gate: review
+- U21 [draft, aim] Users select Needs-me PRs for a focused queue, navigate the session, and see a local summary when finished. | gate: review
+- U22 [draft, aim] Detail shows cached parent and child PR context when branch data identifies a stack, with navigation between related PRs. | gate: review
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs
