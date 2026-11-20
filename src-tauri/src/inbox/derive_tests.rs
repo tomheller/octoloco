@@ -1470,3 +1470,112 @@ fn i1_c3_recompute_runs_inside_the_callers_transaction() {
         .unwrap();
     assert_eq!(n, 0);
 }
+
+// --- I7 (#108): others' drafts are WAITING / DRAFT, never NEEDS_ME ---
+
+/// Everything that, on a non-draft PR, makes `derive` say NEEDS_ME: the
+/// reviewer triggers on someone else's PR, and the author triggers on a PR
+/// state (which only count when I am the author).
+type Trigger = (&'static str, fn(Fx) -> Fx);
+
+fn reviewer_triggers() -> Vec<Trigger> {
+    vec![
+        ("review requested of me", |f| f.requested()),
+        ("review requested of my team", |f| f.team("acme/core")),
+        ("re-requested after my review", |f| {
+            f.requested().reviewed(HEAD)
+        }),
+        ("new commits since my review", |f| f.reviewed(OLD)),
+        ("a reply in my thread", |f| {
+            f.reviewed(HEAD)
+                .thread(false, &[(Some("tom"), T1), (Some("alice"), T2)])
+        }),
+    ]
+}
+
+fn author_triggers() -> Vec<Trigger> {
+    vec![
+        ("changes requested", |f| f.decision("CHANGES_REQUESTED")),
+        ("CI failing", |f| f.ci("FAILURE")),
+        ("merge conflict", |f| f.conflicting()),
+        ("unresolved thread with a reply", |f| {
+            f.thread(false, &[(Some("bob"), T1)])
+        }),
+        ("ready to merge", |f| f.ready()),
+    ]
+}
+
+fn assert_draft_waiting(name: &str, f: &Fx) {
+    let d = f.run();
+    assert_eq!(d.bucket, Bucket::Waiting, "{name}: bucket");
+    assert_eq!(d.reason, Draft, "{name}: primary");
+    assert_eq!(d.reasons, vec![Draft], "{name}: reasons");
+    assert_eq!(d.urgency, 0, "{name}: urgency");
+    assert_eq!(d.reasons_json(), r#"["DRAFT"]"#, "{name}: reasons_json");
+}
+
+#[test]
+fn i7_others_draft_with_no_involvement_is_waiting_draft() {
+    let f = fx().draft();
+    assert_draft_waiting("uninvolved", &f);
+    assert_eq!(f.run().my_role, Role::None);
+    let mentioned = fx().draft().part("tom", "MENTIONED", false);
+    assert_draft_waiting("mentioned", &mentioned);
+}
+
+#[test]
+fn i7_each_reviewer_trigger_needs_me_unless_the_pr_is_someone_elses_draft() {
+    for (name, t) in reviewer_triggers() {
+        // Control: the same PR, not a draft, needs me.
+        let live = t(fx()).run();
+        assert_eq!(live.bucket, Bucket::NeedsMe, "{name}: control");
+        // As alice's draft it is WAITING / DRAFT, though I stay a reviewer.
+        let f = t(fx().draft());
+        assert_draft_waiting(name, &f);
+        assert_eq!(f.run().my_role, Role::Reviewer, "{name}: role");
+    }
+}
+
+#[test]
+fn i7_author_triggers_on_someone_elses_draft_never_need_me() {
+    for (name, t) in author_triggers() {
+        // Control: on my own non-draft PR it needs me.
+        let mine = t(fx().mine()).run();
+        assert_eq!(mine.bucket, Bucket::NeedsMe, "{name}: control");
+        // On alice's draft, alone and with a review request of me.
+        assert_draft_waiting(name, &t(fx().draft()));
+        assert_draft_waiting(name, &t(fx().draft().requested()));
+    }
+}
+
+#[test]
+fn i7_both_triggers_on_my_pr_need_me_but_not_on_someone_elses_draft() {
+    // Control: as author and reviewer of my own PR, these need me.
+    let both = fx().mine().requested().ci("FAILURE").run();
+    assert_eq!(both.my_role, Role::Both);
+    assert_eq!(both.bucket, Bucket::NeedsMe);
+    // The same signals on alice's draft: WAITING / DRAFT.
+    assert_draft_waiting(
+        "both signals, alice's draft",
+        &fx().draft().requested().ci("FAILURE"),
+    );
+}
+
+#[test]
+fn i7_no_combination_of_triggers_makes_someone_elses_draft_need_me() {
+    let all: Vec<Trigger> = reviewer_triggers()
+        .into_iter()
+        .chain(author_triggers())
+        .collect();
+    for mask in 0u32..(1 << all.len()) {
+        let mut f = fx().draft();
+        let mut names = Vec::new();
+        for (i, (name, t)) in all.iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                f = t(f);
+                names.push(*name);
+            }
+        }
+        assert_draft_waiting(&format!("draft + [{}]", names.join(", ")), &f);
+    }
+}
