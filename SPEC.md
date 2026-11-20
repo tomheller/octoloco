@@ -121,3 +121,4 @@ Write each requirement as one row under its section, in this format. The fence k
 - N6 [approved, aim] A clean install reaches a working inbox after onboarding; a 24h soak shows no leaks or rate-limit exhaustion. | gate: review
 - N7 [approved, aim] Indexes and query plans keep list queries fast at 200+ PRs. | gate: review
 - N8 [approved, aim] Should auto-update be built in v1, or deferred until after Linux packaging?
+- N9 [draft, aim] A tray popover window shows the Needs-me count and the top five items. | gate: review
