@@ -12,7 +12,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::discovery::is_github_login;
+use super::discovery::{is_account_login, is_github_login};
 use super::{Db, DbError, DbResult};
 
 /// GitHub host of the single v1 account.
@@ -35,12 +35,15 @@ fn check_login(login: &str) -> DbResult<()> {
 }
 
 /// The account id for `me` on github.com, created (lower-cased) if absent.
+/// `me` may be an Enterprise Managed User login (D8).
 /// An existing row is matched case-insensitively and left as it is.
 fn ensure_account(conn: &Connection, me: &str) -> DbResult<i64> {
     if me.trim().is_empty() {
         return Err(DbError::MissingMe);
     }
-    check_login(me)?;
+    if !is_account_login(me) {
+        return Err(DbError::InvalidOrgLogin(me.chars().take(64).collect()));
+    }
     let found: Option<i64> = conn
         .query_row(
             "SELECT id FROM account WHERE host = ?1 AND lower(login) = lower(?2)
