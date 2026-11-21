@@ -19,7 +19,9 @@ use crate::db::Db;
 use crate::events::TauriSink;
 use crate::gh::client::RealGhClient;
 use crate::settings::{self, Settings};
-use crate::sync::scheduler::{Clock, Refused, Scheduler, SyncRunner, SystemClock, Trigger};
+use crate::sync::scheduler::{
+    Clock, Refused, Scheduler, SnoozeWaker, SyncRunner, SystemClock, Trigger,
+};
 
 /// What a trigger did. Being refused is an outcome, not an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -150,6 +152,10 @@ where
     I: Fn() -> Duration,
     F: FnOnce(BoxedSync),
 {
+    // Every tick wakes expired snoozes (I12) first, whether or not a sync
+    // is due, running or paused. A failed wake is logged by the scheduler
+    // and never stops the driver.
+    let _ = sched.tick();
     sched.set_base_interval(read());
     let fired = if sched.next_due().is_some_and(|due| due <= clock.now()) {
         Some(start(Arc::clone(sched), Trigger::Interval, spawn).await)
@@ -231,6 +237,18 @@ impl SyncRunner for AppSyncRunner {
         .await;
         Ok(())
     }
+}
+
+/// Builds a scheduler with the system-clock snooze waker on `db` attached,
+/// so every [`interval_tick`] wakes expired snoozes (I12). The app builds
+/// its scheduler here.
+pub fn new_app_scheduler<C: Clock, R: SyncRunner>(
+    clock: C,
+    runner: R,
+    interval: Duration,
+    db: &Arc<Db>,
+) -> Scheduler<C, R> {
+    Scheduler::new(clock, runner, interval).with_snooze_waker(SnoozeWaker::system(Arc::clone(db)))
 }
 
 /// The scheduler the app manages as state.

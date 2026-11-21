@@ -447,3 +447,192 @@ async fn focus_lost_starts_nothing() {
     tokio::task::yield_now().await;
     assert_eq!(r.runs(), 0);
 }
+
+// --- I12 (#144): the production interval tick wakes expired snoozes on every pass ---
+
+const SNOOZED_PR: &str = "PR_kwDOWakeTick0001";
+const LATER_PR: &str = "PR_kwDOWakeTick0002";
+/// Long past by the system wall clock the app's waker reads.
+const PAST: &str = "2020-01-01T00:00:00Z";
+/// Far ahead of it.
+const FUTURE: &str = "2099-01-01T00:00:00Z";
+
+fn snooze_until(db: &Db, pr: &str, until: &str) {
+    db.write(|c| crate::inbox::disposition::snooze(c, pr, until).map(|_| ()))
+        .unwrap();
+}
+
+fn disposition_of(db: &Db, pr: &str) -> (String, Option<String>) {
+    db.read(|c| {
+        Ok(c.query_row(
+            "SELECT disposition, snoozed_until FROM pr_local_state WHERE pr_id = ?1",
+            [pr],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    })
+    .unwrap()
+}
+
+fn woken(db: &Db, pr: &str) -> bool {
+    disposition_of(db, pr) == ("INBOX".to_string(), None)
+}
+
+/// The app's scheduler (built as `start_sync` builds it) over a fake clock
+/// and runner.
+fn app_sched(r: &FakeRunner, base: Duration, db: &Arc<Db>) -> TestSched {
+    Arc::new(new_app_scheduler(r.clock.clone(), r.clone(), base, db))
+}
+
+#[tokio::test]
+async fn wake_interval_tick_wakes_an_expired_snooze_when_no_sync_is_due() {
+    let t = temp_db("wake-not-due");
+    let clock = FakeClock::default();
+    let r = FakeRunner {
+        clock: clock.clone(),
+        ..Default::default()
+    };
+    let s = app_sched(&r, Duration::from_secs(60), &t.db);
+    let read = || Duration::from_secs(60);
+    // A first tick syncs; then the interval is not due for 60s.
+    let (fired, _) = interval_tick(&s, &clock, &read, tokio_spawn).await;
+    assert_eq!(fired, Some(TriggerOutcome::Started));
+    until_idle(&s).await;
+
+    snooze_until(&t.db, SNOOZED_PR, PAST);
+    snooze_until(&t.db, LATER_PR, FUTURE);
+    clock.advance(Duration::from_secs(1));
+    let (fired, _) = interval_tick(&s, &clock, &read, tokio_spawn).await;
+    assert_eq!(fired, None, "no sync was due");
+    assert!(
+        woken(&t.db, SNOOZED_PR),
+        "{:?}",
+        disposition_of(&t.db, SNOOZED_PR)
+    );
+    assert_eq!(
+        disposition_of(&t.db, LATER_PR),
+        ("SNOOZED".to_string(), Some(FUTURE.to_string()))
+    );
+    assert_eq!(r.runs(), 1, "the wake started no sync");
+}
+
+#[tokio::test]
+async fn wake_interval_tick_wakes_while_a_sync_is_running() {
+    let t = temp_db("wake-running");
+    let clock = FakeClock::default();
+    let r = FakeRunner::held(&clock);
+    let s = app_sched(&r, Duration::from_secs(60), &t.db);
+    assert_eq!(
+        refresh_with(Some(Arc::clone(&s)), tokio_spawn).await,
+        TriggerOutcome::Started
+    );
+    entered(&r).await;
+    snooze_until(&t.db, SNOOZED_PR, PAST);
+    clock.advance(Duration::from_secs(61));
+    let read = || Duration::from_secs(60);
+    let (fired, _) = interval_tick(&s, &clock, &read, tokio_spawn).await;
+    assert_eq!(fired, Some(TriggerOutcome::AlreadyRunning));
+    assert!(woken(&t.db, SNOOZED_PR), "woken while the sync still runs");
+    r.release.notify_one();
+    until_idle(&s).await;
+    assert_eq!(r.runs(), 1);
+}
+
+#[tokio::test]
+async fn wake_runs_on_every_pass_of_the_interval_loop() {
+    let t = temp_db("wake-loop");
+    set_interval_setting(&t.db, 60);
+    let clock = FakeClock::default();
+    let r = FakeRunner {
+        clock: clock.clone(),
+        ..Default::default()
+    };
+    let s = app_sched(&r, Duration::from_secs(60), &t.db);
+    // Each sleep snoozes a fresh PR into the past; the next pass wakes it.
+    let db = Arc::clone(&t.db);
+    let n = Arc::new(AtomicU64::new(0));
+    let seen = Arc::clone(&n);
+    let sleeper = FakeSleeper {
+        clock: clock.clone(),
+        until: 100,
+        slept: Arc::new(Mutex::new(Vec::new())),
+        hook: move |_| {
+            let i = seen.fetch_add(1, Ordering::SeqCst);
+            snooze_until(&db, &format!("PR_kwDOWakeLoop{i:04}"), PAST);
+        },
+    };
+    let reader = Arc::clone(&t.db);
+    run_interval(
+        s,
+        Arc::new(clock),
+        move || read_interval(&reader),
+        sleeper,
+        tokio_spawn,
+    )
+    .await;
+    // The last hook's PR is snoozed after the final pass; all before it woke.
+    let passes = n.load(Ordering::SeqCst);
+    assert!(passes >= 3, "{passes}");
+    for i in 0..passes - 1 {
+        assert!(woken(&t.db, &format!("PR_kwDOWakeLoop{i:04}")), "pass {i}");
+    }
+}
+
+#[tokio::test]
+async fn wake_failure_does_not_stop_the_interval_loop() {
+    let t = temp_db("wake-fails");
+    set_interval_setting(&t.db, 60);
+    // Every wake now fails: its table is gone.
+    t.db.write(|c| {
+        c.execute_batch("DROP TABLE pr_local_state")?;
+        Ok(())
+    })
+    .unwrap();
+    let clock = FakeClock::default();
+    let r = FakeRunner {
+        clock: clock.clone(),
+        ..Default::default()
+    };
+    let s = app_sched(&r, Duration::from_secs(60), &t.db);
+    assert!(matches!(s.tick(), Some(Err(_))), "the wake does fail");
+    let slept = Arc::new(Mutex::new(Vec::new()));
+    let sleeper = FakeSleeper {
+        clock: clock.clone(),
+        until: 200,
+        slept: Arc::clone(&slept),
+        hook: |_| {},
+    };
+    let reader = Arc::clone(&t.db);
+    run_interval(
+        s,
+        Arc::new(clock),
+        move || read_interval(&reader),
+        sleeper,
+        tokio_spawn,
+    )
+    .await;
+    // The loop kept ticking and syncing on schedule.
+    assert_eq!(r.starts(), vec![0, 60, 120, 180]);
+    assert!(slept.lock().unwrap().len() > 4);
+}
+
+#[test]
+fn wake_the_app_scheduler_carries_the_snooze_waker() {
+    let t = temp_db("wake-app");
+    let r = FakeRunner::default();
+    let app = new_app_scheduler(r.clock.clone(), r.clone(), Duration::from_secs(60), &t.db);
+    snooze_until(&t.db, SNOOZED_PR, PAST);
+    assert_eq!(
+        app.tick().map(Result::ok),
+        Some(Some(vec![SNOOZED_PR.to_string()]))
+    );
+    assert!(woken(&t.db, SNOOZED_PR));
+    // A bare scheduler has no waker: the helper is what attaches it.
+    let bare = Scheduler::new(r.clock.clone(), r.clone(), Duration::from_secs(60));
+    assert!(bare.tick().is_none());
+    // And start_sync builds the app's scheduler through the helper.
+    let lib = include_str!("../lib.rs");
+    assert!(
+        lib.contains("new_app_scheduler("),
+        "start_sync bypasses new_app_scheduler"
+    );
+}
