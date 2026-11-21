@@ -1,11 +1,16 @@
 //! Sync scheduler (S8, S10): single-flight starts from interval, focus and
 //! manual triggers, with back-off from rate-limit samples. The clock and the
 //! sync itself are injected, so tests never sleep and never call gh.
+//!
+//! Every driver tick also wakes expired snoozes (I12) through
+//! [`Scheduler::tick`], whether or not a sync runs that tick.
 
+use crate::db::{Db, DbError, DbResult};
 use crate::gh::check::RateSample;
+use crate::inbox::wake_expired_snoozes;
 use std::future::Future;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// What asked for a sync.
@@ -108,6 +113,48 @@ impl Clock for SystemClock {
     }
 }
 
+/// Wall-clock time source for snooze wake-ups (I12), injected so tests
+/// control it. Separate from [`Clock`], which is monotonic and does not
+/// say what time it is.
+pub trait WallClock: Send + Sync {
+    /// The current UTC time as `YYYY-MM-DDTHH:MM:SS[.fff]Z`.
+    fn now_ts(&self) -> String;
+}
+
+/// Real wall clock: the system's UTC time.
+pub struct SystemWallClock;
+
+impl WallClock for SystemWallClock {
+    fn now_ts(&self) -> String {
+        crate::db::writers::now_iso()
+    }
+}
+
+/// Wakes expired snoozes (I12) on the writer connection, at the time its
+/// wall clock reads.
+pub struct SnoozeWaker {
+    db: Arc<Db>,
+    clock: Arc<dyn WallClock>,
+}
+
+impl SnoozeWaker {
+    pub fn new(db: Arc<Db>, clock: Arc<dyn WallClock>) -> Self {
+        Self { db, clock }
+    }
+
+    /// A waker on the system wall clock.
+    pub fn system(db: Arc<Db>) -> Self {
+        Self::new(db, Arc::new(SystemWallClock))
+    }
+
+    /// Runs [`wake_expired_snoozes`] at the current wall-clock time;
+    /// returns the woken PR ids.
+    pub fn wake(&self) -> DbResult<Vec<String>> {
+        let now = self.clock.now_ts();
+        self.db.write(|c| wake_expired_snoozes(c, &now))
+    }
+}
+
 /// Runs one sync (in the app: `sync::discovery`). Injected so tests use a
 /// fake.
 pub trait SyncRunner: Send + Sync {
@@ -127,6 +174,7 @@ pub struct Scheduler<C: Clock, R: SyncRunner> {
     runner: R,
     running: AtomicBool,
     state: Mutex<State>,
+    waker: Option<SnoozeWaker>,
 }
 
 /// Clears the running flag on drop, so an error or a panic in the sync
@@ -150,7 +198,28 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
                 last_start: None,
                 backoff: Backoff::Normal,
             }),
+            waker: None,
         }
+    }
+
+    /// Attaches the snooze waker [`Scheduler::tick`] runs (I12).
+    pub fn with_snooze_waker(mut self, waker: SnoozeWaker) -> Self {
+        self.waker = Some(waker);
+        self
+    }
+
+    /// One driver tick's sync-independent work: wakes expired snoozes at
+    /// the current wall-clock time (I12), whether or not a sync is due,
+    /// running or paused. Never blocks on a sync and never fails the tick:
+    /// a wake error is logged and returned for the caller to ignore.
+    /// `None` when no waker is attached.
+    pub fn tick(&self) -> Option<Result<Vec<String>, DbError>> {
+        let waker = self.waker.as_ref()?;
+        let out = waker.wake();
+        if let Err(e) = &out {
+            tracing::warn!(error = %e, "snooze wake-up failed; tick continues");
+        }
+        Some(out)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
