@@ -19,6 +19,8 @@ mod disposition_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]
+mod resurface_tests;
+#[cfg(test)]
 mod stale_tests;
 
 pub use derive::{Bucket, Derived, Me, Reason, Role, derive};
