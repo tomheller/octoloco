@@ -281,7 +281,7 @@ fn upsert_pr(tx: &Transaction, repo_id: i64, p: &PrRow, fetched_at: &str) -> DbR
              base_ref = excluded.base_ref, review_decision = excluded.review_decision,
              mergeable = excluded.mergeable, merge_state_status = excluded.merge_state_status,
              ci_state = excluded.ci_state, additions = excluded.additions,
-             deletions = excluded.deletions, changed_files = excluded.changed_files,
+             deletions = excluded.deletions, changed_files = COALESCE(excluded.changed_files, pull_request.changed_files),
              created_at = excluded.created_at, remote_updated_at = excluded.remote_updated_at,
              closed_at = excluded.closed_at, merged_at = excluded.merged_at,
              summary_fetched_at = excluded.summary_fetched_at",

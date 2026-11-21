@@ -788,3 +788,42 @@ fn s7_c3_schema_refuses_logins_outside_the_alphabet() {
     )
     .unwrap();
 }
+
+fn stored_total(conn: &Connection) -> Option<i64> {
+    conn.query_row(
+        "SELECT changed_files FROM pull_request WHERE node_id = 'PR1'",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+#[test]
+fn u9_upsert_without_changed_files_keeps_the_stored_total() {
+    let conn = open_in_memory().unwrap();
+    seed_org(&conn);
+    upsert_discovery(&conn, 1, &batch(), T1).unwrap();
+    assert_eq!(stored_total(&conn), Some(3));
+    conn.execute(
+        "UPDATE pull_request SET changed_files = 250 WHERE node_id = 'PR1'",
+        [],
+    )
+    .unwrap();
+    let mut b = batch();
+    for p in &mut b.prs {
+        p.changed_files = None;
+    }
+    upsert_discovery(&conn, 1, &b, T2).unwrap();
+    assert_eq!(stored_total(&conn), Some(250));
+}
+
+#[test]
+fn u9_upsert_with_changed_files_replaces_the_stored_total() {
+    let conn = open_in_memory().unwrap();
+    seed_org(&conn);
+    upsert_discovery(&conn, 1, &batch(), T1).unwrap();
+    let mut b = batch();
+    b.prs[0].changed_files = Some(42);
+    upsert_discovery(&conn, 1, &b, T2).unwrap();
+    assert_eq!(stored_total(&conn), Some(42));
+}

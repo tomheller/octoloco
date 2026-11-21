@@ -169,3 +169,128 @@ fn deleting_the_pull_request_cascades_its_files() {
     assert!(load_pr_files(&conn, "PR1").unwrap().is_empty());
     assert_eq!(load_pr_files(&conn, "PR2").unwrap().len(), 1);
 }
+
+#[test]
+fn store_in_commits_and_rolls_back_with_the_callers_transaction() {
+    let mut conn = open_in_memory().unwrap();
+    seed(&conn);
+    let keep = vec![file("keep", 1, 2, "modified")];
+    store_pr_files(&mut conn, "PR1", &keep).unwrap();
+
+    // Dropped transaction: the files and the other write both roll back.
+    {
+        let tx = conn.transaction().unwrap();
+        store_pr_files_in(&tx, "PR1", &[file("gone", 9, 9, "added")]).unwrap();
+        tx.execute(
+            "UPDATE pull_request SET title = 'changed' WHERE node_id = 'PR1'",
+            [],
+        )
+        .unwrap();
+    }
+    assert_eq!(load_pr_files(&conn, "PR1").unwrap(), keep);
+    let title: String = conn
+        .query_row(
+            "SELECT title FROM pull_request WHERE node_id='PR1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(title, "one");
+
+    // Committed transaction: both land together.
+    let new = vec![file("a", 1, 1, "added"), file("b", 2, 2, "removed")];
+    let tx = conn.transaction().unwrap();
+    store_pr_files_in(&tx, "PR1", &new).unwrap();
+    tx.execute(
+        "UPDATE pull_request SET title = 'changed' WHERE node_id = 'PR1'",
+        [],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    assert_eq!(load_pr_files(&conn, "PR1").unwrap(), new);
+    let title: String = conn
+        .query_row(
+            "SELECT title FROM pull_request WHERE node_id='PR1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(title, "changed");
+}
+
+#[test]
+fn store_in_refuses_like_store_and_writes_nothing() {
+    let mut conn = open_in_memory().unwrap();
+    seed(&conn);
+    let keep = vec![file("keep", 1, 2, "modified")];
+    store_pr_files(&mut conn, "PR1", &keep).unwrap();
+    assert!(matches!(
+        store_pr_files_in(&conn, "PR1", &[file("x", 1, 1, "weird")]),
+        Err(DbError::InvalidPrFile {
+            field: "status",
+            ..
+        })
+    ));
+    assert!(matches!(
+        store_pr_files_in(&conn, "bad id", &[]),
+        Err(DbError::InvalidPrFile { field: "pr_id", .. })
+    ));
+    assert!(matches!(
+        store_pr_files_in(&conn, "NOPE", &[file("x", 1, 1, "added")]),
+        Err(DbError::UnknownPr(_))
+    ));
+    assert_eq!(load_pr_files(&conn, "PR1").unwrap(), keep);
+}
+
+#[test]
+fn set_total_sets_only_changed_files() {
+    let conn = open_in_memory().unwrap();
+    seed(&conn);
+    let row = |c: &Connection| -> String {
+        c.query_row(
+            "SELECT group_concat(node_id||title||state||remote_updated_at||
+               ifnull(additions,'')||ifnull(deletions,''),'|') FROM pull_request",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let total = |c: &Connection, pr: &str| -> Option<i64> {
+        c.query_row(
+            "SELECT changed_files FROM pull_request WHERE node_id = ?1",
+            [pr],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let before = row(&conn);
+    set_pr_files_total(&conn, "PR1", 250).unwrap();
+    assert_eq!(total(&conn, "PR1"), Some(250));
+    assert_eq!(total(&conn, "PR2"), None);
+    assert_eq!(row(&conn), before);
+    set_pr_files_total(&conn, "PR1", 7).unwrap();
+    assert_eq!(total(&conn, "PR1"), Some(7));
+}
+
+#[test]
+fn set_total_refuses_bad_pr_id_and_ignores_unknown_pr() {
+    let conn = open_in_memory().unwrap();
+    seed(&conn);
+    assert!(matches!(
+        set_pr_files_total(&conn, "bad id", 1),
+        Err(DbError::InvalidPrFile { field: "pr_id", .. })
+    ));
+    assert!(matches!(
+        set_pr_files_total(&conn, "PR1", u64::MAX),
+        Err(DbError::InvalidPrFile { field: "total", .. })
+    ));
+    set_pr_files_total(&conn, "NOPE", 5).unwrap();
+    let n: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM pull_request WHERE changed_files IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 0);
+}
