@@ -16,6 +16,7 @@
   import Reviewers from "./detail/Reviewers.svelte";
   import ReviewThreads from "./detail/ReviewThreads.svelte";
   import Checks from "./detail/Checks.svelte";
+  import FilesChanged from "./detail/FilesChanged.svelte";
   import { openExternal, type OpenUrl } from "../opener";
 
   let {
@@ -90,8 +91,10 @@
       <Reviewers participants={detail.summary.participants} reviews={detail.reviews} />
       <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />
       <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />
-      <!-- Later sections go here, each its own component under ./detail/
-           wrapped in DetailSection: Files changed (item 124). -->
+      <FilesChanged files={detail.files} total={detail.files_total ?? null} truncated={detail.files_truncated} />
+      <!-- Every U9 section is in place: Overview, Activity timeline, Reviewers,
+           Review threads, Checks, Files changed. A new section is its own
+           component under ./detail/ wrapped in DetailSection. -->
     {/if}
   {:else}
     <p class="empty">Select a pull request and press Enter to open it here.</p>
