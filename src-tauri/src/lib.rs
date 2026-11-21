@@ -97,8 +97,8 @@ pub fn init_logging(log_dir: &std::path::Path) -> std::io::Result<std::path::Pat
 fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     use commands::sync::{GhDetailSyncer, GhOrgSyncer, GhSweepSyncer, SweepPhase};
     use commands::triggers::{
-        AppScheduler, AppSyncRunner, SharedClock, TokioSleeper, app_spawner, read_interval,
-        run_interval,
+        AppScheduler, AppSyncRunner, SharedClock, TokioSleeper, app_spawner, new_app_scheduler,
+        read_interval, run_interval,
     };
 
     let dir = app.path().app_data_dir()?;
@@ -119,11 +119,10 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         },
     };
     let interval: Duration = read_interval(&db);
-    let sched: Arc<AppScheduler> = Arc::new(sync::scheduler::Scheduler::new(
-        clock.clone(),
-        runner,
-        interval,
-    ));
+    // The scheduler carries the snooze waker, so every tick wakes expired
+    // snoozes without waiting for a sync (I12).
+    let sched: Arc<AppScheduler> =
+        Arc::new(new_app_scheduler(clock.clone(), runner, interval, &db));
     app.manage(Arc::clone(&db));
     app.manage(Arc::clone(&sched));
     tauri::async_runtime::spawn(run_interval(
