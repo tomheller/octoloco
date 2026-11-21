@@ -15,6 +15,7 @@
   import Overview from "./detail/Overview.svelte";
   import Reviewers from "./detail/Reviewers.svelte";
   import ReviewThreads from "./detail/ReviewThreads.svelte";
+  import Checks from "./detail/Checks.svelte";
   import { openExternal, type OpenUrl } from "../opener";
 
   let {
@@ -88,8 +89,9 @@
       <ActivityTimeline events={detail.events} reviews={detail.reviews} />
       <Reviewers participants={detail.summary.participants} reviews={detail.reviews} />
       <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />
+      <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />
       <!-- Later sections go here, each its own component under ./detail/
-           wrapped in DetailSection: Checks (item 119), Files changed (item 124). -->
+           wrapped in DetailSection: Files changed (item 124). -->
     {/if}
   {:else}
     <p class="empty">Select a pull request and press Enter to open it here.</p>
