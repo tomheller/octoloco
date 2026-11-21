@@ -58,6 +58,14 @@ fn check_row(f: &PrFileRow) -> DbResult<()> {
 /// refused as `path`.
 pub fn store_pr_files(conn: &mut Connection, pr_id: &str, files: &[PrFileRow]) -> DbResult<()> {
     check_pr(pr_id)?;
+    check_files(files)?;
+    let tx = conn.transaction()?;
+    store_pr_files_in(&tx, pr_id, files)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn check_files(files: &[PrFileRow]) -> DbResult<()> {
     let mut seen = std::collections::HashSet::new();
     for f in files {
         check_row(f)?;
@@ -65,8 +73,17 @@ pub fn store_pr_files(conn: &mut Connection, pr_id: &str, files: &[PrFileRow]) -
             return Err(refuse("path", "listed twice"));
         }
     }
-    let tx = conn.transaction()?;
-    let known = tx
+    Ok(())
+}
+
+/// [`store_pr_files`] without its own transaction, for a caller that already
+/// holds one: the same checks (all before any write), the same unknown-PR
+/// refusal and the same delete-then-insert. The writes commit or roll back
+/// with the caller's transaction.
+pub fn store_pr_files_in(conn: &Connection, pr_id: &str, files: &[PrFileRow]) -> DbResult<()> {
+    check_pr(pr_id)?;
+    check_files(files)?;
+    let known = conn
         .query_row(
             "SELECT 1 FROM pull_request WHERE node_id = ?1",
             [pr_id],
@@ -77,17 +94,27 @@ pub fn store_pr_files(conn: &mut Connection, pr_id: &str, files: &[PrFileRow]) -
     if !known {
         return Err(DbError::UnknownPr(pr_id.to_string()));
     }
-    tx.execute("DELETE FROM pr_file WHERE pr_id = ?1", [pr_id])?;
-    {
-        let mut ins = tx.prepare(
-            "INSERT INTO pr_file (pr_id, path, additions, deletions, status)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-        )?;
-        for f in files {
-            ins.execute(params![pr_id, f.path, f.additions, f.deletions, f.status])?;
-        }
+    conn.execute("DELETE FROM pr_file WHERE pr_id = ?1", [pr_id])?;
+    let mut ins = conn.prepare(
+        "INSERT INTO pr_file (pr_id, path, additions, deletions, status)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for f in files {
+        ins.execute(params![pr_id, f.path, f.additions, f.deletions, f.status])?;
     }
-    tx.commit()?;
+    Ok(())
+}
+
+/// Sets `pull_request.changed_files` for `pr_id` to `total` and nothing else.
+/// A PR that is not stored is left alone (no row changes, no error). A total
+/// above `i64::MAX` is refused as `total`.
+pub fn set_pr_files_total(conn: &Connection, pr_id: &str, total: u64) -> DbResult<()> {
+    check_pr(pr_id)?;
+    let total = i64::try_from(total).map_err(|_| refuse("total", "too large"))?;
+    conn.execute(
+        "UPDATE pull_request SET changed_files = ?2 WHERE node_id = ?1",
+        params![pr_id, total],
+    )?;
     Ok(())
 }
 
