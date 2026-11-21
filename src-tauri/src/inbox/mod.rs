@@ -20,6 +20,8 @@ mod disposition_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]
+mod resurface_tests;
+#[cfg(test)]
 mod snooze_tests;
 #[cfg(test)]
 mod stale_tests;
