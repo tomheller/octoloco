@@ -65,6 +65,23 @@ become `src/example_N.ts`, and URLs point at `example-org/example-repo`.
 Timestamps, check names, review states and the overall shape are kept.
 The sanitized PR ids are the ones `detail_tests.rs` asks for.
 
+The `files` node of each PR in `detail_batch.json` (`totalCount` and
+`nodes { path additions deletions changeType }`) was ADDED BY HAND after
+the recording, when the query began asking for changed files; it uses the
+same sanitized `src/example_N.ts` paths. Re-record to replace it.
+
+## PR changed files (U9)
+
+`detail_files.json` and `detail_files_truncated.json` were WRITTEN BY HAND
+to GitHub's response shape, NOT recorded live. Each answers
+`detail::batch_query(1)` for one fake `PR_kwDOExAmPlEf1lEs...` id (the ones
+`detail_files_tests.rs` asks for). `detail_files.json` has six files, one
+per `PatchStatus` change type, with `totalCount: 6`.
+`detail_files_truncated.json` has one full page of `MAX_FILES` (100) files
+and `totalCount: 312`, so the parser reports the list as truncated.
+To record live, use the PR detail batch steps above with `batch_query(1)`
+and one PR id, then sanitize the same way.
+
 ## PR closure state by node id (S4, S11)
 
 **`closure_batch.json` was WRITTEN BY HAND to GitHub's response shape. It

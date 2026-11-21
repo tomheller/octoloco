@@ -12,6 +12,8 @@ pub mod closure;
 mod closure_tests;
 pub mod detail;
 #[cfg(test)]
+mod detail_files_tests;
+#[cfg(test)]
 mod detail_tests;
 pub mod discovery;
 #[cfg(test)]

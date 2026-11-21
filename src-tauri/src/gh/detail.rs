@@ -9,9 +9,13 @@ use serde_json::Value;
 use std::collections::HashSet;
 
 /// Most PRs fetched by one query. Per PR the query asks for at most
-/// 50 reviews, 50 threads x 20 comments, 50 comments, 100 checks and 100
-/// timeline items, so a batch stays far below GitHub's node limit.
+/// 50 reviews, 50 threads x 20 comments, 50 comments, 100 checks, 100
+/// changed files and 100 timeline items, so a batch stays far below GitHub's node limit.
 pub const MAX_BATCH: usize = 10;
+
+/// Most changed files fetched per PR: one page, GitHub's page maximum.
+/// A PR with more files reports its `files_total`, never a second page.
+pub const MAX_FILES: usize = 100;
 
 /// Upper bound on node id length; real ids are a few dozen bytes.
 pub const NODE_ID_MAX_LEN: usize = 128;
@@ -43,6 +47,7 @@ author { __typename login } commit { oid } } } \
 reviewThreads(first: 50) { nodes { id path line isResolved isOutdated \
 comments(first: 20) { nodes { id bodyText url createdAt author { __typename login } } } } } \
 comments(first: 50) { nodes { id bodyText url createdAt author { __typename login } } } \
+files(first: 100) { totalCount nodes { path additions deletions changeType } } \
 commits(last: 1) { nodes { commit { oid statusCheckRollup { \
 contexts(first: 100) { nodes { __typename \
 ... on CheckRun { id name status conclusion detailsUrl completedAt } } } } } } } \
@@ -116,6 +121,42 @@ pub enum ReviewState {
     Commented,
     Dismissed,
     Pending,
+}
+
+/// How a file changed in a PR, as GitHub's `PatchStatus` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ChangeType {
+    Added,
+    Deleted,
+    Modified,
+    Renamed,
+    Copied,
+    Changed,
+}
+
+impl ChangeType {
+    /// The status word the `pr_file` table stores for this change.
+    pub fn as_status(self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::Deleted => "removed",
+            Self::Modified => "modified",
+            Self::Renamed => "renamed",
+            Self::Copied => "copied",
+            Self::Changed => "changed",
+        }
+    }
+}
+
+/// One changed file of a PR.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangedFile {
+    pub path: String,
+    pub additions: u64,
+    pub deletions: u64,
+    pub change_type: ChangeType,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,6 +236,18 @@ pub struct PrDetail {
     /// Check runs on the head commit (status contexts are not check runs).
     pub check_runs: Vec<CheckRun>,
     pub events: Vec<TimelineEvent>,
+    /// At most `MAX_FILES` changed files, in GitHub's order.
+    pub files: Vec<ChangedFile>,
+    /// How many files the PR changes in all; above `files.len()` when the
+    /// list was truncated to one page.
+    pub files_total: u64,
+}
+
+impl PrDetail {
+    /// True when the PR changes more files than `files` holds.
+    pub fn files_truncated(&self) -> bool {
+        self.files_total > self.files.len() as u64
+    }
 }
 
 // Wire shapes. List entries are non-optional: a null entry is a Parse
@@ -212,6 +265,12 @@ fn node_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 #[derive(Deserialize)]
 struct Nodes<T> {
     nodes: Vec<T>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireFiles {
+    total_count: u64,
+    nodes: Vec<ChangedFile>,
 }
 #[derive(Deserialize)]
 struct WireActor {
@@ -370,6 +429,7 @@ struct WirePr {
     reviews: Nodes<WireReview>,
     review_threads: Nodes<WireThread>,
     comments: Nodes<WireComment>,
+    files: WireFiles,
     commits: Nodes<WirePrCommit>,
     timeline_items: Nodes<WireTimelineItem>,
 }
@@ -468,6 +528,8 @@ impl From<WirePr> for PrDetail {
                 .into_iter()
                 .map(TimelineEvent::from)
                 .collect(),
+            files: w.files.nodes,
+            files_total: w.files.total_count,
         }
     }
 }
@@ -479,7 +541,8 @@ fn parse_err<T>(msg: String) -> Result<T, GhError> {
 /// Parse a batch response for `ids` (in request order) into one `PrDetail`
 /// per id. A GraphQL `errors` array is `GraphQl`; a missing `data` object,
 /// a missing or null alias, an alias whose PR id differs from the one asked
-/// for, an unexpected extra alias, or any wrong shape is `Parse`.
+/// for, a missing, null or inconsistent `files` node, an unexpected extra
+/// alias, or any wrong shape is `Parse`.
 pub fn parse_batch(ids: &[&str], v: &Value) -> Result<Vec<PrDetail>, GhError> {
     if let Some(errs) = v.get("errors").and_then(Value::as_array) {
         return Err(GhError::GraphQl(
@@ -504,6 +567,10 @@ pub fn parse_batch(ids: &[&str], v: &Value) -> Result<Vec<PrDetail>, GhError> {
         let pr = WirePr::deserialize(node).map_err(|e| GhError::Parse(format!("{a}: {e}")))?;
         if pr.id != *id {
             return parse_err(format!("{a} holds PR {} but {id} was asked for", pr.id));
+        }
+        let (rows, total) = (pr.files.nodes.len(), pr.files.total_count);
+        if rows > MAX_FILES || total < rows as u64 {
+            return parse_err(format!("{a}: {rows} file rows but totalCount {total}"));
         }
         out.push(PrDetail::from(pr));
     }

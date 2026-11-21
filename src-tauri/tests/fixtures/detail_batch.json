@@ -156,6 +156,29 @@
           }
         ]
       },
+      "files": {
+        "totalCount": 3,
+        "nodes": [
+          {
+            "path": "src/example_1.ts",
+            "additions": 42,
+            "deletions": 7,
+            "changeType": "MODIFIED"
+          },
+          {
+            "path": "src/example_2.ts",
+            "additions": 12,
+            "deletions": 0,
+            "changeType": "ADDED"
+          },
+          {
+            "path": "src/example_3.ts",
+            "additions": 3,
+            "deletions": 3,
+            "changeType": "MODIFIED"
+          }
+        ]
+      },
       "commits": {
         "nodes": [
           {
@@ -646,6 +669,17 @@
               "__typename": "Bot",
               "login": "example-triage-bot"
             }
+          }
+        ]
+      },
+      "files": {
+        "totalCount": 1,
+        "nodes": [
+          {
+            "path": "src/example_4.ts",
+            "additions": 1,
+            "deletions": 1,
+            "changeType": "MODIFIED"
           }
         ]
       },
