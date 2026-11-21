@@ -135,12 +135,14 @@ pub fn sync_events() -> Events {
     collect_events![SyncProgress, SyncDone]
 }
 
-/// Every typed event the app emits: the sync events plus `gh://status`.
+/// Every typed event the app emits: the sync events, `gh://status` and
+/// `orgs://refreshed`.
 pub fn app_events() -> Events {
     collect_events![
         SyncProgress,
         SyncDone,
-        crate::commands::gh_status::GhStatusChanged
+        crate::commands::gh_status::GhStatusChanged,
+        crate::commands::orgs::OrgsRefreshed
     ]
 }
 

@@ -30,8 +30,9 @@ export const commands = {
 	/**  Returns every stored org with its enabled flag (database only). */
 	listOrgs: (options?: InvokeOptions) => __TAURI_INVOKE<Org[]>("list_orgs", undefined, options),
 	/**
-	 *  Fetches the viewer's orgs from GitHub and stores them; new orgs start
-	 *  disabled.
+	 *  Starts fetching the viewer's orgs from GitHub in the background and
+	 *  returns the orgs stored so far at once. When the fetch has stored the
+	 *  orgs (new ones disabled), `orgs://refreshed` announces it.
 	 */
 	refreshOrgs: (options?: InvokeOptions) => __TAURI_INVOKE<Org[]>("refresh_orgs", undefined, options),
 	/**  Enables or disables syncing of one stored org. */
@@ -62,6 +63,7 @@ export const commands = {
 /** Events */
 export const events = {
 	ghStatus: makeEvent<GhStatusChanged_Serialize, GhStatusChanged_Deserialize>("gh://status"),
+	orgsRefreshed: makeEvent<OrgsRefreshed_Serialize, OrgsRefreshed_Deserialize>("orgs://refreshed"),
 	syncDone: makeEvent<SyncDone_Serialize, SyncDone_Deserialize>("sync://done"),
 	syncProgress: makeEvent<SyncProgress_Serialize, SyncProgress_Deserialize>("sync://progress"),
 };
@@ -361,6 +363,35 @@ export type OrgsError = "GhMissing" | "NotAuthenticated" | "RateLimited" | "Netw
 "AmbiguousOrg" | 
 /**  Reading or writing the local database failed. */
 "Database";
+
+/**
+ *  `orgs://refreshed`: a background org refresh finished. Carries only
+ *  whether it succeeded and, if not, its typed code; the UI re-reads the
+ *  orgs with `list_orgs`.
+ */
+export type OrgsRefreshed = OrgsRefreshed_Serialize | OrgsRefreshed_Deserialize;
+
+/**
+ *  `orgs://refreshed`: a background org refresh finished. Carries only
+ *  whether it succeeded and, if not, its typed code; the UI re-reads the
+ *  orgs with `list_orgs`.
+ */
+export type OrgsRefreshed_Deserialize = {
+	ok: boolean,
+	/**  `None` when the refresh succeeded. */
+	error?: OrgsError | null,
+};
+
+/**
+ *  `orgs://refreshed`: a background org refresh finished. Carries only
+ *  whether it succeeded and, if not, its typed code; the UI re-reads the
+ *  orgs with `list_orgs`.
+ */
+export type OrgsRefreshed_Serialize = {
+	ok: boolean,
+	/**  `None` when the refresh succeeded. */
+	error: OrgsError | null,
+};
 
 /**  One person or team involved in the PR, and how. */
 export type Participant = {

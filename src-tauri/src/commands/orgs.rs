@@ -2,20 +2,27 @@
 //!
 //! Only enabled orgs are synced, and the user picks them from the viewer's
 //! orgs. `list_orgs` answers from the local database only. `refresh_orgs`
-//! makes exactly two allow-listed gh reads (`api user` for the viewer's
-//! login, then `api user/orgs` pages) and stores the orgs through
-//! `Db::upsert_viewer_orgs`, which inserts new orgs disabled and keeps the
-//! flag of existing ones. `set_org_enabled` toggles one stored org.
-//! Failures come back as typed codes only, never raw text.
+//! returns at once with the stored orgs and runs no gh in the request path
+//! (R4): a background task runs [`refresh_orgs_with`], which makes exactly
+//! two allow-listed gh reads (`api user` for the viewer's login, then
+//! `api user/orgs` pages) and stores the orgs through
+//! `Db::upsert_viewer_orgs` (new orgs disabled, existing flags kept), then
+//! emits `orgs://refreshed` with success or a typed error code.
+//! `set_org_enabled` toggles one stored org. Failures come back as typed
+//! codes only, never raw text.
 
+use std::future::Future;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
 use tauri::State;
+use tauri_specta::Event;
 
+use crate::commands::triggers::{BoxedSync, app_spawner};
 use crate::db::{Db, DbError, orgs::OrgRow};
+use crate::events::{EventSink, TauriSink};
 use crate::gh::{
     client::{GhClient, RealGhClient},
     error::GhError,
@@ -133,6 +140,58 @@ pub async fn refresh_orgs_with<C: GhClient + OrgsClient>(
     list_orgs_with(db, gh)
 }
 
+/// `orgs://refreshed`: a background org refresh finished. Carries only
+/// whether it succeeded and, if not, its typed code; the UI re-reads the
+/// orgs with `list_orgs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
+#[tauri_specta(event_name = "orgs://refreshed")]
+pub struct OrgsRefreshed {
+    pub ok: bool,
+    /// `None` when the refresh succeeded.
+    pub error: Option<OrgsError>,
+}
+
+impl OrgsRefreshed {
+    /// The event for a finished refresh.
+    pub fn from_result<T>(r: &Result<T, OrgsError>) -> Self {
+        Self {
+            ok: r.is_ok(),
+            error: r.as_ref().err().copied(),
+        }
+    }
+}
+
+/// Hands `refresh` (a [`refresh_orgs_with`] run) to `spawn` without
+/// polling it, so no gh runs in the request path. The spawned task awaits
+/// it and emits `orgs://refreshed` to `sink`.
+pub fn refresh_in_background<Fut, S, F>(refresh: Fut, sink: S, spawn: F)
+where
+    Fut: Future<Output = Result<Vec<Org>, OrgsError>> + Send + 'static,
+    S: EventSink + Send + 'static,
+    F: FnOnce(BoxedSync),
+{
+    spawn(Box::pin(async move {
+        let result = refresh.await;
+        sink.emit(&OrgsRefreshed::from_result(&result));
+    }));
+}
+
+/// The body of `refresh_orgs`: starts the background refresh on `db`, then
+/// returns the orgs already stored (database only).
+pub fn start_refresh_orgs<S, F>(db: &Arc<Db>, sink: S, spawn: F) -> Result<Vec<Org>, OrgsError>
+where
+    S: EventSink + Send + 'static,
+    F: FnOnce(BoxedSync),
+{
+    let bg = Arc::clone(db);
+    refresh_in_background(
+        async move { refresh_orgs_with(&bg, &RealGhClient).await },
+        sink,
+        spawn,
+    );
+    list_orgs_with(db, &RealGhClient)
+}
+
 /// Sets `enabled` on one stored org (matched case-insensitively).
 pub fn set_org_enabled_with(db: &Db, login: &str, enabled: bool) -> Result<(), OrgsError> {
     db.set_org_enabled(login, enabled).map_err(db_err)
@@ -145,12 +204,13 @@ pub fn list_orgs(db: State<'_, Arc<Db>>) -> Result<Vec<Org>, OrgsError> {
     list_orgs_with(&db, &RealGhClient)
 }
 
-/// Fetches the viewer's orgs from GitHub and stores them; new orgs start
-/// disabled.
+/// Starts fetching the viewer's orgs from GitHub in the background and
+/// returns the orgs stored so far at once. When the fetch has stored the
+/// orgs (new ones disabled), `orgs://refreshed` announces it.
 #[tauri::command]
 #[specta::specta]
-pub async fn refresh_orgs(db: State<'_, Arc<Db>>) -> Result<Vec<Org>, OrgsError> {
-    refresh_orgs_with(&db, &RealGhClient).await
+pub fn refresh_orgs(app: tauri::AppHandle, db: State<'_, Arc<Db>>) -> Result<Vec<Org>, OrgsError> {
+    start_refresh_orgs(&db, TauriSink(app), app_spawner())
 }
 
 /// Enables or disables syncing of one stored org.
@@ -167,3 +227,7 @@ pub fn set_org_enabled(
 #[cfg(test)]
 #[path = "orgs_tests.rs"]
 mod orgs_tests;
+
+#[cfg(test)]
+#[path = "orgs_refresh_tests.rs"]
+mod orgs_refresh_tests;
