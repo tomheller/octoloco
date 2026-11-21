@@ -16,6 +16,11 @@
 //!   caller's `pr_derived` recompute. A failing batch (gh or DB) rolls back
 //!   only itself; the other batches are still fetched and stored, and the
 //!   failed PRs stay selected for the next run.
+//! * Changed files (U9): each PR's fetched files replace its `pr_file` rows
+//!   and its `files_total` is stored as `pull_request.changed_files`, in the
+//!   same transaction as its other detail. A truncated list (more files than
+//!   one page) stores the page it got; readers see it is truncated because
+//!   `changed_files` exceeds the stored rows. Truncation never fails a run.
 //!
 //! Read-only against GitHub (only `GhClient::graphql` detail queries), no
 //! shell strings, and nothing here logs.
@@ -28,10 +33,12 @@ use crate::db::detail::{
     CheckRunRow, CommentRow, DetailBatch, EventRow, PrDetail as DetailRow, ReviewRow, ThreadRow,
     store_detail_then,
 };
+use crate::db::pr_files::{PrFileRow, set_pr_files_total, store_pr_files_in};
 use crate::db::{Db, DbError, DbResult};
 use crate::gh::client::GhClient;
 use crate::gh::detail::{
-    Actor, Comment, EventKind, MAX_BATCH, PrDetail, ReviewState, fetch_batch, node_id_ok,
+    Actor, ChangedFile, Comment, EventKind, MAX_BATCH, PrDetail, ReviewState, fetch_batch,
+    node_id_ok,
 };
 use crate::gh::error::GhError;
 
@@ -126,6 +133,30 @@ pub(crate) fn record_versions(tx: &Transaction, prs: &[PrDetail], now: &str) -> 
             p.head_sha.to_ascii_lowercase(),
             p.updated_at
         ])?;
+    }
+    Ok(())
+}
+
+/// The `pr_file` row for one fetched file. Line counts above `u32::MAX`
+/// saturate.
+pub fn file_row(f: &ChangedFile) -> PrFileRow {
+    PrFileRow {
+        path: f.path.clone(),
+        additions: u32::try_from(f.additions).unwrap_or(u32::MAX),
+        deletions: u32::try_from(f.deletions).unwrap_or(u32::MAX),
+        status: f.change_type.as_status().into(),
+    }
+}
+
+/// U9: replaces each PR's stored files with the fetched page and stores
+/// its total file count. Runs inside the batch's transaction, so the files
+/// commit or roll back with the PR's other detail. A truncated page is
+/// stored as is.
+pub(crate) fn store_files(tx: &Transaction, prs: &[PrDetail]) -> DbResult<()> {
+    for p in prs {
+        let rows: Vec<PrFileRow> = p.files.iter().map(file_row).collect();
+        store_pr_files_in(tx, &p.node_id, &rows)?;
+        set_pr_files_total(tx, &p.node_id, p.files_total)?;
     }
     Ok(())
 }
@@ -225,7 +256,8 @@ pub fn to_rows(p: &PrDetail) -> DetailRow {
 }
 
 /// Fetches and stores one batch in one transaction (S14): detail rows, then
-/// the recorded versions and `recompute` in the after-hook, then commit.
+/// the changed files (U9), the recorded versions and `recompute` in the
+/// after-hook, then commit.
 async fn sync_batch<C, R>(
     c: &C,
     db: &Db,
@@ -244,6 +276,7 @@ where
     };
     db.write(|conn| {
         store_detail_then(conn, &batch, now, |tx, stored| {
+            store_files(tx, &fetched)?;
             record_versions(tx, &fetched, now)?;
             recompute(tx, stored)
         })
