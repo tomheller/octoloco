@@ -21,6 +21,7 @@
   import type { Bucket, InboxRow } from "../bindings";
   import type { Keymap } from "../keyboard/keymap";
   import InboxDetail from "./InboxDetail.svelte";
+  import ReviewSession from "./ReviewSession.svelte";
   import VirtualList from "./VirtualList.svelte";
   import { ciGlyph, diffParts, formatAge, reviewGlyph } from "./rowMeta";
   import { inboxErrorMessage, type InboxScreenState } from "./screen";
@@ -62,6 +63,8 @@
   let selectedId = $state<string | null>(null);
   let openedId = $state<string | null>(null);
   let openedSnapshot = $state<InboxRow | null>(null);
+  /** The focused review session replaces the list while true (U21). */
+  let reviewing = $state(false);
   let measured = $state(0);
   let listEl: HTMLElement | undefined = $state();
   let list: { moveFocusBy(delta: number): void; selectFocused(): void } | undefined = $state();
@@ -97,6 +100,8 @@
     for (const r of rowByKey.values()) if (r.node_id === openedId) return r;
     return openedSnapshot;
   });
+  /** Needs-me rows the screen already loaded; the only input to a session. */
+  const needsMe = $derived(inbox.data?.rows.NeedsMe ?? []);
   const error = $derived(inbox.status === "error" ? inboxErrorMessage(inbox.error) : null);
   const vh = $derived(viewportHeight ?? (measured > 0 ? measured : FALLBACK_VIEWPORT));
 
@@ -109,6 +114,16 @@
     selectedId = id;
     openedId = id;
     openedSnapshot = rowByKey.get(key) ?? null;
+    onopen(id);
+  }
+
+  /** A session landing on a PR opens it in the detail pane like a row select. */
+  function onsessionselect(id: string) {
+    const r = needsMe.find((n) => n.node_id === id);
+    if (!r) return;
+    selectedId = id;
+    openedId = id;
+    openedSnapshot = r;
     onopen(id);
   }
 
@@ -152,6 +167,9 @@
         {:else}
           <p class="headline zero" data-testid="inbox-headline" data-kind="inbox-zero">{vm.headline.title}</p>
         {/if}
+        {#if needsMe.length > 0 && !reviewing}
+          <button type="button" class="review-btn" onclick={() => (reviewing = true)}>Review session</button>
+        {/if}
       {/if}
     </div>
 
@@ -168,6 +186,11 @@
 
     {#if inbox.status === "loading" && !inbox.data}
       <p class="loading" role="status" data-testid="inbox-loading">Loading your inbox…</p>
+    {:else if vm && reviewing}
+      <div class="session">
+        <ReviewSession rows={needsMe} onselect={onsessionselect} />
+        <button type="button" class="close-btn" onclick={() => (reviewing = false)}>Close</button>
+      </div>
     {:else if vm}
       <div class="list" bind:this={listEl}>
         <VirtualList
@@ -284,6 +307,25 @@
     font: var(--t-count);
     letter-spacing: -0.03em;
     color: var(--text);
+  }
+  .review-btn,
+  .close-btn {
+    margin-left: auto;
+    padding: var(--s-1) var(--s-3);
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-sm);
+    background: none;
+    font: var(--t-label);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .close-btn {
+    margin: var(--s-3) 0 0;
+  }
+  .session {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
   }
   .banner {
     display: flex;
