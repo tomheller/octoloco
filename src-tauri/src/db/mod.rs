@@ -27,6 +27,7 @@ mod local_state_tests;
 mod migrations_tests;
 pub mod notes;
 pub mod orgs;
+pub mod reminders;
 #[cfg(test)]
 mod queries_tests;
 pub mod sync_state;
@@ -129,6 +130,7 @@ pub fn migrations() -> Migrations<'static> {
         )),
         M::up(include_str!("../../migrations/0007_gh_status.sql")),
         M::up(include_str!("../../migrations/0008_pr_notes_checklist.sql")),
+        M::up(include_str!("../../migrations/0009_pr_reminder.sql")),
     ])
 }
 

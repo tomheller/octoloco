@@ -86,7 +86,7 @@ fn foreign_keys_are_enforced() {
 #[test]
 fn latest_version_covers_all_migrations() {
     let conn = open_in_memory().unwrap();
-    assert_eq!(version(&conn), 8);
+    assert_eq!(version(&conn), 9);
 }
 
 #[test]
