@@ -13,6 +13,7 @@ use specta::Type;
 use tauri::State;
 
 use crate::db::detail::{self, CheckRunRow, CommentRow, EventRow, ReviewRow, ThreadRow};
+use crate::db::pr_files::{PrFileRow, load_pr_files};
 use crate::db::{Db, DbError};
 
 /// Why `get_pr_detail` failed. Codes only: never the requested id.
@@ -127,6 +128,39 @@ pub struct PrDetailView {
     pub comments: Vec<Comment>,
     pub check_runs: Vec<CheckRun>,
     pub events: Vec<Event>,
+    /// The PR's stored changed files, ordered by path (empty when none).
+    pub files: Vec<PrFile>,
+    /// How many files GitHub says the PR changes (`None` when unknown).
+    pub files_total: Option<u32>,
+    /// True when GitHub reports more changed files than are stored, so the
+    /// list is a prefix; false when the total is unknown.
+    pub files_truncated: bool,
+}
+
+/// One changed file of a PR.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct PrFile {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
+    /// added, modified, removed, renamed, copied or changed.
+    pub status: String,
+}
+
+impl From<PrFileRow> for PrFile {
+    fn from(f: PrFileRow) -> Self {
+        Self {
+            path: f.path,
+            additions: f.additions,
+            deletions: f.deletions,
+            status: f.status,
+        }
+    }
+}
+
+/// Whether `total` reports more files than the `stored` count.
+pub fn files_truncated(total: Option<u32>, stored: usize) -> bool {
+    total.is_some_and(|t| usize::try_from(t).unwrap_or(usize::MAX) > stored)
 }
 
 fn small<T: TryFrom<i64>>(n: i64) -> Result<T, DetailError> {
@@ -274,14 +308,26 @@ pub fn get_pr_detail_with(db: &Db, pr_id: &str) -> Result<PrDetailView, DetailEr
             let Some(s) = summary(c, pr_id)? else {
                 return Ok(None);
             };
-            Ok(detail::load_detail(c, pr_id)?.map(|d| (s, d)))
+            let Some(d) = detail::load_detail(c, pr_id)? else {
+                return Ok(None);
+            };
+            let total: Option<i64> = c.query_row(
+                "SELECT changed_files FROM pull_request WHERE node_id = ?1",
+                [pr_id],
+                |r| r.get(0),
+            )?;
+            Ok(Some((s, d, load_pr_files(c, pr_id)?, total)))
         })
         .map_err(|_| DetailError::Database)?;
-    let Some(((mut summary, number), d)) = read else {
+    let Some(((mut summary, number), d, files, total)) = read else {
         return Err(DetailError::NotFound);
     };
     summary.number = small(number)?;
+    let files_total = total.map(small).transpose()?;
     Ok(PrDetailView {
+        files_truncated: files_truncated(files_total, files.len()),
+        files_total,
+        files: files.into_iter().map(PrFile::from).collect(),
         summary,
         reviews: d.reviews.into_iter().map(Review::from).collect(),
         threads: d
@@ -305,3 +351,7 @@ pub fn get_pr_detail(db: State<'_, Arc<Db>>, pr_id: String) -> Result<PrDetailVi
 #[cfg(test)]
 #[path = "detail_tests.rs"]
 mod detail_tests;
+
+#[cfg(test)]
+#[path = "detail_files_tests.rs"]
+mod detail_files_tests;
