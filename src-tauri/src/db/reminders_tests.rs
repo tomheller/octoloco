@@ -52,7 +52,10 @@ fn set_then_get_round_trips_per_pr() {
     set_pr_reminder(&conn, "PR1", DUE, AT).unwrap();
     set_pr_reminder(&conn, "PR2", DUE2, AT).unwrap();
     assert_eq!(get_pr_reminder(&conn, "PR1").unwrap().as_deref(), Some(DUE));
-    assert_eq!(get_pr_reminder(&conn, "PR2").unwrap().as_deref(), Some(DUE2));
+    assert_eq!(
+        get_pr_reminder(&conn, "PR2").unwrap().as_deref(),
+        Some(DUE2)
+    );
 }
 
 #[test]
@@ -60,11 +63,16 @@ fn setting_again_replaces_the_value() {
     let conn = open_in_memory().unwrap();
     set_pr_reminder(&conn, "PR1", DUE, AT).unwrap();
     set_pr_reminder(&conn, "PR1", DUE2, "2026-11-21T10:00:00Z").unwrap();
-    assert_eq!(get_pr_reminder(&conn, "PR1").unwrap().as_deref(), Some(DUE2));
+    assert_eq!(
+        get_pr_reminder(&conn, "PR1").unwrap().as_deref(),
+        Some(DUE2)
+    );
     let (n, at): (i64, String) = conn
-        .query_row("SELECT count(*), max(updated_at) FROM pr_reminder", [], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
+        .query_row(
+            "SELECT count(*), max(updated_at) FROM pr_reminder",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .unwrap();
     assert_eq!((n, at.as_str()), (1, "2026-11-21T10:00:00Z"));
 }
@@ -77,7 +85,10 @@ fn clear_removes_and_is_a_no_op_when_none() {
     set_pr_reminder(&conn, "PR2", DUE2, AT).unwrap();
     clear_pr_reminder(&conn, "PR1").unwrap();
     assert_eq!(get_pr_reminder(&conn, "PR1").unwrap(), None);
-    assert_eq!(get_pr_reminder(&conn, "PR2").unwrap().as_deref(), Some(DUE2));
+    assert_eq!(
+        get_pr_reminder(&conn, "PR2").unwrap().as_deref(),
+        Some(DUE2)
+    );
 }
 
 #[test]
@@ -89,11 +100,17 @@ fn refusals_name_the_field_and_write_nothing() {
     ));
     assert!(matches!(
         set_pr_reminder(&conn, "PR1", "tomorrow", AT),
-        Err(DbError::InvalidLocalState { field: "due_at", .. })
+        Err(DbError::InvalidLocalState {
+            field: "due_at",
+            ..
+        })
     ));
     assert!(matches!(
         set_pr_reminder(&conn, "PR1", DUE, "now"),
-        Err(DbError::InvalidLocalState { field: "updated_at", .. })
+        Err(DbError::InvalidLocalState {
+            field: "updated_at",
+            ..
+        })
     ));
     assert!(matches!(
         clear_pr_reminder(&conn, "bad id"),

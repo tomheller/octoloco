@@ -27,9 +27,9 @@ mod local_state_tests;
 mod migrations_tests;
 pub mod notes;
 pub mod orgs;
-pub mod reminders;
 #[cfg(test)]
 mod queries_tests;
+pub mod reminders;
 pub mod sync_state;
 pub mod viewed;
 #[cfg(test)]
