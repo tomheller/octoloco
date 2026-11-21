@@ -107,6 +107,8 @@ pub struct FakeGh {
     pub remote: Mutex<HashMap<String, (String, String)>>,
     pub gh_fail: HashSet<String>,
     pub bad_row: HashSet<String>,
+    /// Per-PR `files` node: (totalCount, nodes); absent means no files.
+    pub files: Mutex<HashMap<String, (u64, Vec<Value>)>>,
     calls: Mutex<Vec<Vec<String>>>,
 }
 
@@ -123,6 +125,17 @@ impl FakeGh {
             .lock()
             .unwrap()
             .insert(pr_id(n), (updated.into(), head.into()));
+    }
+    /// Sets PR `n`'s remote files: `total` files in all, of which `page`
+    /// (path, additions, deletions, GitHub change type) are returned.
+    pub fn set_files(&self, n: u64, total: u64, page: &[(&str, u64, u64, &str)]) {
+        let nodes = page
+            .iter()
+            .map(|&(path, a, d, t)| {
+                json!({"path": path, "additions": a, "deletions": d, "changeType": t})
+            })
+            .collect();
+        self.files.lock().unwrap().insert(pr_id(n), (total, nodes));
     }
     /// Ids of every gh call so far, one Vec per call, in call order.
     pub fn calls(&self) -> Vec<Vec<String>> {
@@ -142,6 +155,13 @@ impl FakeGh {
         } else {
             format!("https://github.com/acme/widgets/pull/1#c-{id}")
         };
+        let (total, nodes) = self
+            .files
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .unwrap_or_default();
         json!({
             "id": id,
             "number": id[id.len() - 4..].parse::<u64>().unwrap(),
@@ -149,7 +169,7 @@ impl FakeGh {
             "headRefOid": head,
             "reviews": {"nodes": []},
             "reviewThreads": {"nodes": []},
-            "files": {"totalCount": 0, "nodes": []},
+            "files": {"totalCount": total, "nodes": nodes},
             "comments": {"nodes": [{
                 "id": format!("IC_{id}"),
                 "bodyText": format!("comment at {updated}"),

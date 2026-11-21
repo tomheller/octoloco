@@ -4,6 +4,8 @@
 
 pub mod detail;
 #[cfg(test)]
+mod detail_files_tests;
+#[cfg(test)]
 mod detail_test_support;
 #[cfg(test)]
 mod detail_tests;
