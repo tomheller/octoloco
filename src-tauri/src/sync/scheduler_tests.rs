@@ -336,3 +336,216 @@ async fn scheduler_applies_backoff_table() {
         }
     }
 }
+
+// --- I12: every tick wakes expired snoozes, with or without a sync ---
+
+mod snooze_tick {
+    use super::*;
+    use crate::db::writers::epoch_to_iso;
+    use crate::db::{Db, DbError};
+    use crate::inbox::disposition::snooze;
+    use std::sync::atomic::AtomicBool;
+
+    /// Wall time at scheduler-clock zero: 2026-11-20T10:00:00Z.
+    const T0: i64 = 1_795_168_800;
+
+    fn at(secs: i64) -> String {
+        epoch_to_iso(T0 + secs)
+    }
+
+    /// Wall clock driven by the same injected [`FakeClock`] as the
+    /// scheduler; `broken` makes it return a non-timestamp.
+    #[derive(Clone)]
+    struct FakeWall {
+        clock: FakeClock,
+        broken: Arc<AtomicBool>,
+    }
+
+    impl WallClock for FakeWall {
+        fn now_ts(&self) -> String {
+            if self.broken.load(Ordering::SeqCst) {
+                return "not a time".into();
+            }
+            let secs = self.clock.now().as_secs();
+            at(i64::try_from(secs).unwrap())
+        }
+    }
+
+    struct Fixture {
+        dir: std::path::PathBuf,
+        db: Arc<Db>,
+        s: Arc<Scheduler<FakeClock, FakeRunner>>,
+        clock: FakeClock,
+        wall: FakeWall,
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn fixture(tag: &str, r: FakeRunner) -> Fixture {
+        let dir = std::env::temp_dir().join(format!(
+            "octoloco-sched-snooze-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Arc::new(Db::open(&dir.join("t.db")).unwrap());
+        let clock = FakeClock::default();
+        let wall = FakeWall {
+            clock: clock.clone(),
+            broken: Arc::default(),
+        };
+        let waker = SnoozeWaker::new(Arc::clone(&db), Arc::new(wall.clone()));
+        let s = Arc::new(Scheduler::new(clock.clone(), r, BASE).with_snooze_waker(waker));
+        Fixture {
+            dir,
+            db,
+            s,
+            clock,
+            wall,
+        }
+    }
+
+    impl Fixture {
+        fn snooze(&self, pr: &str, until: &str) {
+            self.db.write(|c| snooze(c, pr, until)).unwrap();
+        }
+
+        fn state(&self, pr: &str) -> (String, Option<String>) {
+            self.db
+                .read(|c| {
+                    Ok(c.query_row(
+                        "SELECT disposition, snoozed_until FROM pr_local_state WHERE pr_id = ?1",
+                        [pr],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )?)
+                })
+                .unwrap()
+        }
+
+        /// The interval driver's tick: sync-independent work first, then
+        /// the interval trigger when due.
+        async fn drive_tick(&self) -> Option<Result<Result<(), String>, Refused>> {
+            self.s.tick();
+            if self.s.next_due().is_some_and(|d| d <= self.clock.now()) {
+                Some(self.s.trigger(Trigger::Interval).await)
+            } else {
+                None
+            }
+        }
+    }
+
+    /// Runs one tick; the woken ids (panics if the wake failed).
+    fn woken(f: &Fixture) -> Vec<String> {
+        f.s.tick().expect("waker attached").expect("wake succeeded")
+    }
+
+    fn v(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|x| x.to_string()).collect()
+    }
+
+    fn inbox() -> (String, Option<String>) {
+        ("INBOX".into(), None)
+    }
+
+    fn snoozed(until: &str) -> (String, Option<String>) {
+        ("SNOOZED".into(), Some(until.into()))
+    }
+
+    #[tokio::test]
+    async fn tick_wakes_with_current_time_when_no_sync_runs() {
+        let r = FakeRunner::default();
+        let f = fixture("nosync", r.clone());
+        // A sync at t=0, then a snooze that expires 30s later, between syncs.
+        assert_eq!(f.s.trigger(Trigger::Manual).await, Ok(Ok(())));
+        f.snooze("P1", &at(30));
+        f.snooze("P2", &at(120));
+
+        // t=29: not expired yet; no sync is due.
+        f.clock.set(29);
+        assert_eq!(f.drive_tick().await, None);
+        assert_eq!(f.state("P1"), snoozed(&at(30)));
+
+        // t=60: the next tick wakes P1 with no sync running that tick.
+        f.clock.set(60);
+        assert_eq!(f.s.trigger(Trigger::Interval).await, Err(Refused::NotDue));
+        assert_eq!(woken(&f), v(&["P1"]));
+        assert_eq!(f.state("P1"), inbox());
+        assert_eq!(f.state("P2"), snoozed(&at(120)));
+
+        // t=120: the tick passes the clock's current time (exactly the
+        // expiry), still with no sync.
+        f.clock.set(120);
+        assert_eq!(f.drive_tick().await, None);
+        assert_eq!(f.state("P2"), inbox());
+        assert_eq!(r.runs.load(Ordering::SeqCst), 1, "no sync ran on any tick");
+    }
+
+    #[tokio::test]
+    async fn tick_wakes_while_a_sync_runs_and_while_paused() {
+        let r = FakeRunner {
+            hold: true,
+            ..Default::default()
+        };
+        let f = fixture("busy", r.clone());
+        f.snooze("P1", &at(10));
+        f.snooze("P2", &at(20));
+        let s1 = f.s.clone();
+        let held = tokio::spawn(async move { s1.trigger(Trigger::Manual).await });
+        r.entered.notified().await;
+        assert!(f.s.is_running());
+
+        // A sync is running: the tick does not wait for it.
+        f.clock.set(10);
+        assert_eq!(woken(&f), v(&["P1"]));
+        assert_eq!(f.state("P1"), inbox());
+        r.release.notify_one();
+        assert_eq!(held.await.unwrap(), Ok(Ok(())));
+
+        // Rate limits pause syncing: the tick still wakes.
+        f.s.observe_rate_limits(&[sample(0, 5000)]);
+        f.clock.set(1000);
+        assert_eq!(f.drive_tick().await, None);
+        assert_eq!(f.state("P2"), inbox());
+        assert_eq!(r.runs.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn wake_failure_stops_neither_the_tick_nor_a_sync() {
+        let r = FakeRunner::default();
+        let f = fixture("fail", r.clone());
+        f.snooze("P1", &at(5));
+        f.clock.set(10);
+        f.wall.broken.store(true, Ordering::SeqCst);
+
+        // The failed wake is reported, not raised; the due sync still runs.
+        assert!(matches!(
+            f.s.tick(),
+            Some(Err(DbError::InvalidLocalState { field: "now", .. }))
+        ));
+        assert_eq!(f.drive_tick().await, Some(Ok(Ok(()))));
+        assert_eq!(r.runs.load(Ordering::SeqCst), 1);
+        assert_eq!(f.state("P1"), snoozed(&at(5)));
+
+        // The next good tick wakes it.
+        f.wall.broken.store(false, Ordering::SeqCst);
+        assert_eq!(woken(&f), v(&["P1"]));
+        assert_eq!(f.state("P1"), inbox());
+    }
+
+    #[tokio::test]
+    async fn tick_without_a_waker_does_nothing() {
+        let (s, _) = sched(FakeRunner::default());
+        assert!(s.tick().is_none());
+    }
+
+    #[test]
+    fn system_wall_clock_is_a_wake_timestamp() {
+        let ts = SystemWallClock.now_ts();
+        assert_eq!(ts.len(), 20, "{ts}");
+        assert!(ts.ends_with('Z'), "{ts}");
+    }
+}
