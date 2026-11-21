@@ -1,5 +1,5 @@
 <script lang="ts">
-  // PR detail pane (U3 #73; U9 part 2 item 117): the split view next to the list.
+  // PR detail pane (U3 #73; U9 parts 2 and 3, items 117 and 118): the split view next to the list.
   // It reads the PR's stored detail through get_pr_detail and shows it as
   // sections, each its own component under ./detail/. The header always comes
   // from the row first, so the pane renders before the answer and when the
@@ -13,16 +13,22 @@
   import { viewedStore, type ViewedStore } from "../stores/viewed";
   import ActivityTimeline from "./detail/ActivityTimeline.svelte";
   import Overview from "./detail/Overview.svelte";
+  import Reviewers from "./detail/Reviewers.svelte";
+  import ReviewThreads from "./detail/ReviewThreads.svelte";
+  import { openExternal, type OpenUrl } from "../opener";
 
   let {
     row = null,
     viewed = viewedStore,
     load = (prId: string) => tauriApi.getPrDetail(prId),
+    open = openExternal,
   }: {
     row?: InboxRow | null;
     viewed?: ViewedStore;
     /** get_pr_detail through the Api wrapper (App passes its api's). */
     load?: Api["getPrDetail"];
+    /** Opens a URL in the default browser (the opener; tests pass a double). */
+    open?: OpenUrl;
   } = $props();
 
   let detail = $state<PrDetailView | null>(null);
@@ -80,9 +86,10 @@
     {/if}
     {#if detail}
       <ActivityTimeline events={detail.events} reviews={detail.reviews} />
+      <Reviewers participants={detail.summary.participants} reviews={detail.reviews} />
+      <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />
       <!-- Later sections go here, each its own component under ./detail/
-           wrapped in DetailSection: Review threads (item 118), Checks (item 119),
-           Files changed (item 124). -->
+           wrapped in DetailSection: Checks (item 119), Files changed (item 124). -->
     {/if}
   {:else}
     <p class="empty">Select a pull request and press Enter to open it here.</p>
