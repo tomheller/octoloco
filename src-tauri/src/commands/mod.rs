@@ -12,3 +12,6 @@ pub mod sync_status;
 pub mod tray;
 pub mod triggers;
 pub mod viewed;
+
+#[cfg(test)]
+mod opener_tests;

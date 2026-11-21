@@ -58,6 +58,8 @@ pub fn run() {
         .expect("failed to export TypeScript bindings");
 
     tauri::Builder::default()
+        // "Open in browser" (U9): the web side calls plugin:opener|open_url.
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             init_logging(&app.path().app_log_dir()?)?;
