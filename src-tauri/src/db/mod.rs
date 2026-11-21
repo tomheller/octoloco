@@ -27,6 +27,7 @@ mod local_state_tests;
 mod migrations_tests;
 pub mod notes;
 pub mod orgs;
+pub mod pr_files;
 #[cfg(test)]
 mod queries_tests;
 pub mod reminders;
@@ -87,6 +88,13 @@ pub enum DbError {
         field: &'static str,
         why: &'static str,
     },
+    /// A changed-files field failed its check. Names the field and the rule
+    /// only, never the refused value.
+    #[error("pr file {field} refused: {why}")]
+    InvalidPrFile {
+        field: &'static str,
+        why: &'static str,
+    },
     /// A local-state field failed its check. Names the field and the rule
     /// only, never the refused value.
     #[error("local state {field} refused: {why}")]
@@ -131,6 +139,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("../../migrations/0007_gh_status.sql")),
         M::up(include_str!("../../migrations/0008_pr_notes_checklist.sql")),
         M::up(include_str!("../../migrations/0009_pr_reminder.sql")),
+        M::up(include_str!("../../migrations/0010_pr_file.sql")),
     ])
 }
 
