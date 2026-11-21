@@ -78,7 +78,26 @@ export function prSummary(over: Partial<PrSummary_Serialize> = {}): PrSummary_Se
   };
 }
 
+/**
+ * The changed-files fields of a detail answer (U9): no files, total unknown,
+ * not truncated. Built by a function, not written in prDetail's literal,
+ * so the spread below typechecks both before the bindings declare these
+ * fields and after they become required; each call gets its own list.
+ */
+export function detailFilesDefaults() {
+  return { files: [] as never[], files_total: null, files_truncated: false };
+}
+
 /** A get_pr_detail answer with empty detail lists; `over` replaces any field. */
 export function prDetail(over: Partial<PrDetailView_Serialize> = {}): PrDetailView_Serialize {
-  return { summary: prSummary(), reviews: [], threads: [], comments: [], check_runs: [], events: [], ...over };
+  return {
+    summary: prSummary(),
+    reviews: [],
+    threads: [],
+    comments: [],
+    check_runs: [],
+    events: [],
+    ...detailFilesDefaults(),
+    ...over,
+  };
 }
