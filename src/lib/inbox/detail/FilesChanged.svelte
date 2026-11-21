@@ -1,0 +1,87 @@
+<script lang="ts">
+  // Files changed (U9 part 9, item 124): each stored changed file with its
+  // path, +additions and -deletions, and a status word when it was added,
+  // removed, renamed or copied. A truncated list says how many files are not
+  // shown. No diff in v1.
+  import type { PrFile } from "../../bindings";
+  import DetailSection from "./DetailSection.svelte";
+  import { filesView, hiddenNote, statusWord } from "./files";
+
+  let {
+    files = [],
+    total = null,
+    truncated = false,
+  }: { files?: readonly PrFile[]; total?: number | null; truncated?: boolean } = $props();
+
+  const view = $derived(filesView(files, total, truncated));
+  const note = $derived(hiddenNote(view));
+</script>
+
+<DetailSection id="files" title="Files changed">
+  {#if view.files.length}
+    <p class="tally" data-testid="detail-files-tally">
+      {view.files.length} file{view.files.length === 1 ? "" : "s"},
+      <span class="add">+{view.additions}</span> <span class="del">-{view.deletions}</span>
+    </p>
+    <ul class="files" data-testid="detail-files">
+      {#each view.files as f, i (`${i}:${f.path}`)}
+        {@const word = statusWord(f.status)}
+        <li class="file" data-testid="file" data-path={f.path} data-status={f.status}>
+          <span class="path" data-testid="file-path">{f.path}</span>
+          {#if word}<span class="status" data-testid="file-status">{word}</span>{/if}
+          <span class="add" data-testid="file-additions">+{f.additions}</span>
+          <span class="del" data-testid="file-deletions">-{f.deletions}</span>
+        </li>
+      {/each}
+    </ul>
+    {#if note}<p class="note" data-testid="detail-files-hidden" data-hidden={view.hidden ?? ""}>{note}</p>{/if}
+  {:else if note}
+    <p class="none" data-testid="detail-files-hidden" data-hidden={view.hidden ?? ""}>{note}</p>
+  {:else}
+    <p class="none" data-testid="detail-files-empty">No changed files stored for this pull request.</p>
+  {/if}
+</DetailSection>
+
+<style>
+  .tally,
+  .note {
+    margin: 0 0 var(--s-2);
+    font: var(--t-body);
+    color: var(--muted);
+  }
+  .note {
+    margin: var(--s-2) 0 0;
+  }
+  .files {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .file {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s-2);
+    padding: var(--s-1) 0;
+    font: var(--t-mono);
+  }
+  .path {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .status {
+    font: var(--t-chip);
+    color: var(--muted);
+  }
+  .add {
+    color: var(--ok-fg);
+  }
+  .del {
+    color: var(--fail-fg);
+  }
+  .none {
+    margin: 0;
+    color: var(--muted);
+    font: var(--t-body);
+  }
+</style>
