@@ -116,7 +116,7 @@ fn refused_store_leaves_previous_rows_intact() {
         assert_eq!(load_pr_files(&conn, "PR1").unwrap(), keep);
     }
     assert!(matches!(
-        store_pr_files(&mut conn, "bad id", &[good.clone()]),
+        store_pr_files(&mut conn, "bad id", std::slice::from_ref(&good)),
         Err(DbError::InvalidPrFile { field: "pr_id", .. })
     ));
     assert!(matches!(
