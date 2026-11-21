@@ -1,0 +1,73 @@
+{
+  "data": {
+    "p0": {
+      "id": "PR_kwDOExAmPlEf1lEs0000001",
+      "number": 2101,
+      "updatedAt": "2026-11-18T09:30:00Z",
+      "headRefOid": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+      "reviews": {
+        "nodes": []
+      },
+      "reviewThreads": {
+        "nodes": []
+      },
+      "comments": {
+        "nodes": []
+      },
+      "files": {
+        "totalCount": 6,
+        "nodes": [
+          {
+            "path": "src/example_1.ts",
+            "additions": 120,
+            "deletions": 4,
+            "changeType": "MODIFIED"
+          },
+          {
+            "path": "src/example_new.ts",
+            "additions": 58,
+            "deletions": 0,
+            "changeType": "ADDED"
+          },
+          {
+            "path": "src/example_old.ts",
+            "additions": 0,
+            "deletions": 77,
+            "changeType": "DELETED"
+          },
+          {
+            "path": "src/example_moved.ts",
+            "additions": 2,
+            "deletions": 1,
+            "changeType": "RENAMED"
+          },
+          {
+            "path": "src/example_copy.ts",
+            "additions": 0,
+            "deletions": 0,
+            "changeType": "COPIED"
+          },
+          {
+            "path": "scripts/example.sh",
+            "additions": 0,
+            "deletions": 0,
+            "changeType": "CHANGED"
+          }
+        ]
+      },
+      "commits": {
+        "nodes": [
+          {
+            "commit": {
+              "oid": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+              "statusCheckRollup": null
+            }
+          }
+        ]
+      },
+      "timelineItems": {
+        "nodes": []
+      }
+    }
+  }
+}

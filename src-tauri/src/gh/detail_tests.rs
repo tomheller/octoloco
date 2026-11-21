@@ -448,13 +448,14 @@ async fn s11_c2_fixture_client_serves_the_recorded_batch() {
 }
 
 /// A minimal valid PR node, for shapes the recording does not contain.
-fn minimal_pr(id: &str) -> Value {
+pub(super) fn minimal_pr(id: &str) -> Value {
     json!({
         "id": id, "number": 7, "updatedAt": "2026-01-01T00:00:00Z",
         "headRefOid": "abc",
         "reviews": {"nodes": []},
         "reviewThreads": {"nodes": []},
         "comments": {"nodes": []},
+        "files": {"totalCount": 0, "nodes": []},
         "commits": {"nodes": []},
         "timelineItems": {"nodes": []}
     })
