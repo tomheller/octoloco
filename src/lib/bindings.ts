@@ -419,6 +419,15 @@ export type PrDetailView_Deserialize = {
 	comments: Comment_Deserialize[],
 	check_runs: CheckRun_Deserialize[],
 	events: Event_Deserialize[],
+	/**  The PR's stored changed files, ordered by path (empty when none). */
+	files: PrFile[],
+	/**  How many files GitHub says the PR changes (`None` when unknown). */
+	files_total?: number | null,
+	/**
+	 *  True when GitHub reports more changed files than are stored, so the
+	 *  list is a prefix; false when the total is unknown.
+	 */
+	files_truncated: boolean,
 };
 
 /**  A PR's summary and stored detail (output only). */
@@ -430,6 +439,24 @@ export type PrDetailView_Serialize = {
 	comments: Comment_Serialize[],
 	check_runs: CheckRun_Serialize[],
 	events: Event_Serialize[],
+	/**  The PR's stored changed files, ordered by path (empty when none). */
+	files: PrFile[],
+	/**  How many files GitHub says the PR changes (`None` when unknown). */
+	files_total: number | null,
+	/**
+	 *  True when GitHub reports more changed files than are stored, so the
+	 *  list is a prefix; false when the total is unknown.
+	 */
+	files_truncated: boolean,
+};
+
+/**  One changed file of a PR. */
+export type PrFile = {
+	path: string,
+	additions: number,
+	deletions: number,
+	/**  added, modified, removed, renamed, copied or changed. */
+	status: string,
 };
 
 /**  The PR's own stored fields. */
