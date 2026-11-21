@@ -551,3 +551,219 @@ fn i1_c3_69_order_most_recent_update_first_within_urgency() {
             .collect();
     assert_eq!(pinned, ["A_OLD", "Z_PIN"]);
 }
+
+// --- I9, I13 (#109): buckets per filter on a fixture set; counts agree; pinned first ---
+
+/// One PR per case. `(id, repo, state, bucket, urgency)`, then local state.
+/// * N1, N2: Needs me in the inbox; W1 Waiting (highest urgency of its list).
+/// * W2: pinned Waiting. D1: done. D2: done and pinned.
+/// * R1: done, pinned, resurfaced by alice after the watermark.
+/// * R2: done; only my own later event, so it stays done.
+/// * S1: pinned, snoozed into the future. S2: pinned, snooze expired.
+/// * S3: snoozed into the future. C1: closed and pinned. G1: ignored repo.
+fn bucket_fixture() -> Connection {
+    let mut conn = base();
+    let cases: [(&str, i64, &str, &str, i64); 13] = [
+        ("N1", 1, "OPEN", "NEEDS_ME", 30),
+        ("N2", 2, "OPEN", "NEEDS_ME", 20),
+        ("W1", 1, "OPEN", "WAITING", 40),
+        ("W2", 2, "OPEN", "WAITING", 5),
+        ("D1", 1, "OPEN", "NEEDS_ME", 50),
+        ("D2", 2, "OPEN", "WAITING", 3),
+        ("R1", 1, "OPEN", "NEEDS_ME", 0),
+        ("R2", 1, "OPEN", "NEEDS_ME", 45),
+        ("S1", 1, "OPEN", "NEEDS_ME", 7),
+        ("S2", 2, "OPEN", "WAITING", 0),
+        ("S3", 1, "OPEN", "NEEDS_ME", 60),
+        ("C1", 1, "CLOSED", "NEEDS_ME", 70),
+        ("G1", 9, "OPEN", "NEEDS_ME", 80),
+    ];
+    for (n, (id, repo, state, _, _)) in cases.iter().enumerate() {
+        add(
+            &conn,
+            &P {
+                state,
+                ..pr(id, *repo, n as i64 + 1)
+            },
+        );
+    }
+    let ids: Vec<&str> = cases.iter().map(|c| c.0).collect();
+    derive_all(&mut conn, &ids);
+    for (id, _, _, bucket, urgency) in cases {
+        conn.execute(
+            "UPDATE pr_derived SET bucket = ?2, urgency = ?3 WHERE pr_id = ?1",
+            rusqlite::params![id, bucket, urgency],
+        )
+        .unwrap();
+    }
+    conn.execute_batch(
+        "INSERT INTO pr_local_state (pr_id, disposition, pinned, handled_until, snoozed_until) VALUES
+           ('W2', 'INBOX',   1, NULL, NULL),
+           ('D1', 'DONE',    0, '2026-11-10T00:00:00Z', NULL),
+           ('D2', 'DONE',    1, '2026-11-10T00:00:00Z', NULL),
+           ('R1', 'DONE',    1, '2026-11-10T00:00:00Z', NULL),
+           ('R2', 'DONE',    0, '2026-11-10T00:00:00Z', NULL),
+           ('S1', 'SNOOZED', 1, NULL, '2999-01-01T00:00:00Z'),
+           ('S2', 'SNOOZED', 1, NULL, '2000-01-01T00:00:00Z'),
+           ('S3', 'SNOOZED', 0, NULL, '2999-01-01T00:00:00Z'),
+           ('C1', 'INBOX',   1, NULL, NULL),
+           ('G1', 'INBOX',   1, NULL, NULL);
+         INSERT INTO pr_event (id, pr_id, kind, actor_login, occurred_at) VALUES
+           ('e1', 'R1', 'COMMENT', 'alice', '2026-11-11T00:00:00Z'),
+           ('e2', 'R2', 'COMMENT', 'tom',   '2026-11-11T00:00:00Z'),
+           ('e3', 'D1', 'COMMENT', 'alice', '2026-11-10T00:00:00Z');",
+    )
+    .unwrap();
+    conn
+}
+
+fn listed(conn: &mut Connection, bucket: InboxBucket, repo_id: Option<i64>) -> Vec<String> {
+    inbox_list(conn, "tom", &InboxFilter { bucket, repo_id })
+        .unwrap()
+        .into_iter()
+        .map(|i| i.node_id)
+        .collect()
+}
+
+#[test]
+fn i9_each_bucket_lists_the_right_prs_in_order() {
+    let mut conn = bucket_fixture();
+    assert_eq!(
+        listed(&mut conn, InboxBucket::NeedsMe, None),
+        ["R1", "N1", "N2"]
+    );
+    assert_eq!(
+        listed(&mut conn, InboxBucket::Waiting, None),
+        ["W2", "S2", "W1"]
+    );
+    assert_eq!(
+        listed(&mut conn, InboxBucket::Pinned, None),
+        ["S1", "W2", "D2", "R1", "S2"]
+    );
+    assert_eq!(
+        listed(&mut conn, InboxBucket::Done, None),
+        ["D2", "D1", "R2"]
+    );
+}
+
+#[test]
+fn i9_repo_filter_narrows_every_bucket() {
+    let mut conn = bucket_fixture();
+    let want: [(i64, [&[&str]; 4]); 3] = [
+        (1, [&["R1", "N1"], &["S1", "R1"], &["W1"], &["D1", "R2"]]),
+        (2, [&["N2"], &["W2", "D2", "S2"], &["W2", "S2"], &["D2"]]),
+        (9, [&[], &[], &[], &[]]),
+    ];
+    let buckets = [
+        InboxBucket::NeedsMe,
+        InboxBucket::Pinned,
+        InboxBucket::Waiting,
+        InboxBucket::Done,
+    ];
+    for (repo, lists) in want {
+        for (b, expected) in buckets.into_iter().zip(lists) {
+            assert_eq!(
+                listed(&mut conn, b, Some(repo)),
+                expected,
+                "repo {repo} {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn i9_hidden_closed_and_ignored_prs_are_in_no_bucket() {
+    let mut conn = bucket_fixture();
+    let all: Vec<String> = lists(&mut conn).into_iter().flatten().collect();
+    for gone in ["S3", "C1", "G1"] {
+        assert!(!all.contains(&gone.to_string()), "{gone} listed: {all:?}");
+    }
+    // A future snooze shows only under Pinned; an event at the watermark
+    // does not resurface D1; my own later event does not resurface R2.
+    let r = rows(&mut conn);
+    assert!(!r["S1"].visible && !r["D1"].visible && !r["R2"].visible);
+    assert!(r["R1"].visible && r["S2"].visible);
+}
+
+#[test]
+fn i9_counts_agree_with_the_lists_for_every_bucket() {
+    let mut conn = bucket_fixture();
+    let l = lists(&mut conn);
+    let c = inbox_counts(&mut conn, "tom").unwrap();
+    assert_eq!(
+        c,
+        InboxCounts {
+            needs_me: l[0].len(),
+            pinned: l[1].len(),
+            waiting: l[2].len(),
+            done: l[3].len(),
+        }
+    );
+    assert_eq!(
+        c,
+        InboxCounts {
+            needs_me: 3,
+            pinned: 5,
+            waiting: 3,
+            done: 3,
+        }
+    );
+}
+
+#[test]
+fn i9_counts_follow_a_disposition_change() {
+    let mut conn = bucket_fixture();
+    conn.execute(
+        "UPDATE pr_local_state SET disposition = 'DONE', handled_until = '2026-11-12T00:00:00Z'
+         WHERE pr_id = 'W2'",
+        [],
+    )
+    .unwrap();
+    let l = lists(&mut conn);
+    let c = inbox_counts(&mut conn, "tom").unwrap();
+    assert_eq!((c.waiting, c.done, c.pinned), (2, 4, 5));
+    assert_eq!(
+        (l[0].len(), l[1].len(), l[2].len(), l[3].len()),
+        (c.needs_me, c.pinned, c.waiting, c.done)
+    );
+    assert_eq!(l[3], ["W2", "D2", "D1", "R2"]);
+}
+
+#[test]
+fn i13_pinned_sorts_first_whatever_its_disposition() {
+    let mut conn = bucket_fixture();
+    // Resurfaced DONE (R1, urgency 0) tops Needs me over higher urgency.
+    assert_eq!(listed(&mut conn, InboxBucket::NeedsMe, None)[0], "R1");
+    // INBOX (W2) and expired SNOOZED (S2) pins top Waiting over W1 (40).
+    assert_eq!(
+        listed(&mut conn, InboxBucket::Waiting, None)[..2],
+        ["W2", "S2"]
+    );
+    // Pinned DONE (D2, urgency 3) tops Done over D1 (50) and R2 (45).
+    assert_eq!(listed(&mut conn, InboxBucket::Done, None)[0], "D2");
+    let r = rows(&mut conn);
+    assert_eq!(
+        [
+            &r["R1"].disposition,
+            &r["S2"].disposition,
+            &r["D2"].disposition,
+            &r["W2"].disposition
+        ],
+        ["DONE", "SNOOZED", "DONE", "INBOX"]
+    );
+}
+
+#[test]
+fn i13_unpinning_drops_a_pr_back_to_its_urgency_place() {
+    let mut conn = bucket_fixture();
+    conn.execute(
+        "UPDATE pr_local_state SET pinned = 0 WHERE pr_id = 'R1'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        listed(&mut conn, InboxBucket::NeedsMe, None),
+        ["N1", "N2", "R1"]
+    );
+    assert!(!listed(&mut conn, InboxBucket::Pinned, None).contains(&"R1".to_string()));
+}

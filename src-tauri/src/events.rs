@@ -135,6 +135,15 @@ pub fn sync_events() -> Events {
     collect_events![SyncProgress, SyncDone]
 }
 
+/// Every typed event the app emits: the sync events plus `gh://status`.
+pub fn app_events() -> Events {
+    collect_events![
+        SyncProgress,
+        SyncDone,
+        crate::commands::gh_status::GhStatusChanged
+    ]
+}
+
 /// Where events go. The app emits through Tauri; tests record.
 pub trait EventSink {
     fn emit<E: Event + Serialize + Clone>(&self, event: &E);

@@ -1,14 +1,63 @@
 <script lang="ts">
-  // Detail slot placeholder (U3; #73): the PR's title and url as text. The
-  // real detail pane is a later item; this only proves the slot opens.
-  // Focusing the pane marks the PR viewed (U11; #89): last_viewed_at and,
+  // PR detail pane (U3 #73; U9 parts 2 and 3, items 117 and 118): the split view next to the list.
+  // It reads the PR's stored detail through get_pr_detail and shows it as
+  // sections, each its own component under ./detail/. The header always comes
+  // from the row first, so the pane renders before the answer and when the
+  // command fails (NotFound or Database).
+  // Focusing the pane marks the PR viewed (U11; #89, #95): last_viewed_at and,
   // when the row carries one, the head sha as last_viewed_sha. The row's
-  // stored head_sha and last_viewed_sha (#95) are exposed so newCommitsSince
-  // can count from the last view.
-  import type { InboxRow } from "../bindings";
+  // stored head_sha and last_viewed_sha are exposed so newCommitsSince can
+  // count from the last view.
+  import { tauriApi, type Api } from "../api";
+  import type { InboxRow, PrDetailView } from "../bindings";
   import { viewedStore, type ViewedStore } from "../stores/viewed";
+  import ActivityTimeline from "./detail/ActivityTimeline.svelte";
+  import Overview from "./detail/Overview.svelte";
+  import Reviewers from "./detail/Reviewers.svelte";
+  import ReviewThreads from "./detail/ReviewThreads.svelte";
+  import Checks from "./detail/Checks.svelte";
+  import { openExternal, type OpenUrl } from "../opener";
 
-  let { row = null, viewed = viewedStore }: { row?: InboxRow | null; viewed?: ViewedStore } = $props();
+  let {
+    row = null,
+    viewed = viewedStore,
+    load = (prId: string) => tauriApi.getPrDetail(prId),
+    open = openExternal,
+  }: {
+    row?: InboxRow | null;
+    viewed?: ViewedStore;
+    /** get_pr_detail through the Api wrapper (App passes its api's). */
+    load?: Api["getPrDetail"];
+    /** Opens a URL in the default browser (the opener; tests pass a double). */
+    open?: OpenUrl;
+  } = $props();
+
+  let detail = $state<PrDetailView | null>(null);
+  /** The failure code ("NotFound", "Database" or "Unknown"), or null. */
+  let failure = $state<string | null>(null);
+
+  const prId = $derived(row?.node_id ?? null);
+
+  $effect(() => {
+    const id = prId;
+    detail = null;
+    failure = null;
+    if (id === null) return;
+    let live = true;
+    (async () => {
+      try {
+        const r = await load(id);
+        if (!live) return;
+        if ("ok" in r && r.ok?.summary?.node_id === id) detail = r.ok;
+        else failure = "error" in r ? r.error : "NotFound";
+      } catch {
+        if (live) failure = "Unknown";
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  });
 
   function onfocusin() {
     if (!row) return;
@@ -23,13 +72,27 @@
   data-id={row?.node_id ?? ""}
   data-head-sha={row?.head_sha ?? ""}
   data-last-viewed-sha={row?.last_viewed_sha ?? ""}
+  data-detail={detail ? "loaded" : failure ? "failed" : row ? "loading" : "empty"}
   tabindex="-1"
   {onfocusin}
 >
   {#if row}
-    <p class="ref">{row.repo_full_name}#{row.number}</p>
-    <h2 data-testid="detail-title">{row.title}</h2>
-    <p class="url" data-testid="detail-url">{row.url}</p>
+    <Overview {row} summary={detail?.summary ?? null} />
+    {#if failure}
+      <p class="note" data-testid="detail-error" data-code={failure}>
+        {failure === "NotFound"
+          ? "No stored detail for this pull request yet; it appears after the next sync."
+          : "Stored detail could not be read; the inbox stays usable."}
+      </p>
+    {/if}
+    {#if detail}
+      <ActivityTimeline events={detail.events} reviews={detail.reviews} />
+      <Reviewers participants={detail.summary.participants} reviews={detail.reviews} />
+      <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />
+      <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />
+      <!-- Later sections go here, each its own component under ./detail/
+           wrapped in DetailSection: Files changed (item 124). -->
+    {/if}
   {:else}
     <p class="empty">Select a pull request and press Enter to open it here.</p>
   {/if}
@@ -40,25 +103,16 @@
     box-sizing: border-box;
     outline: none;
     min-width: 0;
+    overflow-y: auto;
     padding: var(--s-5) var(--s-6);
     background: var(--surface);
     border-left: 1px solid var(--border);
     color: var(--text);
   }
-  h2 {
-    margin: 0 0 var(--s-2);
-    font: var(--t-title);
-  }
-  .ref {
-    margin: 0 0 var(--s-1);
-    font: var(--t-mono);
+  .note {
+    margin: 0 0 var(--s-4);
+    font: var(--t-body);
     color: var(--muted);
-  }
-  .url {
-    margin: 0;
-    font: var(--t-mono);
-    color: var(--text-2);
-    overflow-wrap: anywhere;
   }
   .empty {
     margin: 0;

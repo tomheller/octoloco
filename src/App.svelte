@@ -183,6 +183,6 @@
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else}
-    <Inbox inbox={$inbox} {keymap} {now} />
+    <Inbox inbox={$inbox} {keymap} {now} loadDetail={(id) => api.getPrDetail(id)} />
   {/if}
 </Shell>

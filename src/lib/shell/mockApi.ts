@@ -9,6 +9,7 @@ type OrgsR = Awaited<ReturnType<Api["listOrgs"]>>;
 type SetR = Awaited<ReturnType<Api["setOrgEnabled"]>>;
 type ListR = Awaited<ReturnType<Api["inboxList"]>>;
 type CountsR = Awaited<ReturnType<Api["inboxCounts"]>>;
+type DetailR = Awaited<ReturnType<Api["getPrDetail"]>>;
 
 /** The mock's stored inbox: rows per bucket and the tally. */
 export interface MockInbox {
@@ -50,6 +51,8 @@ export interface MockApi extends Api {
   /** Override to fail or delay the inbox commands. */
   inboxListImpl: (bucket: Bucket, repoId: number | null) => Promise<ListR>;
   inboxCountsImpl: () => Promise<CountsR>;
+  /** What getPrDetail answers; NotFound by default. */
+  getPrDetailImpl: (prId: string) => Promise<DetailR>;
   calls: {
     checkGh: number;
     syncStatus: number;
@@ -59,6 +62,7 @@ export interface MockApi extends Api {
     setOrgEnabled: Array<[string, boolean]>;
     inboxList: Array<[Bucket, number | null]>;
     inboxCounts: number;
+    getPrDetail: string[];
   };
 }
 
@@ -75,7 +79,7 @@ export function mockApi(
   const m: MockApi = {
     gh,
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0 },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [] },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
     inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
@@ -86,6 +90,11 @@ export function mockApi(
     async inboxCounts() {
       m.calls.inboxCounts++;
       return m.inboxCountsImpl();
+    },
+    getPrDetailImpl: async () => ({ error: "NotFound" }),
+    async getPrDetail(prId) {
+      m.calls.getPrDetail.push(prId);
+      return m.getPrDetailImpl(prId);
     },
     db: orgs.map((o) => ({ ...o })),
     remoteOrgs: [],

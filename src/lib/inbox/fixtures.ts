@@ -9,7 +9,7 @@
 // lets the base carry the enriched fields (repo_full_name, ci_state,
 // review_decision, additions, deletions) both before the bindings declare them
 // and after they become required.
-import type { InboxRow_Serialize } from "../bindings";
+import type { InboxRow_Serialize, PrDetailView_Serialize, PrSummary_Serialize } from "../bindings";
 
 const BASE_ROW = {
   node_id: "PR_1",
@@ -50,4 +50,35 @@ export const ENRICHED_ROW_FIELDS = [
 export function inboxRow(over: Partial<InboxRow_Serialize> = {}): InboxRow_Serialize {
   const row = { ...BASE_ROW, ...over };
   return row;
+}
+
+/** A stored PR summary for the detail pane (#117); `over` replaces any field. */
+export function prSummary(over: Partial<PrSummary_Serialize> = {}): PrSummary_Serialize {
+  return {
+    node_id: "PR_D",
+    repo_full_name: "acme/api",
+    number: 42,
+    title: "Stored title from detail",
+    body: "Fixes the login loop.\nSecond line.",
+    url: "https://github.com/acme/api/pull/42",
+    author_login: "carol",
+    state: "OPEN",
+    is_draft: false,
+    head_ref: "fix/login",
+    head_sha: "c".repeat(40),
+    base_ref: "main",
+    review_decision: null,
+    mergeable: null,
+    ci_state: null,
+    created_at: "2026-11-18T08:00:00Z",
+    remote_updated_at: "2026-11-19T08:00:00Z",
+    labels: ["bug", "security"],
+    participants: [],
+    ...over,
+  };
+}
+
+/** A get_pr_detail answer with empty detail lists; `over` replaces any field. */
+export function prDetail(over: Partial<PrDetailView_Serialize> = {}): PrDetailView_Serialize {
+  return { summary: prSummary(), reviews: [], threads: [], comments: [], check_runs: [], events: [], ...over };
 }

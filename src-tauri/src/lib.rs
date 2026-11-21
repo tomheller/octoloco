@@ -22,6 +22,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             commands::ping::ping,
             commands::gh_status::check_gh,
+            commands::gh_status::get_gh_status,
+            commands::gh_status::refresh_gh_status,
             commands::triggers::refresh,
             commands::sync_status::sync_status,
             commands::orgs::list_orgs,
@@ -37,7 +39,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::disposition::unpin,
             commands::disposition::undo
         ])
-        .events(events::sync_events())
+        .events(events::app_events())
 }
 
 /// Path of the generated TypeScript bindings, relative to `src-tauri/`.

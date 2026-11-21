@@ -11,6 +11,16 @@ export const commands = {
 	/**  Returns the gh status (installed, auth, user, scopes, rate limits). */
 	checkGh: (options?: InvokeOptions) => __TAURI_INVOKE<GhStatus_Serialize>("check_gh", undefined, options),
 	/**
+	 *  Returns the stored gh status from SQLite; never starts gh. `None` until
+	 *  the first background check has stored a result.
+	 */
+	getGhStatus: (options?: InvokeOptions) => __TAURI_INVOKE<StoredGhStatus_Serialize | null>("get_gh_status", undefined, options),
+	/**
+	 *  Starts a gh check in the background and returns at once. The result is
+	 *  stored and announced with `gh://status`.
+	 */
+	refreshGhStatus: (options?: InvokeOptions) => __TAURI_INVOKE<void>("refresh_gh_status", undefined, options),
+	/**
 	 *  Starts one sync now (manual refresh). Refused, not queued, while one
 	 *  runs.
 	 */
@@ -51,6 +61,7 @@ export const commands = {
 
 /** Events */
 export const events = {
+	ghStatus: makeEvent<GhStatusChanged_Serialize, GhStatusChanged_Deserialize>("gh://status"),
 	syncDone: makeEvent<SyncDone_Serialize, SyncDone_Deserialize>("sync://done"),
 	syncProgress: makeEvent<SyncProgress_Serialize, SyncProgress_Deserialize>("sync://progress"),
 };
@@ -154,6 +165,33 @@ export type Event_Serialize = {
 };
 
 export type GhStatus = GhStatus_Serialize | GhStatus_Deserialize;
+
+/**
+ *  `gh://status`: a background gh check finished and its result is stored.
+ *  The payload is what `get_gh_status` now returns.
+ */
+export type GhStatusChanged = GhStatusChanged_Serialize | GhStatusChanged_Deserialize;
+
+/**
+ *  `gh://status`: a background gh check finished and its result is stored.
+ *  The payload is what `get_gh_status` now returns.
+ */
+export type GhStatusChanged_Deserialize = {
+	status: StoredGhStatus_Deserialize,
+};
+
+/**
+ *  `gh://status`: a background gh check finished and its result is stored.
+ *  The payload is what `get_gh_status` now returns.
+ */
+export type GhStatusChanged_Serialize = {
+	status: StoredGhStatus_Serialize,
+};
+
+/**  Why `get_gh_status` failed. Codes only. */
+export type GhStatusReadError = 
+/**  Reading the local database failed. */
+"Database";
 
 export type GhStatus_Deserialize = {
 	installed: boolean,
@@ -469,6 +507,53 @@ export type ScopeSyncStatus_Serialize = {
 	last_success: string | null,
 	/**  `None` when the last run succeeded (or none failed yet). */
 	last_error: StoredSyncError | null,
+};
+
+/**  A stored check's error as kept in `gh_status.error_code`. */
+export type StoredGhError = 
+/**  A known check error code. */
+{ Code: CheckGhError } | 
+/**  Stored text that is not a known code; its content is never returned. */
+"Unknown";
+
+/**
+ *  The last stored gh check. On a failed check only `error` and
+ *  `checked_at` carry information: flags are false and lists empty.
+ */
+export type StoredGhStatus = StoredGhStatus_Serialize | StoredGhStatus_Deserialize;
+
+/**
+ *  The last stored gh check. On a failed check only `error` and
+ *  `checked_at` carry information: flags are false and lists empty.
+ */
+export type StoredGhStatus_Deserialize = {
+	installed: boolean,
+	authenticated: boolean,
+	user?: string | null,
+	scopes: string[],
+	has_read_org: boolean,
+	rate_limits: RateSample[],
+	/**  When the check ran. */
+	checked_at: string,
+	/**  `None` when the check succeeded. */
+	error?: StoredGhError | null,
+};
+
+/**
+ *  The last stored gh check. On a failed check only `error` and
+ *  `checked_at` carry information: flags are false and lists empty.
+ */
+export type StoredGhStatus_Serialize = {
+	installed: boolean,
+	authenticated: boolean,
+	user: string | null,
+	scopes: string[],
+	has_read_org: boolean,
+	rate_limits: RateSample[],
+	/**  When the check ran. */
+	checked_at: string,
+	/**  `None` when the check succeeded. */
+	error: StoredGhError | null,
 };
 
 /**  A scope's last error as stored in `sync_state.last_error`. */

@@ -18,15 +18,19 @@ mod connection_tests;
 pub mod detail;
 pub mod discovery;
 pub mod disposition;
+pub mod gh_status;
 #[cfg(test)]
 mod inbox_view_tests;
 #[cfg(test)]
 mod local_state_tests;
 #[cfg(test)]
 mod migrations_tests;
+pub mod notes;
 pub mod orgs;
+pub mod pr_files;
 #[cfg(test)]
 mod queries_tests;
+pub mod reminders;
 pub mod sync_state;
 pub mod viewed;
 #[cfg(test)]
@@ -84,6 +88,13 @@ pub enum DbError {
         field: &'static str,
         why: &'static str,
     },
+    /// A changed-files field failed its check. Names the field and the rule
+    /// only, never the refused value.
+    #[error("pr file {field} refused: {why}")]
+    InvalidPrFile {
+        field: &'static str,
+        why: &'static str,
+    },
     /// A local-state field failed its check. Names the field and the rule
     /// only, never the refused value.
     #[error("local state {field} refused: {why}")]
@@ -93,6 +104,13 @@ pub enum DbError {
     },
     #[error("detail names pull request {0}, which is not stored")]
     UnknownPr(String),
+    /// A gh status field failed its check. Names the field and the rule
+    /// only, never the refused value.
+    #[error("gh status {field} refused: {why}")]
+    InvalidGhStatus {
+        field: &'static str,
+        why: &'static str,
+    },
 }
 
 pub type DbResult<T> = Result<T, DbError>;
@@ -118,6 +136,10 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!(
             "../../migrations/0006_inbox_muted_bots_edges.sql"
         )),
+        M::up(include_str!("../../migrations/0007_gh_status.sql")),
+        M::up(include_str!("../../migrations/0008_pr_notes_checklist.sql")),
+        M::up(include_str!("../../migrations/0009_pr_reminder.sql")),
+        M::up(include_str!("../../migrations/0010_pr_file.sql")),
     ])
 }
 

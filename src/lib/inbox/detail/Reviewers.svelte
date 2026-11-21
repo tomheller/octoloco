@@ -1,0 +1,64 @@
+<script lang="ts">
+  // Reviewers panel (U10, item 118): every user, team and bot asked to review
+  // or who reviewed, with the state of their latest submitted review.
+  import type { Participant, Review } from "../../bindings";
+  import DetailSection from "./DetailSection.svelte";
+  import { reviewerRows, reviewStateLabel } from "./reviewers";
+
+  let { participants = [], reviews = [] }: { participants?: readonly Participant[]; reviews?: readonly Review[] } =
+    $props();
+
+  const rows = $derived(reviewerRows(participants, reviews));
+  const KIND_LABEL = { user: "User", team: "Team", bot: "Bot" } as const;
+</script>
+
+<DetailSection id="reviewers" title="Reviewers">
+  {#if rows.length}
+    <ul class="reviewers" data-testid="detail-reviewers">
+      {#each rows as r (r.login)}
+        <li class="reviewer" data-testid="reviewer" data-login={r.login} data-kind={r.kind} data-state={r.state}>
+          <span class="login">{r.login}</span>
+          <span class="kind" data-testid="reviewer-kind">{KIND_LABEL[r.kind]}</span>
+          <span class="state" data-testid="reviewer-state">{reviewStateLabel(r.state)}</span>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="none" data-testid="detail-reviewers-empty">No reviewers.</p>
+  {/if}
+</DetailSection>
+
+<style>
+  .reviewers {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .reviewer {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    padding: var(--s-1) 0;
+    font: var(--t-body);
+  }
+  .login {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .kind {
+    padding: 0 var(--s-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    font: var(--t-chip);
+    color: var(--muted);
+  }
+  .state {
+    margin-left: auto;
+    color: var(--text-2);
+  }
+  .none {
+    margin: 0;
+    color: var(--muted);
+    font: var(--t-body);
+  }
+</style>

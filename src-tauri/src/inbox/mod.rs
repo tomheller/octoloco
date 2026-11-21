@@ -4,6 +4,7 @@
 pub mod derive;
 pub mod disposition;
 pub mod query;
+pub mod snooze;
 pub mod store;
 
 #[cfg(test)]
@@ -19,8 +20,13 @@ mod disposition_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]
+mod resurface_tests;
+#[cfg(test)]
+mod snooze_tests;
+#[cfg(test)]
 mod stale_tests;
 
 pub use derive::{Bucket, Derived, Me, Reason, Role, derive};
 pub use query::{InboxBucket, InboxCounts, InboxFilter, InboxItem, inbox_counts, inbox_list};
+pub use snooze::wake_expired_snoozes;
 pub use store::{recompute_derived, recompute_hook, recompute_hook_at};
