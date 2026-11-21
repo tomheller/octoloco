@@ -25,6 +25,7 @@ mod inbox_view_tests;
 mod local_state_tests;
 #[cfg(test)]
 mod migrations_tests;
+pub mod notes;
 pub mod orgs;
 #[cfg(test)]
 mod queries_tests;
@@ -127,6 +128,7 @@ pub fn migrations() -> Migrations<'static> {
             "../../migrations/0006_inbox_muted_bots_edges.sql"
         )),
         M::up(include_str!("../../migrations/0007_gh_status.sql")),
+        M::up(include_str!("../../migrations/0008_pr_notes_checklist.sql")),
     ])
 }
 
