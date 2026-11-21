@@ -12,6 +12,10 @@ import {
   type InboxRow_Serialize,
   type InboxTally,
   type GhStatus_Serialize,
+  type GhStatusReadError,
+  type OrgsRefreshed_Deserialize,
+  type StoredGhStatus_Deserialize,
+  type StoredGhStatus_Serialize,
   type Org,
   type PrDetailView_Serialize,
   type OrgsError,
@@ -28,11 +32,23 @@ export type Unlisten = () => void;
 export interface Api {
   checkGh(): Promise<Result<GhStatus_Serialize, CheckGhError>>;
   syncStatus(): Promise<Result<ScopeSyncStatus_Serialize[], SyncStatusError>>;
+  /** The last stored gh check from SQLite (never starts gh); null until one is stored. */
+  getGhStatus(): Promise<Result<StoredGhStatus_Serialize | null, GhStatusReadError>>;
+  /** Starts a gh check in the background and returns at once; the result arrives as gh://status. */
+  refreshGhStatus(): Promise<Result<null, never>>;
+  /** gh://status: a background gh check finished; the payload is the stored status. */
+  onGhStatus(cb: (s: StoredGhStatus_Deserialize) => void): Promise<Unlisten>;
+  /** orgs://refreshed: a background org refresh finished; re-read list_orgs. */
+  onOrgsRefreshed(cb: (r: OrgsRefreshed_Deserialize) => void): Promise<Unlisten>;
   /** Starts one sync now; refusals are outcomes, not errors. */
   refresh(): Promise<Result<TriggerOutcome, never>>;
   /** Stored orgs, from the local database only. */
   listOrgs(): Promise<Result<Org[], OrgsError>>;
-  /** Fetches the viewer's orgs through gh; new orgs are stored disabled. */
+  /**
+   * Starts fetching the viewer's orgs through gh in the background and
+   * returns the stored orgs at once; new orgs are stored disabled and
+   * orgs://refreshed announces the end.
+   */
   refreshOrgs(): Promise<Result<Org[], OrgsError>>;
   /** Enables or disables syncing of one stored org. */
   setOrgEnabled(login: string, enabled: boolean): Promise<Result<null, OrgsError>>;
@@ -71,6 +87,7 @@ const ORGS_CODES: readonly OrgsError[] = [
 export const INBOX_CODES: readonly InboxError[] = ["MissingMe", "Database"];
 export const DETAIL_CODES: readonly DetailError[] = ["NotFound", "Database"];
 const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
+const GH_STATUS_CODES: readonly GhStatusReadError[] = ["Database"];
 
 export function toCode<E extends string>(err: unknown, known: readonly E[]): E | "Unknown" {
   return typeof err === "string" && (known as readonly string[]).includes(err) ? (err as E) : "Unknown";
@@ -87,6 +104,8 @@ async function call<T, E extends string>(f: () => Promise<T>, known: readonly E[
 export const tauriApi: Api = {
   checkGh: () => call(() => commands.checkGh(), CHECK_GH_CODES),
   syncStatus: () => call(() => commands.syncStatus(), SYNC_STATUS_CODES),
+  getGhStatus: () => call(() => commands.getGhStatus(), GH_STATUS_CODES),
+  refreshGhStatus: () => call(async () => (await commands.refreshGhStatus(), null), [] as never[]),
   refresh: () => call(() => commands.refresh(), [] as never[]),
   listOrgs: () => call(() => commands.listOrgs(), ORGS_CODES),
   refreshOrgs: () => call(() => commands.refreshOrgs(), ORGS_CODES),
@@ -96,4 +115,6 @@ export const tauriApi: Api = {
   getPrDetail: (prId) => call(() => commands.getPrDetail(prId), DETAIL_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
+  onGhStatus: (cb) => events.ghStatus.listen((e) => cb(e.payload.status)),
+  onOrgsRefreshed: (cb) => events.orgsRefreshed.listen((e) => cb(e.payload)),
 };

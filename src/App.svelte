@@ -18,6 +18,7 @@
   import { localHhMm, safeTime, statusPill, type GhResultIn, type ScopeRowIn, type SyncEventIn } from "./lib/status/pill";
   import { statusBar } from "./lib/status/bar";
   import { ghEntry } from "./lib/status/gh";
+  import { storedGhResult } from "./lib/status/storedGh";
   import type { GhPhase } from "./lib/status/ghPanel";
   import { DEFAULT_STALE_MS, initialSyncRun, syncRunReducer, type SyncRunAction, type SyncRunState } from "./lib/status/syncRun";
   import { applyTheme, loadTheme, setTheme, type ThemeChoice } from "./lib/theme";
@@ -109,16 +110,70 @@
     if (e.type === "done" && run.phase === "done") lastFinished = run;
   }
 
-  // Each call settles on its own, so one failing never hides the other.
-  // A thrown error becomes a typed "Unknown"; its text is dropped.
-  async function loadStatus() {
-    if (ghPhase === "loading") return;
-    ghPhase = "loading";
-    const [g, s] = await Promise.allSettled([api.checkGh(), api.syncStatus()]);
-    gh = g.status === "fulfilled" ? (g.value as GhResultIn) : { error: "Unknown" };
-    if (s.status === "fulfilled" && "ok" in s.value && Array.isArray(s.value.ok)) scopes = s.value.ok;
+  // R4: the gh status renders from SQLite only. loadStatus reads the stored
+  // check (get_gh_status) and the sync scopes, then starts refresh_gh_status
+  // in the background without awaiting it; the live result arrives as
+  // gh://status. Each read settles on its own, so one failing never hides the
+  // other. A thrown error becomes a typed "Unknown"; its text is dropped.
+  // A failed read or refresh keeps the last status shown; it only shows a
+  // code when nothing was shown yet.
+  let reading = false;
+  /** A load asked for while one was reading; it runs once that one ends. */
+  let again = false;
+
+  function showGh(next: GhResultIn) {
+    gh = next;
     ghPhase = "done";
     now = Date.now();
+  }
+
+  function failGh(code: unknown) {
+    if (gh === null) showGh({ error: typeof code === "string" ? code : "Unknown" });
+  }
+
+  function refreshGh() {
+    api
+      .refreshGhStatus()
+      .then((r) => {
+        if (!("ok" in r)) failGh("error" in r ? r.error : "Unknown");
+      })
+      .catch(() => failGh("Unknown"));
+  }
+
+  async function loadStatus() {
+    if (reading) {
+      again = true;
+      return;
+    }
+    reading = true;
+    if (gh === null) ghPhase = "loading";
+    try {
+      const [g, s] = await Promise.allSettled([api.getGhStatus(), api.syncStatus()]);
+      if (g.status === "fulfilled" && "ok" in g.value) {
+        const stored = storedGhResult(g.value.ok);
+        if (stored) showGh(stored);
+      } else {
+        failGh(g.status === "fulfilled" && "error" in g.value ? g.value.error : "Unknown");
+      }
+      if (s.status === "fulfilled" && "ok" in s.value && Array.isArray(s.value.ok)) scopes = s.value.ok;
+      now = Date.now();
+    } finally {
+      reading = false;
+    }
+    refreshGh();
+    if (again) {
+      again = false;
+      await loadStatus();
+    }
+  }
+
+  async function rereadOrgs() {
+    try {
+      const r = await api.listOrgs();
+      if ("ok" in r && Array.isArray(r.ok)) orgs = r.ok;
+    } catch {
+      // keep the list shown
+    }
   }
 
   function onTheme(t: ThemeChoice) {
@@ -140,6 +195,15 @@
         inbox.refresh().catch(() => {});
       }),
     );
+    keep(
+      api.onGhStatus((st) => {
+        const next = storedGhResult(st);
+        if (next) showGh(next);
+      }),
+    );
+    // The picker re-reads on its own while open; this keeps the sidebar's
+    // org list current when it is not.
+    keep(api.onOrgsRefreshed(() => (view === "orgs" ? undefined : void rereadOrgs())));
     loadStatus().catch(() => {});
     inbox.refresh().catch(() => {});
     const detachKeys = keymap.attach(window);

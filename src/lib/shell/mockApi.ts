@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, ScopeSyncStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize } from "../bindings";
+import type { Bucket, CheckGhError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, ScopeSyncStatus_Serialize, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -10,6 +10,26 @@ type SetR = Awaited<ReturnType<Api["setOrgEnabled"]>>;
 type ListR = Awaited<ReturnType<Api["inboxList"]>>;
 type CountsR = Awaited<ReturnType<Api["inboxCounts"]>>;
 type DetailR = Awaited<ReturnType<Api["getPrDetail"]>>;
+type StoredR = Awaited<ReturnType<Api["getGhStatus"]>>;
+type RefreshGhR = Awaited<ReturnType<Api["refreshGhStatus"]>>;
+
+export const CHECKED_AT = "2026-11-18T09:00:00Z";
+
+/** A check_gh-shaped result as the stored check get_gh_status returns. */
+export function storedFrom(g: GhR): StoredGhStatus_Serialize {
+  if ("ok" in g) return { ...g.ok, checked_at: CHECKED_AT, error: null };
+  const code = g.error;
+  return {
+    installed: false,
+    authenticated: false,
+    user: null,
+    scopes: [],
+    has_read_org: false,
+    rate_limits: [],
+    checked_at: CHECKED_AT,
+    error: code === "Unknown" ? "Unknown" : { Code: code as CheckGhError },
+  };
+}
 
 /** The mock's stored inbox: rows per bucket and the tally. */
 export interface MockInbox {
@@ -53,6 +73,18 @@ export interface MockApi extends Api {
   inboxCountsImpl: () => Promise<CountsR>;
   /** What getPrDetail answers; NotFound by default. */
   getPrDetailImpl: (prId: string) => Promise<DetailR>;
+  /**
+   * What get_gh_status reads. By default the stored check is whatever
+   * checkGh (the mock's `gh`, or a test's override of checkGh) returns, so
+   * a test that sets `gh` sets what is stored; a thrown checkGh throws here.
+   */
+  getGhStatusImpl: () => Promise<StoredR>;
+  /** What refresh_gh_status answers; it starts nothing by default. */
+  refreshGhStatusImpl: () => Promise<RefreshGhR>;
+  emitGhStatus(s: StoredGhStatus_Deserialize): void;
+  emitOrgsRefreshed(r: OrgsRefreshed_Deserialize): void;
+  /** When true (default), a successful refreshOrgs announces orgs://refreshed ok. */
+  autoOrgsRefreshed: boolean;
   calls: {
     checkGh: number;
     syncStatus: number;
@@ -63,6 +95,8 @@ export interface MockApi extends Api {
     inboxList: Array<[Bucket, number | null]>;
     inboxCounts: number;
     getPrDetail: string[];
+    getGhStatus: number;
+    refreshGhStatus: number;
   };
 }
 
@@ -76,10 +110,12 @@ export function mockApi(
 ): MockApi {
   const progressCbs: Array<(p: SyncProgress_Deserialize) => void> = [];
   const doneCbs: Array<(d: SyncDone_Deserialize) => void> = [];
+  const ghCbs: Array<(s: StoredGhStatus_Deserialize) => void> = [];
+  const orgsCbs: Array<(r: OrgsRefreshed_Deserialize) => void> = [];
   const m: MockApi = {
     gh,
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [] },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getGhStatus: 0, refreshGhStatus: 0 },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
     inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
@@ -118,8 +154,31 @@ export function mockApi(
     },
     async refreshOrgs() {
       m.calls.refreshOrgs++;
-      return m.refreshOrgsImpl();
+      const r = await m.refreshOrgsImpl();
+      if (m.autoOrgsRefreshed && "ok" in r) queueMicrotask(() => m.emitOrgsRefreshed({ ok: true, error: null }));
+      return r;
     },
+    autoOrgsRefreshed: true,
+    getGhStatusImpl: async () => ({ ok: storedFrom(await m.checkGh()) }),
+    refreshGhStatusImpl: async () => ({ ok: null }),
+    async getGhStatus() {
+      m.calls.getGhStatus++;
+      return m.getGhStatusImpl();
+    },
+    async refreshGhStatus() {
+      m.calls.refreshGhStatus++;
+      return m.refreshGhStatusImpl();
+    },
+    async onGhStatus(cb) {
+      ghCbs.push(cb);
+      return () => ghCbs.splice(ghCbs.indexOf(cb), 1);
+    },
+    async onOrgsRefreshed(cb) {
+      orgsCbs.push(cb);
+      return () => orgsCbs.splice(orgsCbs.indexOf(cb), 1);
+    },
+    emitGhStatus: (s) => [...ghCbs].forEach((cb) => cb(s)),
+    emitOrgsRefreshed: (r) => [...orgsCbs].forEach((cb) => cb(r)),
     async setOrgEnabled(login, enabled) {
       m.calls.setOrgEnabled.push([login, enabled]);
       return m.setOrgEnabledImpl(login, enabled);

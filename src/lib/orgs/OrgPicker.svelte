@@ -3,6 +3,10 @@
   // (refresh_orgs when it is empty or on request), each toggle calls
   // set_org_enabled and then re-reads list_orgs. A toggle is optimistic and
   // reverted if the call fails; failures show fixed words per typed code.
+  // R4: refresh_orgs returns the stored orgs at once and asks gh in the
+  // background; the picker never waits on gh to render. It stays
+  // "Refreshing…" until orgs://refreshed, then re-reads list_orgs and shows
+  // the event's typed code if the refresh failed.
   import { onMount } from "svelte";
   import Icon from "../shell/Icon.svelte";
   import type { Api } from "../api";
@@ -53,13 +57,29 @@
     try {
       const seq = ++readSeq;
       const r = await api.refreshOrgs();
-      // Keeps a pending toggle's choice, like a list_orgs re-read.
+      // The stored orgs, at once. Keeps a pending toggle's choice, like a
+      // list_orgs re-read; refreshing ends on orgs://refreshed.
       if ("ok" in r && Array.isArray(r.ok)) applyRead(r.ok, seq);
-      else message = `Couldn't refresh orgs: ${orgsErrorMessage("error" in r ? r.error : null)}`;
+      else {
+        message = `Couldn't refresh orgs: ${orgsErrorMessage("error" in r ? r.error : null)}`;
+        refreshing = false;
+      }
     } catch {
       message = `Couldn't refresh orgs: ${orgsErrorMessage(null)}`;
-    } finally {
       refreshing = false;
+    }
+  }
+
+  /** orgs://refreshed: the background fetch ended; the database decides. */
+  async function onRefreshed(ev: { ok: boolean; error?: unknown }) {
+    refreshing = false;
+    if (!ev.ok) message = `Couldn't refresh orgs: ${orgsErrorMessage(ev.error ?? null)}`;
+    try {
+      const seq = ++readSeq;
+      const r = await api.listOrgs();
+      if ("ok" in r && Array.isArray(r.ok)) applyRead(r.ok, seq);
+    } catch {
+      // keep the list shown
     }
   }
 
@@ -69,7 +89,7 @@
       const r = await api.listOrgs();
       if ("ok" in r && Array.isArray(r.ok)) {
         onOrgsChange(r.ok);
-        if (r.ok.length === 0) await refreshFromGitHub();
+        if (r.ok.length === 0) void refreshFromGitHub();
       } else {
         message = `Couldn't read stored orgs: ${orgsErrorMessage("error" in r ? r.error : null)}`;
       }
@@ -112,7 +132,19 @@
   }
 
   onMount(() => {
+    let alive = true;
+    let off: (() => void) | null = null;
+    api
+      .onOrgsRefreshed((ev) => {
+        if (alive) void onRefreshed(ev);
+      })
+      .then((u) => (alive ? (off = u) : u()))
+      .catch(() => {});
     load();
+    return () => {
+      alive = false;
+      off?.();
+    };
   });
 </script>
 
