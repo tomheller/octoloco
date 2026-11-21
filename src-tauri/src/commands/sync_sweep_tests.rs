@@ -308,6 +308,7 @@ fn detail_node(id: &str) -> Value {
         "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "reviews": {"nodes": []},
         "reviewThreads": {"nodes": []},
+        "files": {"totalCount": 0, "nodes": []},
         "comments": {"nodes": [{
             "id": format!("IC_{id}"),
             "bodyText": "looks good",
@@ -1979,4 +1980,11 @@ fn s4_c3_80_finished_sweeps_keep_their_stamp_and_a_panic_restores_the_old_one() 
     assert!(run(&sweep).sweep_ran);
     assert_eq!(sweep.last_started(), Some(err_stamp), "panic restored");
     assert_eq!(sweep.syncer.calls(), 3);
+}
+
+/// The fake detail node carries the files node the detail parser requires.
+#[test]
+fn fake_detail_node_has_an_empty_files_node() {
+    let n = detail_node("PR_kwDOFake0001");
+    assert_eq!(n["files"], json!({"totalCount": 0, "nodes": []}));
 }
