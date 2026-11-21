@@ -7,11 +7,13 @@ import {
   events,
   type Bucket,
   type CheckGhError,
+  type DetailError,
   type InboxError,
   type InboxRow_Serialize,
   type InboxTally,
   type GhStatus_Serialize,
   type Org,
+  type PrDetailView_Serialize,
   type OrgsError,
   type ScopeSyncStatus_Serialize,
   type SyncDone_Deserialize,
@@ -38,6 +40,8 @@ export interface Api {
   inboxList(bucket: Bucket, repoId: number | null): Promise<Result<InboxRow_Serialize[], InboxError>>;
   /** Every bucket's count from the local database (never starts gh). */
   inboxCounts(): Promise<Result<InboxTally, InboxError>>;
+  /** One PR's summary and stored detail from the local database (never starts gh). */
+  getPrDetail(prId: string): Promise<Result<PrDetailView_Serialize, DetailError>>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -65,6 +69,7 @@ const ORGS_CODES: readonly OrgsError[] = [
   "Database",
 ];
 export const INBOX_CODES: readonly InboxError[] = ["MissingMe", "Database"];
+export const DETAIL_CODES: readonly DetailError[] = ["NotFound", "Database"];
 const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
 
 export function toCode<E extends string>(err: unknown, known: readonly E[]): E | "Unknown" {
@@ -88,6 +93,7 @@ export const tauriApi: Api = {
   setOrgEnabled: (login, enabled) => call(() => commands.setOrgEnabled(login, enabled), ORGS_CODES),
   inboxList: (bucket, repoId) => call(() => commands.inboxList(bucket, repoId), INBOX_CODES),
   inboxCounts: () => call(() => commands.inboxCounts(), INBOX_CODES),
+  getPrDetail: (prId) => call(() => commands.getPrDetail(prId), DETAIL_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
 };
