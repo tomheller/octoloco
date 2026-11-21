@@ -167,6 +167,7 @@ fn node(id: &str) -> Value {
         "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "reviews": {"nodes": []},
         "reviewThreads": {"nodes": []},
+        "files": {"totalCount": 0, "nodes": []},
         "comments": {"nodes": [{
             "id": format!("IC_{id}"),
             "bodyText": "looks good",
@@ -837,4 +838,11 @@ fn i1_c1_failing_recompute_for_one_pr_rolls_back_only_its_batch() {
     assert_eq!(detail_versions(&t.db), 10);
     let p = rec.progress("Detail");
     assert_eq!(p[1]["error"], json!("Database"), "{p:?}");
+}
+
+/// The fake detail node carries the files node the detail parser requires.
+#[test]
+fn fake_detail_node_has_an_empty_files_node() {
+    let n = node("PR_kwDOFake0001");
+    assert_eq!(n["files"], json!({"totalCount": 0, "nodes": []}));
 }
