@@ -41,6 +41,10 @@ export const commands = {
 	inboxList: (bucket: Bucket, repoId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<InboxRow_Serialize[]>("inbox_list", { bucket, repoId }, options),
 	/**  Counts every inbox bucket (database only; never starts gh). */
 	inboxCounts: (options?: InvokeOptions) => __TAURI_INVOKE<InboxTally>("inbox_counts", undefined, options),
+	getPrNote: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("get_pr_note", { prId }, options),
+	setPrNote: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_pr_note", { prId, body }, options),
+	getPrChecklist: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChecklistEntry[]>("get_pr_checklist", { prId }, options),
+	setPrChecklist: (prId: string, items: ChecklistEntry[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_pr_checklist", { prId, items }, options),
 	/**
 	 *  Records that a PR was viewed now at `head_sha` (database only; never
 	 *  starts gh).
@@ -100,6 +104,12 @@ export type CheckRun_Serialize = {
 	is_required: boolean | null,
 	details_url: string | null,
 	completed_at: string | null,
+};
+
+/**  A checklist row returned to or accepted from the UI. */
+export type ChecklistEntry = {
+	label: string,
+	checked: boolean,
 };
 
 /**  One comment; `body` is the stored preview. */
@@ -310,6 +320,12 @@ export type InboxTally = {
 	waiting: number,
 	done: number,
 };
+
+/**
+ *  Why a local review command failed. Values supplied by the user are never
+ *  included in an IPC error.
+ */
+export type LocalReviewError = "BadPrId" | "InvalidNote" | "InvalidChecklist" | "Database";
 
 /**  Why `mark_pr_viewed` failed. Codes only: never the refused value. */
 export type MarkViewedError = 
