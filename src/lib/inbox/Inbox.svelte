@@ -49,6 +49,8 @@
     saveNote,
     loadChecklist,
     saveChecklist,
+    actionsApi,
+    refreshInbox = async () => {},
   }: {
     inbox: InboxScreenState;
     /** A single sidebar bucket, or null for the full multi-section inbox. */
@@ -67,6 +69,8 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo">;
+    refreshInbox?: () => Promise<void>;
   } = $props();
 
   /** Sections the user expanded or collapsed, over the view model's default. */
@@ -230,7 +234,17 @@
     {/if}
   </section>
 
-  <InboxDetail row={openedRow} load={loadDetail} {loadNote} {saveNote} {loadChecklist} {saveChecklist} />
+  <InboxDetail
+    row={openedRow}
+    load={loadDetail}
+    {loadNote}
+    {saveNote}
+    {loadChecklist}
+    {saveChecklist}
+    {actionsApi}
+    {refreshInbox}
+    {now}
+  />
 </div>
 
 {#snippet rowView(item: Item, _st: { focused: boolean; selected: boolean })}
@@ -272,6 +286,9 @@
       </span>
       <span class="main">
         <span class="title" data-testid="row-title">{r.title}</span>
+        {#if r.head_sha && r.last_viewed_sha && r.head_sha !== r.last_viewed_sha}
+          <span class="activity-marker" data-testid="new-activity-marker">back: new activity</span>
+        {/if}
         <span class="sub">
           <span data-testid="row-ref">{r.repo_full_name}#{r.number}</span>
           ·
@@ -449,6 +466,11 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .activity-marker {
+    align-self: flex-start;
+    color: var(--attn-fg);
+    font: var(--t-chip);
   }
   .sub {
     font: var(--t-mono);

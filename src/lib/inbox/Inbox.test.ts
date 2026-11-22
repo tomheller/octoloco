@@ -213,6 +213,23 @@ describe("U1 clause 1 (#73): Inbox loads each bucket and the tally through the A
   });
 });
 
+describe("U8 (#150): resurfaced activity marker", () => {
+  it("shows the back marker when the current head differs from the last viewed head", async () => {
+    const resurfaced = inboxRow({ node_id: "PR_BACK", head_sha: "new-head", last_viewed_sha: "old-head" });
+    const api = seeded({ NeedsMe: [resurfaced] }, { needs_me: 1, pinned: 0, waiting: 0, done: 0 });
+    await renderApp(api);
+    expect(screen.getByTestId("new-activity-marker").textContent).toBe("back: new activity");
+  });
+
+  it("does not show the marker when the head has not changed or was never viewed", async () => {
+    const unchanged = inboxRow({ node_id: "PR_SAME", head_sha: "same", last_viewed_sha: "same" });
+    const neverViewed = inboxRow({ node_id: "PR_NEW", head_sha: "new", last_viewed_sha: null });
+    const api = seeded({ NeedsMe: [unchanged, neverViewed] }, { needs_me: 2, pinned: 0, waiting: 0, done: 0 });
+    await renderApp(api);
+    expect(screen.queryByTestId("new-activity-marker")).toBeNull();
+  });
+});
+
 // --- U1 clause 2 (#73): j/k across sections, Enter opens once, selection survives refresh ---
 describe("U1 clause 2 (#73): keyboard selection with the central keymap on window", () => {
   it("clause 2: j and k move the selection across sections, skipping headers", async () => {
