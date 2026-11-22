@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, CheckGhError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, ScopeSyncStatus_Serialize, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize } from "../bindings";
+import type { Bucket, CheckGhError, ChecklistEntry, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, ScopeSyncStatus_Serialize, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -10,6 +10,10 @@ type SetR = Awaited<ReturnType<Api["setOrgEnabled"]>>;
 type ListR = Awaited<ReturnType<Api["inboxList"]>>;
 type CountsR = Awaited<ReturnType<Api["inboxCounts"]>>;
 type DetailR = Awaited<ReturnType<Api["getPrDetail"]>>;
+type NoteR = Awaited<ReturnType<Api["getPrNote"]>>;
+type SetNoteR = Awaited<ReturnType<Api["setPrNote"]>>;
+type ChecklistR = Awaited<ReturnType<Api["getPrChecklist"]>>;
+type SetChecklistR = Awaited<ReturnType<Api["setPrChecklist"]>>;
 type StoredR = Awaited<ReturnType<Api["getGhStatus"]>>;
 type RefreshGhR = Awaited<ReturnType<Api["refreshGhStatus"]>>;
 
@@ -73,6 +77,13 @@ export interface MockApi extends Api {
   inboxCountsImpl: () => Promise<CountsR>;
   /** What getPrDetail answers; NotFound by default. */
   getPrDetailImpl: (prId: string) => Promise<DetailR>;
+  /** Private review values persisted by this mock across component remounts. */
+  notes: Map<string, string>;
+  checklists: Map<string, ChecklistEntry[]>;
+  getPrNoteImpl: (prId: string) => Promise<NoteR>;
+  setPrNoteImpl: (prId: string, body: string) => Promise<SetNoteR>;
+  getPrChecklistImpl: (prId: string) => Promise<ChecklistR>;
+  setPrChecklistImpl: (prId: string, items: ChecklistEntry[]) => Promise<SetChecklistR>;
   /**
    * What get_gh_status reads. By default the stored check is whatever
    * checkGh (the mock's `gh`, or a test's override of checkGh) returns, so
@@ -95,6 +106,10 @@ export interface MockApi extends Api {
     inboxList: Array<[Bucket, number | null]>;
     inboxCounts: number;
     getPrDetail: string[];
+    getPrNote: string[];
+    setPrNote: Array<[string, string]>;
+    getPrChecklist: string[];
+    setPrChecklist: Array<[string, ChecklistEntry[]]>;
     getGhStatus: number;
     refreshGhStatus: number;
   };
@@ -115,7 +130,7 @@ export function mockApi(
   const m: MockApi = {
     gh,
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getGhStatus: 0, refreshGhStatus: 0 },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], getGhStatus: 0, refreshGhStatus: 0 },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
     inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
@@ -128,9 +143,39 @@ export function mockApi(
       return m.inboxCountsImpl();
     },
     getPrDetailImpl: async () => ({ error: "NotFound" }),
+    notes: new Map(),
+    checklists: new Map(),
+    getPrNoteImpl: async (prId) => ({ ok: m.notes.get(prId) ?? null }),
+    setPrNoteImpl: async (prId, body) => {
+      if (body === "") m.notes.delete(prId);
+      else m.notes.set(prId, body);
+      return { ok: null };
+    },
+    getPrChecklistImpl: async (prId) => ({ ok: (m.checklists.get(prId) ?? []).map((item) => ({ ...item })) }),
+    setPrChecklistImpl: async (prId, items) => {
+      m.checklists.set(prId, items.map((item) => ({ ...item })));
+      return { ok: null };
+    },
     async getPrDetail(prId) {
       m.calls.getPrDetail.push(prId);
       return m.getPrDetailImpl(prId);
+    },
+    async getPrNote(prId) {
+      m.calls.getPrNote.push(prId);
+      return m.getPrNoteImpl(prId);
+    },
+    async setPrNote(prId, body) {
+      m.calls.setPrNote.push([prId, body]);
+      return m.setPrNoteImpl(prId, body);
+    },
+    async getPrChecklist(prId) {
+      m.calls.getPrChecklist.push(prId);
+      return m.getPrChecklistImpl(prId);
+    },
+    async setPrChecklist(prId, items) {
+      const copy = items.map((item) => ({ ...item }));
+      m.calls.setPrChecklist.push([prId, copy]);
+      return m.setPrChecklistImpl(prId, copy);
     },
     db: orgs.map((o) => ({ ...o })),
     remoteOrgs: [],
