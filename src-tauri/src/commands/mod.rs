@@ -4,6 +4,7 @@ pub mod detail;
 pub mod disposition;
 pub mod gh_status;
 pub mod inbox;
+pub mod local_review;
 pub mod logging;
 pub mod orgs;
 pub mod ping;
