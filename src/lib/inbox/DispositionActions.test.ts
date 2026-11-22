@@ -80,9 +80,9 @@ describe("U8 (#150): local disposition actions", () => {
 
   it("shows a safe error and keeps the action local when the command fails", async () => {
     const { api, refresh } = setup();
-    api.dispositionImpl = vi.fn(async () => ({ error: "Database" }));
+    api.dispositionImpl = vi.fn(async () => ({ error: "Database" as const }));
     await fireEvent.click(screen.getByTestId("mark-done"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("This local action could not be saved.");
+    expect((await screen.findByRole("alert")).textContent).toContain("This local action could not be saved.");
     expect(refresh).not.toHaveBeenCalled();
     expect(api.calls.refresh).toBe(0);
   });
