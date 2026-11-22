@@ -7,10 +7,12 @@ import {
   events,
   type Bucket,
   type CheckGhError,
+  type ChecklistEntry,
   type DetailError,
   type InboxError,
   type InboxRow_Serialize,
   type InboxTally,
+  type LocalReviewError,
   type GhStatus_Serialize,
   type GhStatusReadError,
   type OrgsRefreshed_Deserialize,
@@ -58,6 +60,14 @@ export interface Api {
   inboxCounts(): Promise<Result<InboxTally, InboxError>>;
   /** One PR's summary and stored detail from the local database (never starts gh). */
   getPrDetail(prId: string): Promise<Result<PrDetailView_Serialize, DetailError>>;
+  /** A PR's private local note; empty storage is null. */
+  getPrNote(prId: string): Promise<Result<string | null, LocalReviewError>>;
+  /** Stores or clears a PR's private local note. */
+  setPrNote(prId: string, body: string): Promise<Result<null, LocalReviewError>>;
+  /** A PR's private local checklist, in its stored order. */
+  getPrChecklist(prId: string): Promise<Result<ChecklistEntry[], LocalReviewError>>;
+  /** Replaces a PR's private local checklist. */
+  setPrChecklist(prId: string, items: ChecklistEntry[]): Promise<Result<null, LocalReviewError>>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -88,6 +98,7 @@ export const INBOX_CODES: readonly InboxError[] = ["MissingMe", "Database"];
 export const DETAIL_CODES: readonly DetailError[] = ["NotFound", "Database"];
 const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
 const GH_STATUS_CODES: readonly GhStatusReadError[] = ["Database"];
+const LOCAL_REVIEW_CODES: readonly LocalReviewError[] = ["BadPrId", "InvalidNote", "InvalidChecklist", "Database"];
 
 export function toCode<E extends string>(err: unknown, known: readonly E[]): E | "Unknown" {
   return typeof err === "string" && (known as readonly string[]).includes(err) ? (err as E) : "Unknown";
@@ -113,6 +124,10 @@ export const tauriApi: Api = {
   inboxList: (bucket, repoId) => call(() => commands.inboxList(bucket, repoId), INBOX_CODES),
   inboxCounts: () => call(() => commands.inboxCounts(), INBOX_CODES),
   getPrDetail: (prId) => call(() => commands.getPrDetail(prId), DETAIL_CODES),
+  getPrNote: (prId) => call(() => commands.getPrNote(prId), LOCAL_REVIEW_CODES),
+  setPrNote: (prId, body) => call(() => commands.setPrNote(prId, body), LOCAL_REVIEW_CODES),
+  getPrChecklist: (prId) => call(() => commands.getPrChecklist(prId), LOCAL_REVIEW_CODES),
+  setPrChecklist: (prId, items) => call(() => commands.setPrChecklist(prId, items), LOCAL_REVIEW_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
   onGhStatus: (cb) => events.ghStatus.listen((e) => cb(e.payload.status)),
