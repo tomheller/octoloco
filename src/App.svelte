@@ -256,6 +256,8 @@
       saveNote={(id, body) => api.setPrNote(id, body)}
       loadChecklist={(id) => api.getPrChecklist(id)}
       saveChecklist={(id, items) => api.setPrChecklist(id, items)}
+      actionsApi={api}
+      refreshInbox={() => inbox.refresh()}
     />
   {/if}
 </Shell>

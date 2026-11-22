@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, CheckGhError, ChecklistEntry, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, ScopeSyncStatus_Serialize, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize } from "../bindings";
+import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, ScopeSyncStatus_Serialize, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -14,6 +14,7 @@ type NoteR = Awaited<ReturnType<Api["getPrNote"]>>;
 type SetNoteR = Awaited<ReturnType<Api["setPrNote"]>>;
 type ChecklistR = Awaited<ReturnType<Api["getPrChecklist"]>>;
 type SetChecklistR = Awaited<ReturnType<Api["setPrChecklist"]>>;
+type DispositionR = { ok: UndoToken_Serialize } | { error: DispositionError | "Unknown" };
 type StoredR = Awaited<ReturnType<Api["getGhStatus"]>>;
 type RefreshGhR = Awaited<ReturnType<Api["refreshGhStatus"]>>;
 
@@ -84,6 +85,7 @@ export interface MockApi extends Api {
   setPrNoteImpl: (prId: string, body: string) => Promise<SetNoteR>;
   getPrChecklistImpl: (prId: string) => Promise<ChecklistR>;
   setPrChecklistImpl: (prId: string, items: ChecklistEntry[]) => Promise<SetChecklistR>;
+  dispositionImpl: (action: string, prId: string, until?: string, token?: UndoToken_Serialize) => Promise<DispositionR>;
   /**
    * What get_gh_status reads. By default the stored check is whatever
    * checkGh (the mock's `gh`, or a test's override of checkGh) returns, so
@@ -110,6 +112,11 @@ export interface MockApi extends Api {
     setPrNote: Array<[string, string]>;
     getPrChecklist: string[];
     setPrChecklist: Array<[string, ChecklistEntry[]]>;
+    markDone: string[];
+    snooze: Array<[string, string]>;
+    pin: string[];
+    unpin: string[];
+    undo: UndoToken_Serialize[];
     getGhStatus: number;
     refreshGhStatus: number;
   };
@@ -130,7 +137,7 @@ export function mockApi(
   const m: MockApi = {
     gh,
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], getGhStatus: 0, refreshGhStatus: 0 },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], getGhStatus: 0, refreshGhStatus: 0 },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
     inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
@@ -176,6 +183,29 @@ export function mockApi(
       const copy = items.map((item) => ({ ...item }));
       m.calls.setPrChecklist.push([prId, copy]);
       return m.setPrChecklistImpl(prId, copy);
+    },
+    dispositionImpl: async (_action, prId) => ({
+      ok: { pr_id: prId, disposition: "INBOX", pinned: false, done_at: null, snoozed_until: null, handled_until: null },
+    }),
+    async markDone(prId) {
+      m.calls.markDone.push(prId);
+      return m.dispositionImpl("markDone", prId);
+    },
+    async snooze(prId, until) {
+      m.calls.snooze.push([prId, until]);
+      return m.dispositionImpl("snooze", prId, until);
+    },
+    async pin(prId) {
+      m.calls.pin.push(prId);
+      return m.dispositionImpl("pin", prId);
+    },
+    async unpin(prId) {
+      m.calls.unpin.push(prId);
+      return m.dispositionImpl("unpin", prId);
+    },
+    async undo(token) {
+      m.calls.undo.push(token);
+      return m.dispositionImpl("undo", token.pr_id, undefined, token);
     },
     db: orgs.map((o) => ({ ...o })),
     remoteOrgs: [],
