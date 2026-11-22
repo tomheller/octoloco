@@ -9,6 +9,7 @@ import {
   type CheckGhError,
   type ChecklistEntry,
   type DetailError,
+  type DispositionError,
   type InboxError,
   type InboxRow_Serialize,
   type InboxTally,
@@ -26,6 +27,7 @@ import {
   type SyncProgress_Deserialize,
   type SyncStatusError,
   type TriggerOutcome,
+  type UndoToken_Serialize,
 } from "./bindings";
 
 export type Result<T, E> = { ok: T } | { error: E | "Unknown" };
@@ -68,6 +70,16 @@ export interface Api {
   getPrChecklist(prId: string): Promise<Result<ChecklistEntry[], LocalReviewError>>;
   /** Replaces a PR's private local checklist. */
   setPrChecklist(prId: string, items: ChecklistEntry[]): Promise<Result<null, LocalReviewError>>;
+  /** Marks a PR done locally and returns its previous state for undo. */
+  markDone(prId: string): Promise<Result<UndoToken_Serialize, DispositionError>>;
+  /** Snoozes a PR locally until the supplied UTC time and returns its previous state. */
+  snooze(prId: string, until: string): Promise<Result<UndoToken_Serialize, DispositionError>>;
+  /** Pins a PR locally and returns its previous state for undo. */
+  pin(prId: string): Promise<Result<UndoToken_Serialize, DispositionError>>;
+  /** Removes a local pin and returns its previous state for undo. */
+  unpin(prId: string): Promise<Result<UndoToken_Serialize, DispositionError>>;
+  /** Restores the state carried by a previous disposition token. */
+  undo(token: UndoToken_Serialize): Promise<Result<UndoToken_Serialize, DispositionError>>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -99,6 +111,7 @@ export const DETAIL_CODES: readonly DetailError[] = ["NotFound", "Database"];
 const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
 const GH_STATUS_CODES: readonly GhStatusReadError[] = ["Database"];
 const LOCAL_REVIEW_CODES: readonly LocalReviewError[] = ["BadPrId", "InvalidNote", "InvalidChecklist", "Database"];
+const DISPOSITION_CODES: readonly DispositionError[] = ["BadPrId", "BadTime", "BadSnapshot", "Database"];
 
 export function toCode<E extends string>(err: unknown, known: readonly E[]): E | "Unknown" {
   return typeof err === "string" && (known as readonly string[]).includes(err) ? (err as E) : "Unknown";
@@ -128,6 +141,11 @@ export const tauriApi: Api = {
   setPrNote: (prId, body) => call(() => commands.setPrNote(prId, body), LOCAL_REVIEW_CODES),
   getPrChecklist: (prId) => call(() => commands.getPrChecklist(prId), LOCAL_REVIEW_CODES),
   setPrChecklist: (prId, items) => call(() => commands.setPrChecklist(prId, items), LOCAL_REVIEW_CODES),
+  markDone: (prId) => call(() => commands.markDone(prId), DISPOSITION_CODES),
+  snooze: (prId, until) => call(() => commands.snooze(prId, until), DISPOSITION_CODES),
+  pin: (prId) => call(() => commands.pin(prId), DISPOSITION_CODES),
+  unpin: (prId) => call(() => commands.unpin(prId), DISPOSITION_CODES),
+  undo: (token) => call(() => commands.undo(token), DISPOSITION_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
   onGhStatus: (cb) => events.ghStatus.listen((e) => cb(e.payload.status)),

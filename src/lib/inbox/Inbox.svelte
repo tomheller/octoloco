@@ -20,6 +20,7 @@
   import type { Api } from "../api";
   import type { Bucket, InboxRow } from "../bindings";
   import type { Keymap } from "../keyboard/keymap";
+  import type { InboxBucketView } from "../shell/view";
   import InboxDetail from "./InboxDetail.svelte";
   import ReviewSession from "./ReviewSession.svelte";
   import VirtualList from "./VirtualList.svelte";
@@ -38,6 +39,7 @@
 
   let {
     inbox,
+    bucketView = null,
     keymap = null,
     now,
     viewportHeight = null,
@@ -47,8 +49,12 @@
     saveNote,
     loadChecklist,
     saveChecklist,
+    actionsApi,
+    refreshInbox = async () => {},
   }: {
     inbox: InboxScreenState;
+    /** A single sidebar bucket, or null for the full multi-section inbox. */
+    bucketView?: InboxBucketView | null;
     /** The app's central keymap; null leaves the list mouse/arrow-only. */
     keymap?: Keymap | null;
     /** Clock for row ages (ms since epoch). */
@@ -63,6 +69,8 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo">;
+    refreshInbox?: () => Promise<void>;
   } = $props();
 
   /** Sections the user expanded or collapsed, over the view model's default. */
@@ -78,14 +86,22 @@
   let list: { moveFocusBy(delta: number): void; selectFocused(): void } | undefined = $state();
 
   const vm = $derived(inbox.data ? inboxViewModel({ tally: inbox.data.tally, rows: inbox.data.rows }) : null);
+  const title = $derived(bucketView ?? "Inbox");
   const sections = $derived(
-    vm ? vm.sections.map((s) => ({ ...s, collapsed: toggled[s.bucket] ?? s.collapsed })) : [],
+    vm
+      ? vm.sections
+          .filter((s) => bucketView === null || s.bucket === bucketView)
+          .map((s) => ({
+            ...s,
+            collapsed: bucketView === s.bucket ? (toggled[s.bucket] ?? false) : (toggled[s.bucket] ?? s.collapsed),
+          }))
+      : [],
   );
   const collapsed = $derived(new Map(sections.map((s) => [s.bucket, s.collapsed])));
   const items = $derived.by((): Item[] => {
     if (!vm) return [];
     const out: Item[] = inboxItems(sections, { row: ROW_H, header: HEADER_H });
-    if (vm.headline.kind === "inbox-zero" && !collapsed.get("NeedsMe")) {
+    if (!bucketView && vm.headline.kind === "inbox-zero" && !collapsed.get("NeedsMe")) {
       const at = out.findIndex((i) => i.key === sectionKey("NeedsMe"));
       const empty: EmptyItem = {
         kind: "empty",
@@ -166,8 +182,8 @@
 <div class="inbox">
   <section class="pane" aria-labelledby="inbox-h">
     <div class="head">
-      <h1 id="inbox-h">Inbox</h1>
-      {#if vm}
+      <h1 id="inbox-h">{title}</h1>
+      {#if vm && !bucketView}
         {#if vm.headline.kind === "left"}
           <p class="headline" data-testid="inbox-headline" data-kind="left">
             <span class="count">{vm.headline.count}</span> left
@@ -194,7 +210,7 @@
 
     {#if inbox.status === "loading" && !inbox.data}
       <p class="loading" role="status" data-testid="inbox-loading">Loading your inbox…</p>
-    {:else if vm && reviewing}
+    {:else if vm && reviewing && !bucketView}
       <div class="session">
         <ReviewSession rows={needsMe} onselect={onsessionselect} />
         <button type="button" class="close-btn" onclick={() => (reviewing = false)}>Close</button>
@@ -206,7 +222,7 @@
           bind:focusedKey
           {items}
           viewportHeight={vh}
-          label="Inbox"
+          label={title}
           idPrefix="inbox"
           {selectedId}
           keymapEnter={keymap !== null}
@@ -218,7 +234,17 @@
     {/if}
   </section>
 
-  <InboxDetail row={openedRow} load={loadDetail} {loadNote} {saveNote} {loadChecklist} {saveChecklist} />
+  <InboxDetail
+    row={openedRow}
+    load={loadDetail}
+    {loadNote}
+    {saveNote}
+    {loadChecklist}
+    {saveChecklist}
+    {actionsApi}
+    {refreshInbox}
+    {now}
+  />
 </div>
 
 {#snippet rowView(item: Item, _st: { focused: boolean; selected: boolean })}
@@ -260,6 +286,9 @@
       </span>
       <span class="main">
         <span class="title" data-testid="row-title">{r.title}</span>
+        {#if r.head_sha && r.last_viewed_sha && r.head_sha !== r.last_viewed_sha}
+          <span class="activity-marker" data-testid="new-activity-marker">back: new activity</span>
+        {/if}
         <span class="sub">
           <span data-testid="row-ref">{r.repo_full_name}#{r.number}</span>
           ·
@@ -437,6 +466,11 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .activity-marker {
+    align-self: flex-start;
+    color: var(--attn-fg);
+    font: var(--t-chip);
   }
   .sub {
     font: var(--t-mono);

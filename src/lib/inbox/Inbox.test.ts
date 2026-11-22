@@ -78,6 +78,39 @@ async function renderApp(api: MockApi) {
 
 afterEach(() => vi.restoreAllMocks());
 
+describe("U1 sidebar bucket views", () => {
+  it.each([
+    ["Pinned", "Pinned rollout"],
+    ["Waiting", "Waiting on reviewers"],
+    ["Done", "Merged last week"],
+  ] as const)("shows only the %s API bucket", async (bucket, title) => {
+    await renderApp(seeded());
+    fireEvent.click(screen.getByRole("link", { name: bucket }));
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: bucket })).toBeTruthy());
+    expect(screen.getByRole("listbox", { name: bucket })).toBeTruthy();
+    expect(screen.getAllByTestId("section-header").map((h) => h.dataset.section)).toEqual([bucket]);
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.getAllByTestId("inbox-row").map((row) => row.dataset.bucket)).toEqual([bucket]);
+    expect(screen.getByRole("link", { name: bucket }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("returns from a selected bucket to the full multi-section Inbox", async () => {
+    await renderApp(seeded());
+    fireEvent.click(screen.getByRole("link", { name: "Waiting" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Waiting" })).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("link", { name: "Inbox" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy());
+    expect(screen.getAllByTestId("section-header").map((h) => h.dataset.section)).toEqual([
+      "NeedsMe",
+      "Pinned",
+      "Waiting",
+      "Done",
+    ]);
+  });
+});
+
 // --- U1 clause 1 (#73): loads through the wrapper, renders sections, chips, headline ---
 describe("U1 clause 1 (#73): Inbox loads each bucket and the tally through the Api wrapper", () => {
   it("clause 1: calls inbox_list for each of the four buckets and inbox_counts through the wrapper, nothing else", async () => {
@@ -177,6 +210,23 @@ describe("U1 clause 1 (#73): Inbox loads each bucket and the tally through the A
     const order = [...listbox().querySelectorAll("[data-key]")].map((e) => (e as HTMLElement).dataset.key);
     expect(order.slice(0, 3)).toEqual(["section:NeedsMe", "empty:NeedsMe", "section:Pinned"]);
     expect(optionKeys()).toEqual([rowKey("Pinned", "PR_P")]);
+  });
+});
+
+describe("U8 (#150): resurfaced activity marker", () => {
+  it("shows the back marker when the current head differs from the last viewed head", async () => {
+    const resurfaced = inboxRow({ node_id: "PR_BACK", head_sha: "new-head", last_viewed_sha: "old-head" });
+    const api = seeded({ NeedsMe: [resurfaced] }, { needs_me: 1, pinned: 0, waiting: 0, done: 0 });
+    await renderApp(api);
+    expect(screen.getByTestId("new-activity-marker").textContent).toBe("back: new activity");
+  });
+
+  it("does not show the marker when the head has not changed or was never viewed", async () => {
+    const unchanged = inboxRow({ node_id: "PR_SAME", head_sha: "same", last_viewed_sha: "same" });
+    const neverViewed = inboxRow({ node_id: "PR_NEW", head_sha: "new", last_viewed_sha: null });
+    const api = seeded({ NeedsMe: [unchanged, neverViewed] }, { needs_me: 2, pinned: 0, waiting: 0, done: 0 });
+    await renderApp(api);
+    expect(screen.queryByTestId("new-activity-marker")).toBeNull();
   });
 });
 

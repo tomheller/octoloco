@@ -18,6 +18,7 @@
   import Checks from "./detail/Checks.svelte";
   import FilesChanged from "./detail/FilesChanged.svelte";
   import LocalReviewNotes from "./detail/LocalReviewNotes.svelte";
+  import DispositionActions from "./DispositionActions.svelte";
   import { openExternal, type OpenUrl } from "../opener";
 
   let {
@@ -28,6 +29,9 @@
     saveNote = async () => ({ ok: null }),
     loadChecklist = async () => ({ ok: [] }),
     saveChecklist = async () => ({ ok: null }),
+    actionsApi = tauriApi,
+    refreshInbox = async () => {},
+    now = Date.now(),
     open = openExternal,
   }: {
     row?: InboxRow | null;
@@ -39,6 +43,9 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo">;
+    refreshInbox?: () => Promise<void>;
+    now?: number;
     /** Opens a URL in the default browser (the opener; tests pass a double). */
     open?: OpenUrl;
   } = $props();
@@ -160,6 +167,7 @@
 >
   {#if row}
     <Overview {row} summary={detail?.summary ?? null} />
+    <DispositionActions row={row} api={actionsApi} refresh={refreshInbox} {now} />
     {#if failure}
       <p class="note" data-testid="detail-error" data-code={failure}>
         {failure === "NotFound"
