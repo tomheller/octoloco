@@ -90,12 +90,10 @@
       try {
         const [noteResult, checklistResult] = await Promise.all([loadNote(id), loadChecklist(id)]);
         if (!live) return;
-        if ("ok" in noteResult && "ok" in checklistResult) {
-          localNote = noteResult.ok;
-          localChecklist = checklistResult.ok;
-        } else {
-          localReviewError = "Private notes could not be loaded. The rest of the PR detail is still available.";
-        }
+        if ("ok" in noteResult) localNote = noteResult.ok;
+        else localReviewError = "Private notes could not be loaded. The rest of the PR detail is still available.";
+        if ("ok" in checklistResult) localChecklist = checklistResult.ok;
+        else localReviewError = "Private notes could not be loaded. The rest of the PR detail is still available.";
       } catch {
         if (live) localReviewError = "Private notes could not be loaded. The rest of the PR detail is still available.";
       } finally {
