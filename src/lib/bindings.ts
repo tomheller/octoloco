@@ -41,6 +41,10 @@ export const commands = {
 	inboxList: (bucket: Bucket, repoId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<InboxRow_Serialize[]>("inbox_list", { bucket, repoId }, options),
 	/**  Counts every inbox bucket (database only; never starts gh). */
 	inboxCounts: (options?: InvokeOptions) => __TAURI_INVOKE<InboxTally>("inbox_counts", undefined, options),
+	setPrReminder: (prId: string, dueAt: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_pr_reminder", { prId, dueAt }, options),
+	clearPrReminder: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_pr_reminder", { prId }, options),
+	getPrReminder: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("get_pr_reminder", { prId }, options),
+	listPrReminders: (options?: InvokeOptions) => __TAURI_INVOKE<PrReminder[]>("list_pr_reminders", undefined, options),
 	/**
 	 *  Records that a PR was viewed now at `head_sha` (database only; never
 	 *  starts gh).
@@ -459,6 +463,12 @@ export type PrFile = {
 	status: string,
 };
 
+/**  One locally stored PR follow-up reminder. */
+export type PrReminder = {
+	pr_id: string,
+	due_at: string,
+};
+
 /**  The PR's own stored fields. */
 export type PrSummary = PrSummary_Serialize | PrSummary_Deserialize;
 
@@ -522,6 +532,9 @@ export type RateSample = {
 	limit: number,
 	reset: number,
 };
+
+/**  Why a reminder command failed; never includes a supplied value. */
+export type ReminderError = "BadPrId" | "BadTime" | "Database";
 
 /**  One review. */
 export type Review = Review_Serialize | Review_Deserialize;
