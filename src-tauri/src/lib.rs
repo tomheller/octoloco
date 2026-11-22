@@ -35,6 +35,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::reminders::clear_pr_reminder,
             commands::reminders::get_pr_reminder,
             commands::reminders::list_pr_reminders,
+            commands::settings::get_settings,
+            commands::settings::set_settings,
             commands::local_review::get_pr_note,
             commands::local_review::set_pr_note,
             commands::local_review::get_pr_checklist,

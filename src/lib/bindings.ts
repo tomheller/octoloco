@@ -45,6 +45,8 @@ export const commands = {
 	clearPrReminder: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_pr_reminder", { prId }, options),
 	getPrReminder: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("get_pr_reminder", { prId }, options),
 	listPrReminders: (options?: InvokeOptions) => __TAURI_INVOKE<PrReminder[]>("list_pr_reminders", undefined, options),
+	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView>("get_settings", undefined, options),
+	setSettings: (settings: SettingsView, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_settings", { settings }, options),
 	getPrNote: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("get_pr_note", { prId }, options),
 	setPrNote: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_pr_note", { prId, body }, options),
 	getPrChecklist: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChecklistEntry[]>("get_pr_checklist", { prId }, options),
@@ -594,6 +596,20 @@ export type ScopeSyncStatus_Serialize = {
 	last_success: string | null,
 	/**  `None` when the last run succeeded (or none failed yet). */
 	last_error: StoredSyncError | null,
+};
+
+/**  Safe settings failures; values supplied by the caller are never included. */
+export type SettingsError = "InvalidEditor" | "InvalidTerminal" | "Database";
+
+/**  D3 settings plus the local editor and terminal command preferences. */
+export type SettingsView = {
+	stale_days: number,
+	sync_interval_s: number,
+	worktree_root: string,
+	worktree_layout: string,
+	muted_bots: string[],
+	editor: string,
+	terminal: string,
 };
 
 /**  A stored check's error as kept in `gh_status.error_code`. */
