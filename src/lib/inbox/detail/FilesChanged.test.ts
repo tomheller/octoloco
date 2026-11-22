@@ -115,20 +115,19 @@ describe("U9 clause 3 (item 124): empty state and the five detail sections", () 
     expect(screen.queryByTestId("detail-files-empty")).toBeNull();
   });
 
-  it("the loaded pane shows Overview, Activity timeline, Review threads, Checks and Files changed, in order", async () => {
+  it("the loaded pane shows the PR detail sections in order", async () => {
     await pane();
     const slot = screen.getByTestId("detail-slot");
     const sections = [...slot.querySelectorAll<HTMLElement>("[data-testid^='detail-section-']")];
     const heads = sections.map((s) => [s.dataset.testid, s.querySelector("h3")?.textContent]);
-    const five = heads.filter(([id]) => id !== "detail-section-reviewers");
-    expect(five).toEqual([
+    expect(heads).toEqual([
       ["detail-section-overview", "Overview"],
       ["detail-section-activity", "Activity timeline"],
+      ["detail-section-reviewers", "Reviewers"],
       ["detail-section-threads", "Review threads"],
       ["detail-section-checks", "Checks"],
       ["detail-section-files", "Files changed"],
+      ["detail-section-private-review", "Private notes & checklist"],
     ]);
-    // The reviewers panel (U10) sits between the timeline and the threads.
-    expect(heads.map(([id]) => id)).toContain("detail-section-reviewers");
   });
 });
