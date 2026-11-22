@@ -250,6 +250,16 @@
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else}
-    <Inbox inbox={$inbox} {keymap} {now} bucketView={inboxBucketView} loadDetail={(id) => api.getPrDetail(id)} />
+    <Inbox
+      inbox={$inbox}
+      {keymap}
+      {now}
+      bucketView={inboxBucketView}
+      loadDetail={(id) => api.getPrDetail(id)}
+      loadNote={(id) => api.getPrNote(id)}
+      saveNote={(id, body) => api.setPrNote(id, body)}
+      loadChecklist={(id) => api.getPrChecklist(id)}
+      saveChecklist={(id, items) => api.setPrChecklist(id, items)}
+    />
   {/if}
 </Shell>

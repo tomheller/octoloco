@@ -45,6 +45,10 @@
     viewportHeight = null,
     onopen = () => {},
     loadDetail,
+    loadNote,
+    saveNote,
+    loadChecklist,
+    saveChecklist,
   }: {
     inbox: InboxScreenState;
     /** A single sidebar bucket, or null for the full multi-section inbox. */
@@ -59,6 +63,10 @@
     onopen?: (id: string) => void;
     /** get_pr_detail for the detail pane; the pane's default when absent. */
     loadDetail?: Api["getPrDetail"];
+    loadNote?: Api["getPrNote"];
+    saveNote?: Api["setPrNote"];
+    loadChecklist?: Api["getPrChecklist"];
+    saveChecklist?: Api["setPrChecklist"];
   } = $props();
 
   /** Sections the user expanded or collapsed, over the view model's default. */
@@ -222,7 +230,7 @@
     {/if}
   </section>
 
-  <InboxDetail row={openedRow} load={loadDetail} />
+  <InboxDetail row={openedRow} load={loadDetail} {loadNote} {saveNote} {loadChecklist} {saveChecklist} />
 </div>
 
 {#snippet rowView(item: Item, _st: { focused: boolean; selected: boolean })}

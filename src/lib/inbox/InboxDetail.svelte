@@ -9,7 +9,7 @@
   // stored head_sha and last_viewed_sha are exposed so newCommitsSince can
   // count from the last view.
   import { tauriApi, type Api } from "../api";
-  import type { InboxRow, PrDetailView } from "../bindings";
+  import type { ChecklistEntry, InboxRow, PrDetailView } from "../bindings";
   import { viewedStore, type ViewedStore } from "../stores/viewed";
   import ActivityTimeline from "./detail/ActivityTimeline.svelte";
   import Overview from "./detail/Overview.svelte";
@@ -17,18 +17,28 @@
   import ReviewThreads from "./detail/ReviewThreads.svelte";
   import Checks from "./detail/Checks.svelte";
   import FilesChanged from "./detail/FilesChanged.svelte";
+  import LocalReviewNotes from "./detail/LocalReviewNotes.svelte";
   import { openExternal, type OpenUrl } from "../opener";
 
   let {
     row = null,
     viewed = viewedStore,
     load = (prId: string) => tauriApi.getPrDetail(prId),
+    loadNote = async () => ({ ok: null }),
+    saveNote = async () => ({ ok: null }),
+    loadChecklist = async () => ({ ok: [] }),
+    saveChecklist = async () => ({ ok: null }),
     open = openExternal,
   }: {
     row?: InboxRow | null;
     viewed?: ViewedStore;
     /** get_pr_detail through the Api wrapper (App passes its api's). */
     load?: Api["getPrDetail"];
+    /** Private local review commands; App supplies the same Api used by its inbox. */
+    loadNote?: Api["getPrNote"];
+    saveNote?: Api["setPrNote"];
+    loadChecklist?: Api["getPrChecklist"];
+    saveChecklist?: Api["setPrChecklist"];
     /** Opens a URL in the default browser (the opener; tests pass a double). */
     open?: OpenUrl;
   } = $props();
@@ -36,6 +46,12 @@
   let detail = $state<PrDetailView | null>(null);
   /** The failure code ("NotFound", "Database" or "Unknown"), or null. */
   let failure = $state<string | null>(null);
+  let localNote = $state<string | null>(null);
+  let localChecklist = $state<ChecklistEntry[]>([]);
+  let localReviewLoading = $state(false);
+  let localReviewError = $state<string | null>(null);
+  let noteSaving = $state(false);
+  let checklistSaving = $state(false);
 
   const prId = $derived(row?.node_id ?? null);
 
@@ -59,6 +75,71 @@
       live = false;
     };
   });
+
+  $effect(() => {
+    const id = prId;
+    localNote = null;
+    localChecklist = [];
+    localReviewError = null;
+    localReviewLoading = id !== null;
+    noteSaving = false;
+    checklistSaving = false;
+    if (id === null) return;
+    let live = true;
+    (async () => {
+      try {
+        const [noteResult, checklistResult] = await Promise.all([loadNote(id), loadChecklist(id)]);
+        if (!live) return;
+        if ("ok" in noteResult) localNote = noteResult.ok;
+        else localReviewError = "Private notes could not be loaded. The rest of the PR detail is still available.";
+        if ("ok" in checklistResult) localChecklist = checklistResult.ok;
+        else localReviewError = "Private notes could not be loaded. The rest of the PR detail is still available.";
+      } catch {
+        if (live) localReviewError = "Private notes could not be loaded. The rest of the PR detail is still available.";
+      } finally {
+        if (live) localReviewLoading = false;
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  });
+
+  async function persistNote(body: string) {
+    const id = prId;
+    if (id === null) return;
+    noteSaving = true;
+    localReviewError = null;
+    try {
+      const result = await saveNote(id, body);
+      if (prId === id) {
+        if ("ok" in result) localNote = body;
+        else localReviewError = "Private note could not be saved. Check its length and try again.";
+      }
+    } catch {
+      if (prId === id) localReviewError = "Private note could not be saved. Try again.";
+    } finally {
+      if (prId === id) noteSaving = false;
+    }
+  }
+
+  async function persistChecklist(items: ChecklistEntry[]) {
+    const id = prId;
+    if (id === null) return;
+    checklistSaving = true;
+    localReviewError = null;
+    try {
+      const result = await saveChecklist(id, items);
+      if (prId === id) {
+        if ("ok" in result) localChecklist = items.map((item) => ({ ...item }));
+        else localReviewError = "Checklist could not be saved. Check the item labels and try again.";
+      }
+    } catch {
+      if (prId === id) localReviewError = "Checklist could not be saved. Try again.";
+    } finally {
+      if (prId === id) checklistSaving = false;
+    }
+  }
 
   function onfocusin() {
     if (!row) return;
@@ -92,6 +173,17 @@
       <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />
       <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />
       <FilesChanged files={detail.files} total={detail.files_total ?? null} truncated={detail.files_truncated} />
+      <LocalReviewNotes
+        prId={row.node_id}
+        note={localNote}
+        checklist={localChecklist}
+        loading={localReviewLoading}
+        {noteSaving}
+        {checklistSaving}
+        error={localReviewError}
+        saveNote={persistNote}
+        saveChecklist={persistChecklist}
+      />
       <!-- Every U9 section is in place: Overview, Activity timeline, Reviewers,
            Review threads, Checks, Files changed. A new section is its own
            component under ./detail/ wrapped in DetailSection. -->
