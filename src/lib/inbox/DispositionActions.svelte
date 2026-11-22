@@ -122,6 +122,6 @@
   button:disabled, select:disabled { opacity: .55; cursor: default; }
   .snooze-row { display: flex; align-items: center; gap: var(--s-1); }
   label { font: var(--t-label); color: var(--text-2); }
-  .toast { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); font: var(--t-body); }
+  .toast { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: var(--t-body); }
   .error { flex-basis: 100%; margin: 0; color: var(--fail-fg); font: var(--t-body); }
 </style>
