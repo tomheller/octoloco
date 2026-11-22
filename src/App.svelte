@@ -13,7 +13,7 @@
   import { ghPanel } from "./lib/status/ghPanel";
   import { syncRunView } from "./lib/status/syncRun";
   import type { Org } from "./lib/bindings";
-  import type { View } from "./lib/shell/view";
+  import type { InboxBucketView, View } from "./lib/shell/view";
   import { tauriApi, type Api } from "./lib/api";
   import { localHhMm, safeTime, statusPill, type GhResultIn, type ScopeRowIn, type SyncEventIn } from "./lib/status/pill";
   import { statusBar } from "./lib/status/bar";
@@ -52,6 +52,9 @@
    *  a later run in flight never undoes a finished first sync. */
   let lastFinished = $state<SyncRunState | null>(null);
   let view = $state<View>("inbox");
+  const inboxBucketView = $derived<InboxBucketView | null>(
+    view === "Pinned" || view === "Waiting" || view === "Done" ? view : null,
+  );
   /** Stored orgs as list_orgs last returned them; null until known. */
   let orgs = $state<Org[] | null>(null);
 
@@ -251,6 +254,7 @@
       inbox={$inbox}
       {keymap}
       {now}
+      bucketView={inboxBucketView}
       loadDetail={(id) => api.getPrDetail(id)}
       loadNote={(id) => api.getPrNote(id)}
       saveNote={(id, body) => api.setPrNote(id, body)}

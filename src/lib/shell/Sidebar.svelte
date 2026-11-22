@@ -18,30 +18,31 @@
   } = $props();
   const enabled = $derived(orgs.filter((o) => o.enabled).slice(0, 8));
 
-  // Static entries from DESIGN.md "Inbox anatomy"; not wired yet.
-  const NAV = [
-    { label: "Inbox", icon: "inbox" },
-    { label: "Pinned", icon: "pin" },
-    { label: "Snoozed", icon: "snooze" },
-    { label: "Waiting", icon: "pend" },
-    { label: "Done", icon: "check" },
+  const NAV: { label: string; icon: string; view: View | null }[] = [
+    { label: "Inbox", icon: "inbox", view: "inbox" },
+    { label: "Pinned", icon: "pin", view: "Pinned" },
+    // Snoozed is a disposition rather than an inbox bucket; the current
+    // typed API cannot list it, so keep this design entry inert for now.
+    { label: "Snoozed", icon: "snooze", view: null },
+    { label: "Waiting", icon: "pend", view: "Waiting" },
+    { label: "Done", icon: "check", view: "Done" },
   ];
   const GH_ICON = { ok: "cc", fail: "key", wait: "warn" } as const;
 </script>
 
 <nav class="sidebar" aria-label="Primary">
   <div class="group">
-    {#each NAV as n, i (n.label)}
-      {@const current = i === 0 && view === "inbox"}
+    {#each NAV as n (n.label)}
+      {@const current = n.view !== null && n.view === view}
       <a
         href="#/"
         class="item"
         class:current
         aria-current={current ? "page" : undefined}
         onclick={(e) => {
-          if (i === 0) {
+          if (n.view !== null) {
             e.preventDefault();
-            onNavigate("inbox");
+            onNavigate(n.view);
           }
         }}
       >
