@@ -17,6 +17,8 @@ import {
   type GhStatus_Serialize,
   type GhStatusReadError,
   type OrgsRefreshed_Deserialize,
+  type PrReminder,
+  type ReminderError,
   type StoredGhStatus_Deserialize,
   type StoredGhStatus_Serialize,
   type Org,
@@ -80,6 +82,14 @@ export interface Api {
   unpin(prId: string): Promise<Result<UndoToken_Serialize, DispositionError>>;
   /** Restores the state carried by a previous disposition token. */
   undo(token: UndoToken_Serialize): Promise<Result<UndoToken_Serialize, DispositionError>>;
+  /** Sets or replaces a PR's local follow-up reminder (UTC due time). */
+  setPrReminder(prId: string, dueAt: string): Promise<Result<null, ReminderError>>;
+  /** Clears a PR's local reminder. */
+  clearPrReminder(prId: string): Promise<Result<null, ReminderError>>;
+  /** A PR's reminder due time; none is null. */
+  getPrReminder(prId: string): Promise<Result<string | null, ReminderError>>;
+  /** Every stored reminder, soonest first. */
+  listPrReminders(): Promise<Result<PrReminder[], ReminderError>>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -112,6 +122,7 @@ const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
 const GH_STATUS_CODES: readonly GhStatusReadError[] = ["Database"];
 const LOCAL_REVIEW_CODES: readonly LocalReviewError[] = ["BadPrId", "InvalidNote", "InvalidChecklist", "Database"];
 const DISPOSITION_CODES: readonly DispositionError[] = ["BadPrId", "BadTime", "BadSnapshot", "Database"];
+const REMINDER_CODES: readonly ReminderError[] = ["BadPrId", "BadTime", "Database"];
 
 export function toCode<E extends string>(err: unknown, known: readonly E[]): E | "Unknown" {
   return typeof err === "string" && (known as readonly string[]).includes(err) ? (err as E) : "Unknown";
@@ -146,6 +157,10 @@ export const tauriApi: Api = {
   pin: (prId) => call(() => commands.pin(prId), DISPOSITION_CODES),
   unpin: (prId) => call(() => commands.unpin(prId), DISPOSITION_CODES),
   undo: (token) => call(() => commands.undo(token), DISPOSITION_CODES),
+  setPrReminder: (prId, dueAt) => call(async () => (await commands.setPrReminder(prId, dueAt), null), REMINDER_CODES),
+  clearPrReminder: (prId) => call(async () => (await commands.clearPrReminder(prId), null), REMINDER_CODES),
+  getPrReminder: (prId) => call(() => commands.getPrReminder(prId), REMINDER_CODES),
+  listPrReminders: () => call(() => commands.listPrReminders(), REMINDER_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
   onGhStatus: (cb) => events.ghStatus.listen((e) => cb(e.payload.status)),
