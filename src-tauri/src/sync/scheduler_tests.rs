@@ -613,10 +613,12 @@ mod reminder_tick {
 
         // Between syncs: not due at t=29, due at t=30; no sync runs.
         clock.set(29);
-        assert!(s.tick_reminders("tom").unwrap().unwrap().is_empty());
+        assert!(s.tick().is_some());
+        assert!(s.due_reminders().is_empty());
         clock.set(30);
         assert_eq!(s.trigger(Trigger::Interval).await, Err(Refused::NotDue));
-        let due = s.tick_reminders("tom").unwrap().unwrap();
+        assert!(s.tick().is_some());
+        let due = s.due_reminders();
         assert_eq!(
             due.iter().map(|i| i.node_id.as_str()).collect::<Vec<_>>(),
             ["W1"]

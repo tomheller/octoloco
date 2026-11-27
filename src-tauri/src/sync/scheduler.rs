@@ -161,6 +161,19 @@ impl SnoozeWaker {
         let now = self.clock.now_ts();
         self.db.write(|c| due_waiting_reminders(c, me, &now))
     }
+
+    /// Due reminders (I14) for every account login, at the wall-clock time.
+    fn due_reminders_all(&self) -> DbResult<Vec<InboxItem>> {
+        let logins = self.db.read(|c| {
+            let mut st = c.prepare("SELECT login FROM account")?;
+            Ok(st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?)
+        })?;
+        let mut out = Vec::new();
+        for me in logins {
+            out.extend(self.due_reminders(&me)?);
+        }
+        Ok(out)
+    }
 }
 
 /// Runs one sync (in the app: `sync::discovery`). Injected so tests use a
@@ -183,6 +196,8 @@ pub struct Scheduler<C: Clock, R: SyncRunner> {
     running: AtomicBool,
     state: Mutex<State>,
     waker: Option<SnoozeWaker>,
+    /// Due reminders (I14) found by the latest [`Scheduler::tick`].
+    due: Mutex<Vec<InboxItem>>,
 }
 
 /// Clears the running flag on drop, so an error or a panic in the sync
@@ -207,6 +222,7 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
                 backoff: Backoff::Normal,
             }),
             waker: None,
+            due: Mutex::new(Vec::new()),
         }
     }
 
@@ -218,7 +234,7 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
 
     /// One driver tick's sync-independent work: wakes expired snoozes at
     /// the current wall-clock time (I12), whether or not a sync is due,
-    /// running or paused. Never blocks on a sync and never fails the tick:
+    /// running or paused, then checks due reminders (I14). Never blocks on a sync and never fails the tick:
     /// a wake error is logged and returned for the caller to ignore.
     /// `None` when no waker is attached.
     pub fn tick(&self) -> Option<Result<Vec<String>, DbError>> {
@@ -227,14 +243,17 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
         if let Err(e) = &out {
             tracing::warn!(error = %e, "snooze wake-up failed; tick continues");
         }
+        // Due-reminder check (I14): read-only, no sync, no gh, no bucket change.
+        match waker.due_reminders_all() {
+            Ok(v) => *self.due.lock().unwrap_or_else(|e| e.into_inner()) = v,
+            Err(e) => tracing::warn!(error = %e, "reminder check failed; tick continues"),
+        }
         Some(out)
     }
 
-    /// A tick's due-reminder check (I14), independent of any sync: the
-    /// Waiting PRs of `me` whose reminder is due now. `None` when no waker
-    /// is attached.
-    pub fn tick_reminders(&self, me: &str) -> Option<DbResult<Vec<InboxItem>>> {
-        Some(self.waker.as_ref()?.due_reminders(me))
+    /// Due reminders (I14) found by the latest [`Scheduler::tick`]; read-only.
+    pub fn due_reminders(&self) -> Vec<InboxItem> {
+        self.due.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
