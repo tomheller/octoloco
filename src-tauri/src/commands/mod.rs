@@ -9,6 +9,7 @@ pub mod logging;
 pub mod orgs;
 pub mod ping;
 pub mod reminders;
+pub mod settings;
 pub mod sync;
 pub mod sync_status;
 pub mod tray;
