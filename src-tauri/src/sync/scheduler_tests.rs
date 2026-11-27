@@ -549,3 +549,80 @@ mod snooze_tick {
         assert!(ts.ends_with('Z'), "{ts}");
     }
 }
+
+// --- I14: ticks surface due reminders without a sync or a bucket change ---
+
+mod reminder_tick {
+    use super::*;
+    use crate::db::{Db, reminders::set_pr_reminder};
+    use crate::inbox::recompute_derived;
+
+    const NOW: &str = "2026-11-22T12:00:00Z";
+
+    /// Wall clock that follows the injected scheduler clock from 12:00:00Z.
+    struct Wall(FakeClock);
+
+    impl WallClock for Wall {
+        fn now_ts(&self) -> String {
+            let s = 12 * 3600 + self.0.now().as_secs();
+            format!(
+                "2026-11-22T{:02}:{:02}:{:02}Z",
+                s / 3600,
+                s / 60 % 60,
+                s % 60
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn due_reminder_appears_on_next_tick_without_sync_or_bucket_change() {
+        let dir = std::env::temp_dir().join(format!("octoloco-sched-rem-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Arc::new(Db::open(&dir.join("t.db")).unwrap());
+        db.write(|c| {
+            c.execute_batch(
+                "INSERT INTO account (id, login) VALUES (1, 'tom');
+                 INSERT INTO org (id, account_id, login) VALUES (1, 1, 'acme');
+                 INSERT INTO repo (id, org_id, name, full_name) VALUES (1, 1, 'app', 'acme/app');
+                 INSERT INTO pull_request (node_id, repo_id, number, title, url, author_login,
+                     state, is_draft, created_at, remote_updated_at, summary_fetched_at)
+                 VALUES ('W1', 1, 1, 'W1', 'https://example.invalid/1', 'alice',
+                     'OPEN', 0, '2026-11-22T12:00:00Z', '2026-11-22T12:00:00Z', '2026-11-22T12:00:00Z');",
+            )?;
+            let tx = c.transaction()?;
+            recompute_derived(&tx, &["W1".into()], "tom", NOW)?;
+            tx.commit()?;
+            c.execute("UPDATE pr_derived SET bucket = 'WAITING'", [])?;
+            set_pr_reminder(c, "W1", "2026-11-22T12:00:30Z", NOW)
+        })
+        .unwrap();
+        let bucket = || {
+            db.read(|c| {
+                Ok(c.query_row("SELECT bucket FROM pr_derived", [], |r| {
+                    r.get::<_, String>(0)
+                })?)
+            })
+            .unwrap()
+        };
+        let r = FakeRunner::default();
+        let clock = FakeClock::default();
+        let waker = SnoozeWaker::new(Arc::clone(&db), Arc::new(Wall(clock.clone())));
+        let s = Scheduler::new(clock.clone(), r.clone(), BASE).with_snooze_waker(waker);
+        assert_eq!(s.trigger(Trigger::Manual).await, Ok(Ok(())));
+
+        // Between syncs: not due at t=29, due at t=30; no sync runs.
+        clock.set(29);
+        assert!(s.tick_reminders("tom").unwrap().unwrap().is_empty());
+        clock.set(30);
+        assert_eq!(s.trigger(Trigger::Interval).await, Err(Refused::NotDue));
+        let due = s.tick_reminders("tom").unwrap().unwrap();
+        assert_eq!(
+            due.iter().map(|i| i.node_id.as_str()).collect::<Vec<_>>(),
+            ["W1"]
+        );
+        assert_eq!(bucket(), "WAITING");
+        assert_eq!(r.runs.load(Ordering::SeqCst), 1, "no sync, so no gh");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

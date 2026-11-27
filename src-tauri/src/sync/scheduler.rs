@@ -7,7 +7,8 @@
 
 use crate::db::{Db, DbError, DbResult};
 use crate::gh::check::RateSample;
-use crate::inbox::wake_expired_snoozes;
+use crate::inbox::reminders::due_waiting_reminders;
+use crate::inbox::{InboxItem, wake_expired_snoozes};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -153,6 +154,13 @@ impl SnoozeWaker {
         let now = self.clock.now_ts();
         self.db.write(|c| wake_expired_snoozes(c, &now))
     }
+
+    /// Waiting PRs of `me` whose reminder (I14) is due at the wall-clock
+    /// time. Read-only: no bucket change, no gh.
+    pub fn due_reminders(&self, me: &str) -> DbResult<Vec<InboxItem>> {
+        let now = self.clock.now_ts();
+        self.db.write(|c| due_waiting_reminders(c, me, &now))
+    }
 }
 
 /// Runs one sync (in the app: `sync::discovery`). Injected so tests use a
@@ -220,6 +228,13 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
             tracing::warn!(error = %e, "snooze wake-up failed; tick continues");
         }
         Some(out)
+    }
+
+    /// A tick's due-reminder check (I14), independent of any sync: the
+    /// Waiting PRs of `me` whose reminder is due now. `None` when no waker
+    /// is attached.
+    pub fn tick_reminders(&self, me: &str) -> Option<DbResult<Vec<InboxItem>>> {
+        Some(self.waker.as_ref()?.due_reminders(me))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
