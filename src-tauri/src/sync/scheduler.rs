@@ -166,7 +166,9 @@ impl SnoozeWaker {
     fn due_reminders_all(&self) -> DbResult<Vec<InboxItem>> {
         let logins = self.db.read(|c| {
             let mut st = c.prepare("SELECT login FROM account")?;
-            Ok(st.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?)
+            Ok(st
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?)
         })?;
         let mut out = Vec::new();
         for me in logins {
