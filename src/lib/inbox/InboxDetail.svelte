@@ -19,6 +19,7 @@
   import FilesChanged from "./detail/FilesChanged.svelte";
   import LocalReviewNotes from "./detail/LocalReviewNotes.svelte";
   import DispositionActions from "./DispositionActions.svelte";
+  import FollowUpReminder from "./FollowUpReminder.svelte";
   import { openExternal, type OpenUrl } from "../opener";
 
   let {
@@ -43,7 +44,7 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
-    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo">;
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder">>;
     refreshInbox?: () => Promise<void>;
     now?: number;
     /** Opens a URL in the default browser (the opener; tests pass a double). */
@@ -168,6 +169,9 @@
   {#if row}
     <Overview {row} summary={detail?.summary ?? null} />
     <DispositionActions row={row} api={actionsApi} refresh={refreshInbox} {now} />
+    {#if actionsApi.setPrReminder && actionsApi.clearPrReminder && actionsApi.getPrReminder}
+      <FollowUpReminder {row} api={{ setPrReminder: actionsApi.setPrReminder, clearPrReminder: actionsApi.clearPrReminder, getPrReminder: actionsApi.getPrReminder }} {now} />
+    {/if}
     {#if failure}
       <p class="note" data-testid="detail-error" data-code={failure}>
         {failure === "NotFound"

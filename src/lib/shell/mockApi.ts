@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, ScopeSyncStatus_Serialize, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
+import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, ScopeSyncStatus_Serialize, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -56,7 +56,12 @@ export const GH_OK: GhStatus_Serialize = {
   ],
 };
 
+type ReminderR<T> = { ok: T } | { error: ReminderError | "Unknown" };
+
 export interface MockApi extends Api {
+  /** Reminders persisted by this mock (pr id to UTC due time). */
+  reminders: Map<string, string>;
+  reminderImpl: (action: string, prId: string, dueAt?: string) => Promise<ReminderR<null | string | PrReminder[]>>;
   gh: GhR;
   status: SsR;
   /** What refresh() resolves to; replace with a function to control timing. */
@@ -117,6 +122,10 @@ export interface MockApi extends Api {
     pin: string[];
     unpin: string[];
     undo: UndoToken_Serialize[];
+    setPrReminder: Array<[string, string]>;
+    clearPrReminder: string[];
+    getPrReminder: string[];
+    listPrReminders: number;
     getGhStatus: number;
     refreshGhStatus: number;
   };
@@ -137,7 +146,7 @@ export function mockApi(
   const m: MockApi = {
     gh,
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], getGhStatus: 0, refreshGhStatus: 0 },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0 },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
     inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
@@ -206,6 +215,30 @@ export function mockApi(
     async undo(token) {
       m.calls.undo.push(token);
       return m.dispositionImpl("undo", token.pr_id, undefined, token);
+    },
+    reminders: new Map(),
+    reminderImpl: async (action, prId, dueAt) => {
+      if (action === "set") m.reminders.set(prId, dueAt as string);
+      if (action === "clear") m.reminders.delete(prId);
+      if (action === "get") return { ok: m.reminders.get(prId) ?? null };
+      if (action === "list") return { ok: [...m.reminders].map(([pr_id, due_at]) => ({ pr_id, due_at })) };
+      return { ok: null };
+    },
+    async setPrReminder(prId, dueAt) {
+      m.calls.setPrReminder.push([prId, dueAt]);
+      return (await m.reminderImpl("set", prId, dueAt)) as ReminderR<null>;
+    },
+    async clearPrReminder(prId) {
+      m.calls.clearPrReminder.push(prId);
+      return (await m.reminderImpl("clear", prId)) as ReminderR<null>;
+    },
+    async getPrReminder(prId) {
+      m.calls.getPrReminder.push(prId);
+      return (await m.reminderImpl("get", prId)) as ReminderR<string | null>;
+    },
+    async listPrReminders() {
+      m.calls.listPrReminders++;
+      return (await m.reminderImpl("list", "")) as ReminderR<PrReminder[]>;
     },
     db: orgs.map((o) => ({ ...o })),
     remoteOrgs: [],
