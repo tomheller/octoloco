@@ -56,6 +56,9 @@ export const commands = {
 	 *  starts gh).
 	 */
 	markPrViewed: (prId: string, headSha: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mark_pr_viewed", { prId, headSha }, options),
+	listSavedFilters: (options?: InvokeOptions) => __TAURI_INVOKE<SavedFilterRow[]>("list_saved_filters", undefined, options),
+	saveSavedFilter: (name: string, queryJson: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("save_saved_filter", { name, queryJson }, options),
+	removeSavedFilter: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_saved_filter", { id }, options),
 	/**  A PR's summary and stored detail (database only; never starts gh). */
 	getPrDetail: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<PrDetailView_Serialize>("get_pr_detail", { prId }, options),
 	/**  Marks a PR done now (database only; never starts gh). */
@@ -573,6 +576,24 @@ export type Review_Serialize = {
 	state: string,
 	commit_sha: string | null,
 	submitted_at: string | null,
+};
+
+/**  Why a saved filter command failed. Codes only: never the refused value. */
+export type SavedFilterError = 
+/**  The name is empty after trimming, or longer than `MAX_NAME_CHARS`. */
+"BadName" | 
+/**  The query is not a JSON object. */
+"BadQuery" | 
+/**  No saved filter has that id. */
+"NotFound" | 
+/**  Reading or writing the local database failed. */
+"Database";
+
+/**  One saved filter as stored. */
+export type SavedFilterRow = {
+	id: number,
+	name: string,
+	query_json: string,
 };
 
 /**  One scope's sync status. */
