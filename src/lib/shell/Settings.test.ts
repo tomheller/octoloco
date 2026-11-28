@@ -90,3 +90,18 @@ describe("U17 settings navigation", () => {
     await waitFor(() => expect((screen.getByLabelText("Editor") as HTMLInputElement).value).toBe("hx"));
   });
 });
+
+describe("U34 theme choices", () => {
+  it("offers System, Forced Light and Forced Dark and sets data-theme at once", async () => {
+    document.documentElement.removeAttribute("data-theme");
+    await loaded();
+    const labels = Array.from(screen.getByTestId("settings-theme").querySelectorAll("label")).map((l) => l.textContent?.trim());
+    expect(labels).toEqual(["System", "Forced Light", "Forced Dark"]);
+    await fireEvent.click(screen.getByLabelText("Forced Dark"));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    await fireEvent.click(screen.getByLabelText("Forced Light"));
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    await fireEvent.click(screen.getByLabelText("System"));
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  });
+});
