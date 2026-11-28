@@ -7,8 +7,6 @@ Statuses: approved = decided · draft = proposed · pending = open question · f
 Write each requirement as one row under its section, in this format. The fence keeps the example out of the spec, so no placeholder id is ever committed; your own rows go below, outside it.
 
 ```text
-- G1 [draft, must] The first thing the client needs, in one line. | gate: the test that proves it
-- K1 [draft, must] A constraint, e.g. runs locally with no account. | gate: review
 ```
 
 ## G · Goals: what the client asked for
@@ -58,7 +56,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - S13 [approved, must] The closure sweep runs about every 10 minutes and fetches by id each OPEN PR absent from discovery. | gate: src-tauri/src/sync/sweep_tests.rs | serves: S4
 - S14 [approved, must] One transaction covers each PR batch; `pr_derived` is recomputed after each sync transaction. | gate: src-tauri/src/sync/tx_tests.rs
 - S15 [approved, aim] Repos with `is_ignored = 1` are excluded; huge orgs get `-repo:org/x` qualifiers from the ignore list. | gate: src-tauri/src/sync/discovery_tests.rs
-- S16 [draft, aim] Discovery excludes ignored repos and injects `-repo:` qualifiers; users toggle ignore per-repo in the Workspaces view. | gate: src-tauri/src/sync/discovery_tests.rs | serves: S15, U32
+- S16 [approved, aim] Discovery excludes ignored repos and injects `-repo:` qualifiers; users toggle ignore per-repo in the Workspaces view. | gate: src-tauri/src/sync/discovery_tests.rs | serves: S15, U32
 
 ## I · Inbox
 - I1 [approved, must] Each open PR is classified NEEDS_ME / WAITING with one primary reason, per docs/sync-design.md section 2. | gate: src-tauri/src/inbox/derive_tests.rs
@@ -84,9 +82,9 @@ Write each requirement as one row under its section, in this format. The fence k
 - W5 [approved, must] On startup, worktrees reconcile with `git worktree list --porcelain`. | gate: src-tauri/src/git/reconcile_tests.rs
 - W6 [approved, aim] Worktrees of merged or closed PRs are offered for cleanup, with confirmation and a dirty check. | serves: W2
 - W7 [approved, must] Git operations are integration-tested on temp repos: a bare remote, a clone and simulated PR refs. | gate: src-tauri/src/git/worktree_tests.rs
-- W8 [draft, must] Opening a worktree confirms path, origin fetch, and launch action; opening in editor is the default. | gate: review | serves: G3, W4
-- W9 [draft, must] Worktree creation streams real-time git progress; pressing Esc cancels and cleans up partial directories. | gate: review | serves: W4
-- W10 [draft, aim] Unmapped repositories offer a "Locate clone" directory picker and a `gh repo clone` helper in the UI. | gate: review | serves: W3
+- W8 [approved, must] Opening a worktree confirms path, origin fetch, and launch action; opening in editor is the default. | gate: review | serves: G3, W4
+- W9 [approved, must] Worktree creation streams real-time git progress; pressing Esc cancels and cleans up partial directories. | gate: review | serves: W4
+- W10 [approved, aim] Unmapped repositories offer a "Locate clone" directory picker and a `gh repo clone` helper in the UI. | gate: review | serves: W3
 
 ## U · UI
 - U1 [approved, must] Inbox view with Needs me, Pinned, Waiting and Done sections, reason chips and keyboard navigation. | gate: review
@@ -111,19 +109,19 @@ Write each requirement as one row under its section, in this format. The fence k
 - U20 [approved, must] Styling comes from CSS-variable tokens in `design/tokens.css`; no logic that belongs in Rust lives in Svelte. | gate: review
 - U21 [approved, aim] Users select Needs-me PRs for a focused queue, navigate the session, and see a local summary when finished. | gate: review
 - U22 [approved, aim] Detail shows cached parent and child PR context when branch data identifies a stack, with navigation between related PRs. | gate: review
-- U23 [draft, must] Keys `e`, `s`, `p`, `o`, `w` run row actions on focus; `x` toggles multi-select; `e` on selection marks all done. | gate: src/lib/keyboard/keymap.test.ts | serves: U5
-- U24 [draft, must] `g w` opens Waiting; `[ ]` cycles tabs; `⌘Z` undoes last disposition; `?` opens help; `g 1–9` switches workspace. | gate: src/lib/keyboard/keymap.test.ts | serves: U5
-- U25 [draft, must] Done, snooze and pin show a 6 s undo toast; activating undo restores the prior disposition atomically. | gate: review | serves: U8
-- U26 [draft, must] `/` opens search with filter chips; active chips render as removable pills above the inbox list. | gate: src/lib/stores/query.test.ts | serves: U14
-- U27 [draft, must] The active chip set can be saved by name and re-applied from the sidebar; saves and deletes persist to `saved_filter`. | gate: src/lib/stores/query.test.ts | serves: U14
-- U28 [draft, aim] The Worktree Manager lists all recorded worktrees; removing one requires confirmation and a dirty-status check. | gate: review | serves: U13, W2
-- U29 [draft, aim] Merged or closed PRs with a live worktree show a "clean up?" suggestion; the user confirms before removal. | gate: review | serves: W6
-- U30 [draft, must] `⌘K`/`Ctrl+K` opens a command palette; typing filters PRs; Enter opens; a second mode runs inbox actions on the selected PR. | gate: review | serves: U16
-- U31 [draft, aim] The Workspaces view lets users create, rename and delete named workspaces; selecting one scopes the inbox. | gate: review | serves: U15
-- U32 [draft, aim] Within a workspace, repos can be muted and orgs toggled; muted repos persist in `repo.is_muted` and are excluded from `v_inbox`. | gate: review | serves: U15
-- U33 [draft, must] Title bar displays sync states; banners appear only when blocked; per-org SAML 403 links to browser SSO authorization. | gate: review | serves: U19
-- U34 [draft, aim] Settings offers System, Forced Light, and Forced Dark themes, updating `data-theme` immediately without restart. | gate: src/lib/theme.test.ts | serves: U18
-- U35 [draft, aim] Settings includes a "Test" button for editor and terminal commands to verify execution in the local environment. | gate: review | serves: U17
+- U23 [approved, must] Keys `e`, `s`, `p`, `o`, `w` run row actions on focus; `x` toggles multi-select; `e` on selection marks all done. | gate: src/lib/keyboard/keymap.test.ts | serves: U5
+- U24 [approved, must] `g w` opens Waiting; `[ ]` cycles tabs; `⌘Z` undoes last disposition; `?` opens help; `g 1–9` switches workspace. | gate: src/lib/keyboard/keymap.test.ts | serves: U5
+- U25 [approved, must] Done, snooze and pin show a 6 s undo toast; activating undo restores the prior disposition atomically. | gate: review | serves: U8
+- U26 [approved, must] `/` opens search with filter chips; active chips render as removable pills above the inbox list. | gate: src/lib/stores/query.test.ts | serves: U14
+- U27 [approved, must] The active chip set can be saved by name and re-applied from the sidebar; saves and deletes persist to `saved_filter`. | gate: src/lib/stores/query.test.ts | serves: U14
+- U28 [approved, aim] The Worktree Manager lists all recorded worktrees; removing one requires confirmation and a dirty-status check. | gate: review | serves: U13, W2
+- U29 [approved, aim] Merged or closed PRs with a live worktree show a "clean up?" suggestion; the user confirms before removal. | gate: review | serves: W6
+- U30 [approved, must] `⌘K`/`Ctrl+K` opens a command palette; typing filters PRs; Enter opens; a second mode runs inbox actions on the selected PR. | gate: review | serves: U16
+- U31 [approved, aim] The Workspaces view lets users create, rename and delete named workspaces; selecting one scopes the inbox. | gate: review | serves: U15
+- U32 [approved, aim] Within a workspace, repos can be muted and orgs toggled; muted repos persist in `repo.is_muted` and are excluded from `v_inbox`. | gate: review | serves: U15
+- U33 [approved, must] Title bar displays sync states; banners appear only when blocked; per-org SAML 403 links to browser SSO authorization. | gate: review | serves: U19
+- U34 [approved, aim] Settings offers System, Forced Light, and Forced Dark themes, updating `data-theme` immediately without restart. | gate: src/lib/theme.test.ts | serves: U18
+- U35 [approved, aim] Settings includes a "Test" button for editor and terminal commands to verify execution in the local environment. | gate: review | serves: U17
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs
@@ -143,14 +141,14 @@ Write each requirement as one row under its section, in this format. The fence k
 - N7 [approved, aim] Indexes and query plans keep list queries fast at 200+ PRs. | gate: review
 - N8 [approved, aim] Should auto-update be built in v1, or deferred until after Linux packaging?
 - N9 [approved, aim] A tray popover window shows the Needs-me count and the top five items. | gate: review
-- N10 [draft, aim] Native notifications fire for new NEEDS_ME items; opt-in by default, rate-limited and deduplicated; configured in Settings. | gate: src-tauri/src/commands/notify_tests.rs | serves: N2
-- N11 [draft, must] A daily retention job deletes PRs closed/merged over `retention_days` (default 30) and orphaned `pr_local_state`; `retention_days` is a persisted setting. | gate: src-tauri/src/commands/retention_tests.rs | serves: N4, D7
-- N12 [draft, aim] `inbox_list` and `inbox_counts` run under 20 ms at 500 PRs; proven by index and `EXPLAIN QUERY PLAN` tests. | gate: src-tauri/src/db/perf_tests.rs | serves: N7
-- N13 [draft, aim] A clean Linux install reaches a working inbox after onboarding; a 24-hour soak shows no leaks or rate-limit exhaustion. | gate: review | serves: N6
-- N14 [draft, aim] Notifications support sound alerts, reason-based filters, quiet hours, and quick actions; configured in Settings. | gate: src-tauri/src/commands/notify_tests.rs | serves: N2
-- N15 [draft, aim] macOS packages build as signed DMG; menu bar icon uses native template tinting; Dock shows unread count. | gate: review | serves: K6
-- N16 [draft, aim] Windows packages build as MSI; taskbar icon displays overlay badges for Needs-me count. | gate: review | serves: K6
-- N17 [draft, aim] Auto-update checks on startup for signed release assets and presents an in-app prompt to restart. | gate: review | serves: N8
+- N10 [approved, aim] Native notifications fire for new NEEDS_ME items; opt-in by default, rate-limited and deduplicated; configured in Settings. | gate: src-tauri/src/commands/notify_tests.rs | serves: N2
+- N11 [approved, must] A daily retention job deletes PRs closed/merged over `retention_days` (default 30) and orphaned `pr_local_state`; `retention_days` is a persisted setting. | gate: src-tauri/src/commands/retention_tests.rs | serves: N4, D7
+- N12 [approved, aim] `inbox_list` and `inbox_counts` run under 20 ms at 500 PRs; proven by index and `EXPLAIN QUERY PLAN` tests. | gate: src-tauri/src/db/perf_tests.rs | serves: N7
+- N13 [approved, aim] A clean Linux install reaches a working inbox after onboarding; a 24-hour soak shows no leaks or rate-limit exhaustion. | gate: review | serves: N6
+- N14 [approved, aim] Notifications support sound alerts, reason-based filters, quiet hours, and quick actions; configured in Settings. | gate: src-tauri/src/commands/notify_tests.rs | serves: N2
+- N15 [approved, aim] macOS packages build as signed DMG; menu bar icon uses native template tinting; Dock shows unread count. | gate: review | serves: K6
+- N16 [approved, aim] Windows packages build as MSI; taskbar icon displays overlay badges for Needs-me count. | gate: review | serves: K6
+- N17 [approved, aim] Auto-update checks on startup for signed release assets and presents an in-app prompt to restart. | gate: review | serves: N8
 
 ## V · Verification tracking (Pullboard internal)
 - V4 [retired] Bounded verification retry policy used by Pullboard review infrastructure; retired when the policy moved to the runner.
