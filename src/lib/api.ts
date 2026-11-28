@@ -25,6 +25,8 @@ import {
   type PrDetailView_Serialize,
   type OrgsError,
   type ScopeSyncStatus_Serialize,
+  type SettingsError,
+  type SettingsView,
   type SyncDone_Deserialize,
   type SyncProgress_Deserialize,
   type SyncStatusError,
@@ -90,6 +92,10 @@ export interface Api {
   getPrReminder(prId: string): Promise<Result<string | null, ReminderError>>;
   /** Every stored reminder, soonest first. */
   listPrReminders(): Promise<Result<PrReminder[], ReminderError>>;
+  /** Stored settings (D3 plus editor and terminal), from the local database. */
+  getSettings(): Promise<Result<SettingsView, SettingsError>>;
+  /** Validates and stores every setting; takes effect without restart. */
+  setSettings(settings: SettingsView): Promise<Result<null, SettingsError>>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -122,6 +128,7 @@ const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
 const GH_STATUS_CODES: readonly GhStatusReadError[] = ["Database"];
 const LOCAL_REVIEW_CODES: readonly LocalReviewError[] = ["BadPrId", "InvalidNote", "InvalidChecklist", "Database"];
 const DISPOSITION_CODES: readonly DispositionError[] = ["BadPrId", "BadTime", "BadSnapshot", "Database"];
+const SETTINGS_CODES: readonly SettingsError[] = ["InvalidEditor", "InvalidTerminal", "Database"];
 const REMINDER_CODES: readonly ReminderError[] = ["BadPrId", "BadTime", "Database"];
 
 export function toCode<E extends string>(err: unknown, known: readonly E[]): E | "Unknown" {
@@ -161,6 +168,8 @@ export const tauriApi: Api = {
   clearPrReminder: (prId) => call(async () => (await commands.clearPrReminder(prId), null), REMINDER_CODES),
   getPrReminder: (prId) => call(() => commands.getPrReminder(prId), REMINDER_CODES),
   listPrReminders: () => call(() => commands.listPrReminders(), REMINDER_CODES),
+  getSettings: () => call(() => commands.getSettings(), SETTINGS_CODES),
+  setSettings: (settings) => call(async () => (await commands.setSettings(settings), null), SETTINGS_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
   onGhStatus: (cb) => events.ghStatus.listen((e) => cb(e.payload.status)),

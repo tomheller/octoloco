@@ -40,3 +40,14 @@ describe("U1 sidebar bucket navigation", () => {
     expect(onNavigate).not.toHaveBeenCalled();
   });
 });
+
+describe("U17 settings entry", () => {
+  it("navigates to settings and exposes the current state", async () => {
+    const onNavigate = vi.fn();
+    const { rerender } = render(Sidebar, { gh, view: "inbox", onNavigate });
+    fireEvent.click(screen.getByRole("link", { name: /Settings/ }));
+    expect(onNavigate).toHaveBeenCalledWith("settings");
+    await rerender({ gh, view: "settings", onNavigate });
+    expect(screen.getByRole("link", { name: /Settings/ }).getAttribute("aria-current")).toBe("page");
+  });
+});

@@ -1,0 +1,197 @@
+<script lang="ts">
+  // Settings screen (U17/U18): edits every D3 setting plus editor and
+  // terminal through the typed settings commands, and shows the stored gh
+  // status with rate limits. Values reload from the database on every open.
+  import { onMount } from "svelte";
+  import type { Api } from "../api";
+  import type { SettingsView } from "../bindings";
+  import { ghPanel, type GhPhase } from "../status/ghPanel";
+  import type { GhResultIn } from "../status/pill";
+
+  let {
+    api,
+    gh = null,
+    ghPhase = "idle",
+    formatTime,
+  }: {
+    api: Api;
+    gh?: GhResultIn | null;
+    ghPhase?: GhPhase;
+    formatTime?: (ms: number) => string;
+  } = $props();
+
+  const panel = $derived(ghPanel({ phase: ghPhase, result: gh, formatTime }));
+  const fmt = (n: number) => n.toLocaleString("en-US");
+
+  let loaded = $state(false);
+  let staleDays = $state("");
+  let syncInterval = $state("");
+  let worktreeRoot = $state("");
+  let worktreeLayout = $state("");
+  let mutedBots = $state("");
+  let editor = $state("");
+  let terminal = $state("");
+  let saving = $state(false);
+  let message = $state<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  const ERRORS: Record<string, string> = {
+    InvalidEditor: "The editor command is not valid.",
+    InvalidTerminal: "The terminal command is not valid.",
+    Database: "Settings could not be stored.",
+  };
+
+  function fill(s: SettingsView) {
+    staleDays = String(s.stale_days);
+    syncInterval = String(s.sync_interval_s);
+    worktreeRoot = s.worktree_root;
+    worktreeLayout = s.worktree_layout;
+    mutedBots = s.muted_bots.join("\n");
+    editor = s.editor;
+    terminal = s.terminal;
+  }
+
+  onMount(() => {
+    let alive = true;
+    api
+      .getSettings()
+      .then((r) => {
+        if (!alive) return;
+        if ("ok" in r) {
+          fill(r.ok);
+          loaded = true;
+        } else {
+          message = { tone: "error", text: ERRORS[r.error] ?? "Settings could not be loaded." };
+        }
+      })
+      .catch(() => {
+        if (alive) message = { tone: "error", text: "Settings could not be loaded." };
+      });
+    return () => {
+      alive = false;
+    };
+  });
+
+  async function onSave(e: Event) {
+    e.preventDefault();
+    if (saving || !loaded) return;
+    saving = true;
+    message = null;
+    const settings: SettingsView = {
+      stale_days: Number(staleDays),
+      sync_interval_s: Number(syncInterval),
+      worktree_root: worktreeRoot,
+      worktree_layout: worktreeLayout,
+      muted_bots: mutedBots
+        .split(/[\n,]/)
+        .map((b) => b.trim())
+        .filter((b) => b !== ""),
+      editor,
+      terminal,
+    };
+    try {
+      const r = await api.setSettings(settings);
+      message =
+        "ok" in r
+          ? { tone: "ok", text: "Settings saved." }
+          : { tone: "error", text: ERRORS[r.error] ?? "Settings could not be saved." };
+    } catch {
+      message = { tone: "error", text: "Settings could not be saved." };
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<section class="settings" aria-labelledby="settings-title" data-testid="settings">
+  <h1 id="settings-title">Settings</h1>
+
+  <form onsubmit={onSave}>
+    <label>Stale days<input type="number" min="0" bind:value={staleDays} disabled={!loaded} /></label>
+    <label>Sync interval (seconds)<input type="number" min="0" bind:value={syncInterval} disabled={!loaded} /></label>
+    <label>Worktree root<input type="text" bind:value={worktreeRoot} disabled={!loaded} /></label>
+    <label>Worktree layout<input type="text" bind:value={worktreeLayout} disabled={!loaded} /></label>
+    <label>Muted bots (one per line)<textarea rows="3" bind:value={mutedBots} disabled={!loaded}></textarea></label>
+    <label>Editor<input type="text" bind:value={editor} disabled={!loaded} /></label>
+    <label>Terminal<input type="text" bind:value={terminal} disabled={!loaded} /></label>
+    <div class="actions">
+      <button type="submit" disabled={!loaded || saving}>Save</button>
+      {#if message}
+        <span class="msg {message.tone}" role={message.tone === "error" ? "alert" : "status"} data-testid="settings-message">{message.text}</span>
+      {/if}
+    </div>
+  </form>
+
+  <h2>GitHub</h2>
+  <div class="gh" data-testid="settings-gh">
+    <p class="title">{panel.title}</p>
+    <p class="detail">{panel.detail}</p>
+    <dl>
+      <dt>Authentication</dt>
+      <dd data-testid="settings-gh-auth">
+        {panel.authenticated === null ? "Unknown" : panel.authenticated ? "Authenticated" : "Not authenticated"}{panel.user ? ` as ${panel.user}` : ""}
+      </dd>
+    </dl>
+    <h3>Rate limits</h3>
+    {#if panel.limits.length}
+      <table data-testid="settings-rate-limits">
+        <thead>
+          <tr><th scope="col">Resource</th><th scope="col">Remaining</th><th scope="col">Limit</th><th scope="col">Resets</th></tr>
+        </thead>
+        <tbody>
+          {#each panel.limits as l, i (i)}
+            <tr data-resource={l.resource}>
+              <th scope="row">{l.resource}</th>
+              <td>{fmt(l.remaining)}</td>
+              <td>{fmt(l.limit)}</td>
+              <td>{l.resets ?? "—"}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {:else}
+      <p class="detail" data-testid="settings-no-rate">No rate-limit information yet.</p>
+    {/if}
+  </div>
+</section>
+
+<style>
+  .settings {
+    padding: var(--s-4, 16px) 24px;
+    overflow: auto;
+    font: var(--t-body);
+    color: var(--text);
+    max-width: 640px;
+  }
+  h1 { font-size: 18px; margin: 0 0 16px; }
+  h2 { font-size: 14px; margin: 24px 0 8px; }
+  h3 { font-size: 12px; margin: 12px 0 6px; color: var(--text-2); }
+  form { display: flex; flex-direction: column; gap: 12px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
+  input, textarea {
+    font: var(--t-body);
+    padding: 6px 8px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text);
+  }
+  .actions { display: flex; align-items: center; gap: 12px; }
+  button {
+    padding: 6px 14px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .msg.ok { color: var(--ok-fg); }
+  .msg.error { color: var(--fail-fg); }
+  .detail, .title { margin: 0 0 4px; }
+  .detail { color: var(--muted); font-size: 12px; }
+  dl { display: flex; gap: 8px; margin: 8px 0; }
+  dt { color: var(--text-2); }
+  dd { margin: 0; }
+  table { border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 3px 12px 3px 0; }
+</style>

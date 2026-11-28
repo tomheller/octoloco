@@ -66,7 +66,16 @@
     ><Icon name="users" />Choose orgs…</button>
   </div>
   <div class="group bottom">
-    <a href="#/" class="item"><Icon name="gear" />Settings<kbd>⌘,</kbd></a>
+    <a
+      href="#/"
+      class="item"
+      class:current={view === "settings"}
+      aria-current={view === "settings" ? "page" : undefined}
+      onclick={(e) => {
+        e.preventDefault();
+        onNavigate("settings");
+      }}
+    ><Icon name="gear" />Settings<kbd>⌘,</kbd></a>
     <button
       type="button"
       class="gh tone-{gh.tone}"
