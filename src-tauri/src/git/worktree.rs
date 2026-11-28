@@ -97,7 +97,7 @@ impl Git {
         cmd
     }
 
-    fn run(
+    pub(crate) fn run(
         &self,
         dir: &Path,
         op: &'static str,
@@ -202,7 +202,7 @@ fn list_worktrees(git: &Git, clone: &Path) -> WorktreeResult<Vec<PathBuf>> {
 /// command that writes) a bad root, a `rel` that escapes the root, a ref
 /// that looks like an option, an existing target, and a target inside the
 /// clone's main working tree.
-pub fn create_worktree(
+pub(crate) fn prepare_target(
     git: &Git,
     clone: &Path,
     root: &Path,
@@ -254,6 +254,18 @@ pub fn create_worktree(
             return Err(WorktreeError::OutsideRoot);
         }
     }
+    Ok(target)
+}
+
+/// See [`prepare_target`]; then runs `git worktree add --detach`.
+pub fn create_worktree(
+    git: &Git,
+    clone: &Path,
+    root: &Path,
+    rel: &Path,
+    git_ref: &str,
+) -> WorktreeResult<PathBuf> {
+    let target = prepare_target(git, clone, root, rel, git_ref)?;
     git.run(
         clone,
         "worktree add",

@@ -25,5 +25,8 @@ mod orgs_tests;
 #[cfg(test)]
 mod rate_limit_tests;
 pub mod runner;
+pub mod saml;
+#[cfg(test)]
+mod saml_tests;
 #[cfg(test)]
 mod teams_tests;
