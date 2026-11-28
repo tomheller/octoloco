@@ -5,6 +5,7 @@ pub mod clone_scan;
 pub mod cmd;
 pub mod open;
 pub mod open_worktree;
+pub mod progress;
 pub mod reconcile;
 pub mod worktree;
 
@@ -12,6 +13,8 @@ pub mod worktree;
 mod open_tests;
 #[cfg(test)]
 mod open_worktree_tests;
+#[cfg(test)]
+mod progress_tests;
 #[cfg(test)]
 mod reconcile_tests;
 #[cfg(test)]
