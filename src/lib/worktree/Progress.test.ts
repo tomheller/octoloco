@@ -27,23 +27,6 @@ describe("W9: worktree creation progress", () => {
     expect(cancelled).toEqual([path]);
   });
 
-  it("the cancel handler removes the partial directory it was given", async () => {
-    const removed: string[] = [];
-    const partial = new Set([path]);
-    render(Progress, {
-      steps: steps.slice(0, 2),
-      oncancel: (p: string | null) => {
-        if (p && partial.has(p)) {
-          partial.delete(p);
-          removed.push(p);
-        }
-      },
-    });
-    await fireEvent.keyDown(window, { key: "Escape" });
-    expect(removed).toEqual([path]);
-    expect(partial.size).toBe(0);
-  });
-
   it("other keys do not cancel, and Esc after done does nothing", async () => {
     let cancels = 0;
     const { unmount } = render(Progress, { steps: steps.slice(0, 2), oncancel: () => cancels++ });

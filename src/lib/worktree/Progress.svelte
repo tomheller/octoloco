@@ -1,8 +1,7 @@
 <script lang="ts">
   // W9: live progress while a worktree is created. Steps arrive in order
-  // (started, git lines, done). Esc cancels the creation and removes the
-  // partial directory: oncancel receives that path and the parent runs the
-  // cancel and cleanup command.
+  // (started, git lines, done). Esc calls oncancel with the partial directory
+  // path; the parent decides what to do with it.
   type Step =
     | { kind: "started"; path: string }
     | { kind: "line"; text: string }
@@ -46,6 +45,6 @@
     {/each}
   </ol>
   {#if !finished}
-    <p class="hint">Press Esc to cancel. The partial directory is removed.</p>
+    <p class="hint">Press Esc to cancel.</p>
   {/if}
 </section>
