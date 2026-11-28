@@ -49,8 +49,12 @@
   );
   const actionMatches = $derived(actionMode ? actions.filter((a) => a.label.toLowerCase().includes(needle)) : []);
   const count = $derived(actionMode ? actionMatches.length : matches.length);
-  // The PR an action runs on: the first listed PR.
-  const target = $derived(rows[0] as InboxRow | undefined);
+  // The PR an action runs on: the one the cursor was on in the filtered PR
+  // list. Only tracked in PR mode, so typing ">" keeps the last selection.
+  let target: InboxRow | undefined = $state();
+  $effect(() => {
+    if (!actionMode) target = matches[cursor];
+  });
 
   $effect(() => {
     if (!keymap) return;

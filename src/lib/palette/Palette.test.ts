@@ -78,6 +78,19 @@ describe("U30: command palette", () => {
     expect(onopen).not.toHaveBeenCalled();
   });
 
+  it("> runs the action on the PR the cursor is on in the filtered list", async () => {
+    const { run, onopen } = setup();
+    press("k", { ctrlKey: true });
+    const input = await screen.findByTestId("palette-input");
+    await fireEvent.input(input, { target: { value: "billing" } });
+    await fireEvent.keyDown(input, { key: "ArrowDown" });
+    await fireEvent.input(input, { target: { value: ">done" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][0].node_id).toBe("PR_3");
+    expect(onopen).not.toHaveBeenCalled();
+  });
+
   it("Escape closes it", async () => {
     setup();
     press("k", { ctrlKey: true });
