@@ -90,6 +90,9 @@ fn cleanup_leaves_other_directories_untouched() {
     std::fs::write(other.join("file.txt"), "keep me").unwrap();
     cleanup(&git(), &f.clone, &target);
     assert!(!target.exists());
-    assert_eq!(std::fs::read_to_string(other.join("file.txt")).unwrap(), "keep me");
+    assert_eq!(
+        std::fs::read_to_string(other.join("file.txt")).unwrap(),
+        "keep me"
+    );
     assert!(f.clone.join("README.md").exists());
 }
