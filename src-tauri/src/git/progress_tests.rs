@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::progress::{Progress, ProgressError, create_worktree_streaming};
+use super::progress::{Progress, ProgressError, cleanup, create_worktree_streaming};
 use super::test_repo::Fixture;
 use super::worktree::Git;
 
@@ -68,4 +68,22 @@ fn cancel_removes_partial_directory_and_returns_cancelled() {
     assert!(!seen.iter().any(|e| matches!(e, Progress::Done { .. })));
     let list = super::cmd::git(&f.clone, &["worktree", "list", "--porcelain"]).unwrap();
     assert_eq!(list.matches("worktree ").count(), 1, "{list}");
+}
+
+#[test]
+fn cleanup_drops_a_locked_initializing_worktree_entry() {
+    let f = Fixture::new("progress-cleanup-locked");
+    let target = f.root.join("pr-9");
+    let t = target.to_str().unwrap();
+    super::cmd::git(&f.clone, &["worktree", "add", "--detach", t, "main"]).unwrap();
+    super::cmd::git(
+        &f.clone,
+        &["worktree", "lock", "--reason", "initializing", t],
+    )
+    .unwrap();
+    cleanup(&git(), &f.clone, &target);
+    assert!(!target.exists());
+    let list = super::cmd::git(&f.clone, &["worktree", "list", "--porcelain"]).unwrap();
+    assert_eq!(list.matches("worktree ").count(), 1, "{list}");
+    assert!(!list.contains("initializing"), "{list}");
 }
