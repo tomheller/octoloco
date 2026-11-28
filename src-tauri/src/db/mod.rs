@@ -33,6 +33,9 @@ pub mod pr_files;
 #[cfg(test)]
 mod queries_tests;
 pub mod reminders;
+pub mod repo_mute;
+#[cfg(test)]
+mod repo_mute_tests;
 #[cfg(test)]
 mod saved_filter_tests;
 pub mod sync_state;
@@ -75,6 +78,8 @@ pub enum DbError {
     },
     #[error("{0:?} is not a GitHub login")]
     InvalidOrgLogin(String),
+    #[error("no repo with id {0} is stored")]
+    UnknownRepoId(i64),
     #[error("no org {0:?} is stored")]
     UnknownOrg(String),
     #[error("more than one stored org matches {0:?}")]
