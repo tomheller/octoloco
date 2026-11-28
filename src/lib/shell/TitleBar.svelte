@@ -1,22 +1,41 @@
+<script module lang="ts">
+  const ORG = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+
+  /** The browser SSO authorization page for an org; null for a name that is not an org. */
+  export function ssoUrl(org: string): string | null {
+    return ORG.test(org) ? `https://github.com/orgs/${encodeURIComponent(org)}/sso` : null;
+  }
+</script>
+
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import type { Pill } from "../status/pill";
   import { THEMES, type ThemeChoice } from "../theme";
+  import { openExternal, type OpenUrl } from "../opener";
 
+  // U33: the title bar shows the sync state. A banner appears only when sync
+  // is blocked: gh is not signed in, or an org enforces SAML SSO for the
+  // token (a per-org link opens browser SSO authorization).
   let {
     pill,
     user = null,
     theme,
     onTheme,
+    samlOrgs = [],
+    openUrl = openExternal,
   }: {
     pill: Pill;
     user?: string | null;
     theme: ThemeChoice;
     onTheme: (t: ThemeChoice) => void;
+    samlOrgs?: string[];
+    openUrl?: OpenUrl;
   } = $props();
 
   const THEME_ICON: Record<ThemeChoice, string> = { system: "monitor", light: "sun", dark: "moon" };
   const initials = $derived(user ? user.slice(0, 2).toUpperCase() : "?");
+  const blockedBySignIn = $derived(pill.kind === "unauthenticated");
+  const blocked = $derived(blockedBySignIn || samlOrgs.length > 0);
 </script>
 
 <header class="titlebar">
@@ -54,6 +73,22 @@
     <span class="avatar" aria-label={user ? `Signed in as ${user}` : "Not signed in"}>{initials}</span>
   </div>
 </header>
+
+{#if blocked}
+  <div class="banner" role="alert" data-testid="blocked-banner">
+    {#if blockedBySignIn}
+      <span>Sign in to GitHub to sync.</span>
+    {/if}
+    {#each samlOrgs as org (org)}
+      <span>SAML SSO blocks {org}.</span>
+      {#if ssoUrl(org)}
+        <button type="button" data-testid="saml-link" onclick={() => openUrl(ssoUrl(org)!)}>
+          Authorize SSO for {org}
+        </button>
+      {/if}
+    {/each}
+  </div>
+{/if}
 
 <style>
   .titlebar {
@@ -162,6 +197,25 @@
   .theme button[aria-pressed="true"] {
     background: var(--sel);
     color: var(--text);
+  }
+  .banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+    padding: 6px var(--s-4);
+    background: var(--attn-bg);
+    color: var(--attn-fg);
+    font: var(--t-chip);
+    border-bottom: 1px solid var(--border);
+  }
+  .banner button {
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
   }
   .avatar {
     width: 24px;
