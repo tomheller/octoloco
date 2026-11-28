@@ -7,8 +7,6 @@ Statuses: approved = decided · draft = proposed · pending = open question · f
 Write each requirement as one row under its section, in this format. The fence keeps the example out of the spec, so no placeholder id is ever committed; your own rows go below, outside it.
 
 ```text
-- G1 [draft, must] The first thing the client needs, in one line. | gate: the test that proves it
-- K1 [draft, must] A constraint, e.g. runs locally with no account. | gate: review
 ```
 
 ## G · Goals: what the client asked for
