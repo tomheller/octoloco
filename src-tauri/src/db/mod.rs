@@ -27,6 +27,8 @@ mod local_state_tests;
 mod migrations_tests;
 pub mod notes;
 pub mod orgs;
+#[cfg(test)]
+mod perf_tests;
 pub mod pr_files;
 #[cfg(test)]
 mod queries_tests;
