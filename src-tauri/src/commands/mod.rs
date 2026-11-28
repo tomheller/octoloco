@@ -2,6 +2,7 @@
 
 pub mod detail;
 pub mod disposition;
+pub mod editor_test;
 pub mod gh_status;
 pub mod inbox;
 pub mod local_review;
@@ -18,3 +19,6 @@ pub mod viewed;
 
 #[cfg(test)]
 mod opener_tests;
+
+#[cfg(test)]
+mod editor_test_tests;
