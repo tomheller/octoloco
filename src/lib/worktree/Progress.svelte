@@ -1,7 +1,8 @@
 <script lang="ts">
   // W9: live progress while a worktree is created. Steps arrive in order
-  // (started, git lines, done); Esc asks for cancellation, which the parent
-  // wires to the cancel command.
+  // (started, git lines, done). Esc cancels the creation and removes the
+  // partial directory: oncancel receives that path and the parent runs the
+  // cancel and cleanup command.
   type Step =
     | { kind: "started"; path: string }
     | { kind: "line"; text: string }
@@ -12,15 +13,18 @@
     oncancel = () => {},
   }: {
     steps?: Step[];
-    oncancel?: () => void;
+    oncancel?: (partialPath: string | null) => void;
   } = $props();
 
   const finished = $derived(steps.some((s) => s.kind === "done"));
+  const partialPath = $derived(
+    steps.find((s): s is Extract<Step, { kind: "started" }> => s.kind === "started")?.path ?? null,
+  );
 
   function onkey(e: KeyboardEvent) {
     if (e.key !== "Escape" || finished) return;
     e.preventDefault();
-    oncancel();
+    oncancel(partialPath);
   }
 </script>
 
@@ -42,6 +46,6 @@
     {/each}
   </ol>
   {#if !finished}
-    <p class="hint">Press Esc to cancel and remove the partial directory.</p>
+    <p class="hint">Press Esc to cancel. The partial directory is removed.</p>
   {/if}
 </section>
