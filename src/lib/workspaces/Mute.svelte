@@ -4,9 +4,14 @@
   export type MuteRepo = { full_name: string; org: string };
 
   /** The rows the inbox keeps: everything except repos muted (case-insensitive). */
-  export function inboxWithoutMuted<T extends { full_name: string }>(rows: T[], muted: readonly string[]): T[] {
+  export function inboxWithoutMuted<T>(
+    rows: T[],
+    muted: readonly string[],
+    repoOf: (row: T) => string = (r) => (r as { full_name: string }).full_name,
+  ): T[] {
+    if (muted.length === 0) return rows;
     const off = new Set(muted.map((m) => m.toLowerCase()));
-    return rows.filter((r) => !off.has(r.full_name.toLowerCase()));
+    return rows.filter((r) => !off.has(repoOf(r).toLowerCase()));
   }
 </script>
 
