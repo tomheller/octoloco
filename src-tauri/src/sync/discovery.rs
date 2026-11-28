@@ -111,7 +111,9 @@ pub fn discovery_query(
     let mut q = search_string(org, kind)?;
     for r in ignored {
         if !repo_name_ok(r) {
-            return Err(GhError::Forbidden("ignored repo is not a valid name".into()));
+            return Err(GhError::Forbidden(
+                "ignored repo is not a valid name".into(),
+            ));
         }
         q.push_str(" -repo:");
         q.push_str(r);
