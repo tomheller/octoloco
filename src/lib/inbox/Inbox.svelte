@@ -21,6 +21,9 @@
   import type { Bucket, InboxRow } from "../bindings";
   import type { Keymap } from "../keyboard/keymap";
   import type { InboxBucketView } from "../shell/view";
+  import FilterChips from "./FilterChips.svelte";
+  import type { SearchChips } from "../stores/chips";
+  import type { QueryStore } from "../stores/query";
   import InboxDetail from "./InboxDetail.svelte";
   import ReviewSession from "./ReviewSession.svelte";
   import VirtualList from "./VirtualList.svelte";
@@ -41,6 +44,8 @@
     inbox,
     bucketView = null,
     keymap = null,
+    search = null,
+    queryStore = null,
     now,
     viewportHeight = null,
     onopen = () => {},
@@ -57,6 +62,9 @@
     bucketView?: InboxBucketView | null;
     /** The app's central keymap; null leaves the list mouse/arrow-only. */
     keymap?: Keymap | null;
+    /** U26: the search/filter-chip store; its pills render above the list. */
+    search?: SearchChips | null;
+    queryStore?: QueryStore | null;
     /** Clock for row ages (ms since epoch). */
     now: number;
     /** Fixed list height; null measures the container. */
@@ -196,6 +204,10 @@
         {/if}
       {/if}
     </div>
+
+    {#if search && queryStore}
+      <FilterChips {search} store={queryStore} />
+    {/if}
 
     {#if error}
       <div class="banner" role="alert" data-testid="inbox-error" data-code={error.code}>
