@@ -1,0 +1,70 @@
+// Row keys (U23, U24): row actions and navigation on top of the central keymap.
+// ROW_KEYMAP extends KEYMAP, so the help overlay lists these rows too.
+// registerRowKeys wires a handler set to a keymap built from ROW_KEYMAP.
+import { KEYMAP, createKeymap, type Binding, type Keymap, type KeymapOptions } from "./keymap";
+
+const WORKSPACE_DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
+
+export const ROW_BINDINGS: readonly Binding[] = [
+  { id: "row.done", keys: [{ key: "e" }], description: "Mark done (all selected when any)" },
+  { id: "row.snooze", keys: [{ key: "s" }], description: "Snooze" },
+  { id: "row.pin", keys: [{ key: "p" }], description: "Pin" },
+  { id: "row.open", keys: [{ key: "o" }], description: "Open in browser" },
+  { id: "row.wait", keys: [{ key: "w" }], description: "Move to Waiting" },
+  { id: "row.select", keys: [{ key: "x" }], description: "Toggle selection" },
+  { id: "go.waiting", keys: [{ key: "g" }, { key: "w" }], description: "Go to Waiting" },
+  { id: "tab.prev", keys: [{ key: "[" }], description: "Previous tab" },
+  { id: "tab.next", keys: [{ key: "]" }], description: "Next tab" },
+  { id: "disposition.undo", keys: [{ key: "z", mod: true }], description: "Undo last disposition" },
+  { id: "help.open", keys: [{ key: "?" }], description: "Keyboard help" },
+  ...WORKSPACE_DIGITS.map((d) => ({
+    id: `go.workspace.${d}`,
+    keys: [{ key: "g" }, { key: d }],
+    description: `Go to workspace ${d}`,
+  })),
+];
+
+export const ROW_KEYMAP: readonly Binding[] = [...KEYMAP, ...ROW_BINDINGS];
+
+export interface RowKeyActions {
+  /** Row actions, run on the focused row. */
+  done(): void;
+  /** Called instead of done() when a selection exists: marks all selected done. */
+  doneSelected(): void;
+  snooze(): void;
+  pin(): void;
+  open(): void;
+  wait(): void;
+  toggleSelect(): void;
+  hasSelection(): boolean;
+  openWaiting(): void;
+  prevTab(): void;
+  nextTab(): void;
+  undo(): void;
+  openHelp(): void;
+  /** n is 1 to 9. */
+  switchWorkspace(n: number): void;
+}
+
+/** Register every row key handler; returns one function that removes them all. */
+export function registerRowKeys(km: Keymap, a: RowKeyActions): () => void {
+  const offs = [
+    km.register("row.done", () => (a.hasSelection() ? a.doneSelected() : a.done())),
+    km.register("row.snooze", () => a.snooze()),
+    km.register("row.pin", () => a.pin()),
+    km.register("row.open", () => a.open()),
+    km.register("row.wait", () => a.wait()),
+    km.register("row.select", () => a.toggleSelect()),
+    km.register("go.waiting", () => a.openWaiting()),
+    km.register("tab.prev", () => a.prevTab()),
+    km.register("tab.next", () => a.nextTab()),
+    km.register("disposition.undo", () => a.undo()),
+    km.register("help.open", () => a.openHelp()),
+    ...WORKSPACE_DIGITS.map((d) => km.register(`go.workspace.${d}`, () => a.switchWorkspace(Number(d)))),
+  ];
+  return () => offs.forEach((off) => off());
+}
+
+export function createRowKeymap(opts: KeymapOptions = {}): Keymap {
+  return createKeymap({ ...opts, table: opts.table ?? ROW_KEYMAP });
+}
