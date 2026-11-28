@@ -103,11 +103,7 @@ fn repo_name_ok(s: &str) -> bool {
 /// The discovery search string for one org and kind (S16): the plain search
 /// plus one `-repo:owner/name` qualifier per ignored repo. An empty ignore
 /// list gives exactly the plain search.
-pub fn discovery_query(
-    org: &str,
-    kind: SearchKind,
-    ignored: &[String],
-) -> Result<String, GhError> {
+pub fn discovery_query(org: &str, kind: SearchKind, ignored: &[String]) -> Result<String, GhError> {
     let mut q = search_string(org, kind)?;
     for r in ignored {
         if !repo_name_ok(r) {
