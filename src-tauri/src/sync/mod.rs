@@ -11,6 +11,8 @@ mod detail_test_support;
 mod detail_tests;
 pub mod discovery;
 #[cfg(test)]
+mod discovery_tests;
+#[cfg(test)]
 mod discovery_union_tests;
 #[cfg(test)]
 mod org_select_tests;
