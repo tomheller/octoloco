@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import Shell from "./lib/shell/Shell.svelte";
   import StatusScreen from "./lib/status/StatusScreen.svelte";
+  import Settings from "./lib/shell/Settings.svelte";
   import OrgPicker from "./lib/orgs/OrgPicker.svelte";
   import Inbox from "./lib/inbox/Inbox.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
@@ -247,6 +248,8 @@
       onRecheck={() => loadStatus().catch(() => {})}
       onPickOrgs={() => (view = "orgs")}
     />
+  {:else if view === "settings"}
+    <Settings {api} {gh} {ghPhase} {formatTime} />
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else}

@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, ScopeSyncStatus_Serialize, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
+import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -58,7 +58,25 @@ export const GH_OK: GhStatus_Serialize = {
 
 type ReminderR<T> = { ok: T } | { error: ReminderError | "Unknown" };
 
+export const SETTINGS_DEFAULT: SettingsView = {
+  stale_days: 14,
+  sync_interval_s: 300,
+  worktree_root: "~/worktrees",
+  worktree_layout: "{repo}/{branch}",
+  muted_bots: ["dependabot[bot]"],
+  editor: "code",
+  terminal: "alacritty",
+};
+
+type SettingsR = Awaited<ReturnType<Api["getSettings"]>>;
+type SetSettingsR = Awaited<ReturnType<Api["setSettings"]>>;
+
 export interface MockApi extends Api {
+  /** Settings persisted by this mock across remounts. */
+  settings: SettingsView;
+  getSettingsImpl: () => Promise<SettingsR>;
+  setSettingsImpl: (s: SettingsView) => Promise<SetSettingsR>;
+  setSettingsCalls: SettingsView[];
   /** Reminders persisted by this mock (pr id to UTC due time). */
   reminders: Map<string, string>;
   reminderImpl: (action: string, prId: string, dueAt?: string) => Promise<ReminderR<null | string | PrReminder[]>>;
@@ -145,6 +163,21 @@ export function mockApi(
   const orgsCbs: Array<(r: OrgsRefreshed_Deserialize) => void> = [];
   const m: MockApi = {
     gh,
+    settings: { ...SETTINGS_DEFAULT, muted_bots: [...SETTINGS_DEFAULT.muted_bots] },
+    setSettingsCalls: [],
+    getSettingsImpl: async () => ({ ok: { ...m.settings, muted_bots: [...m.settings.muted_bots] } }),
+    setSettingsImpl: async (s) => {
+      m.settings = { ...s, muted_bots: [...s.muted_bots] };
+      return { ok: null };
+    },
+    async getSettings() {
+      return m.getSettingsImpl();
+    },
+    async setSettings(s) {
+      const copy = { ...s, muted_bots: [...s.muted_bots] };
+      m.setSettingsCalls.push(copy);
+      return m.setSettingsImpl(copy);
+    },
     status: { ok: rows },
     calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0 },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },

@@ -2,4 +2,4 @@
 import type { Bucket } from "../bindings";
 
 export type InboxBucketView = Exclude<Bucket, "NeedsMe">;
-export type View = "inbox" | "status" | "orgs" | InboxBucketView;
+export type View = "inbox" | "status" | "orgs" | "settings" | InboxBucketView;

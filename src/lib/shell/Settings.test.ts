@@ -1,0 +1,92 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { describe, expect, it } from "vitest";
+import App from "../../App.svelte";
+import Settings from "./Settings.svelte";
+import { mockApi } from "./mockApi";
+import { storedGhResult } from "../status/storedGh";
+import { GH_OK, storedFrom } from "./mockApi";
+
+const gh = storedGhResult(storedFrom({ ok: GH_OK }))!;
+
+async function loaded(api = mockApi()) {
+  render(Settings, { api, gh, ghPhase: "done" });
+  await waitFor(() => expect((screen.getByLabelText("Stale days") as HTMLInputElement).disabled).toBe(false));
+  return api;
+}
+
+describe("U17 settings screen", () => {
+  it("shows every setting", async () => {
+    await loaded();
+    expect((screen.getByLabelText("Stale days") as HTMLInputElement).value).toBe("14");
+    expect((screen.getByLabelText("Sync interval (seconds)") as HTMLInputElement).value).toBe("300");
+    expect((screen.getByLabelText("Worktree root") as HTMLInputElement).value).toBe("~/worktrees");
+    expect((screen.getByLabelText("Worktree layout") as HTMLInputElement).value).toBe("{repo}/{branch}");
+    expect((screen.getByLabelText(/Muted bots/) as HTMLTextAreaElement).value).toBe("dependabot[bot]");
+    expect((screen.getByLabelText("Editor") as HTMLInputElement).value).toBe("code");
+    expect((screen.getByLabelText("Terminal") as HTMLInputElement).value).toBe("alacritty");
+  });
+
+  it("saves edited values through the typed command", async () => {
+    const api = await loaded();
+    await fireEvent.input(screen.getByLabelText("Stale days"), { target: { value: "30" } });
+    await fireEvent.input(screen.getByLabelText("Sync interval (seconds)"), { target: { value: "60" } });
+    await fireEvent.input(screen.getByLabelText("Worktree root"), { target: { value: "/w" } });
+    await fireEvent.input(screen.getByLabelText("Worktree layout"), { target: { value: "{branch}" } });
+    await fireEvent.input(screen.getByLabelText(/Muted bots/), { target: { value: "a[bot]\nb[bot]" } });
+    await fireEvent.input(screen.getByLabelText("Editor"), { target: { value: "vim" } });
+    await fireEvent.input(screen.getByLabelText("Terminal"), { target: { value: "kitty" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.setSettingsCalls.length).toBe(1));
+    expect(api.setSettingsCalls[0]).toEqual({
+      stale_days: 30,
+      sync_interval_s: 60,
+      worktree_root: "/w",
+      worktree_layout: "{branch}",
+      muted_bots: ["a[bot]", "b[bot]"],
+      editor: "vim",
+      terminal: "kitty",
+    });
+    await screen.findByText("Settings saved.");
+  });
+
+  it("shows gh authentication and rate limits", async () => {
+    await loaded();
+    expect(screen.getByTestId("settings-gh-auth").textContent).toContain("Authenticated as tomh");
+    const t = screen.getByTestId("settings-rate-limits");
+    expect(t.textContent).toContain("core");
+    expect(t.textContent).toContain("4,999");
+  });
+
+  it("shows a typed message without backend text on failure", async () => {
+    const api = mockApi();
+    api.setSettingsImpl = async () => ({ error: "InvalidEditor" });
+    await loaded(api);
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByTestId("settings-message")).textContent).toBe("The editor command is not valid.");
+    api.setSettingsImpl = async () => {
+      throw new Error("sqlite: /secret/path");
+    };
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByTestId("settings-message").textContent).toBe("Settings could not be saved."));
+    expect(document.body.textContent).not.toContain("secret");
+  });
+});
+
+describe("U17 settings navigation", () => {
+  it("opens from the sidebar, marks it current, and shows saved values after returning", async () => {
+    const api = mockApi();
+    render(App, { api });
+    const link = () => screen.getByRole("link", { name: /Settings/ });
+    expect(link().getAttribute("aria-current")).toBeNull();
+    await fireEvent.click(link());
+    await waitFor(() => expect((screen.getByLabelText("Editor") as HTMLInputElement).disabled).toBe(false));
+    expect(link().getAttribute("aria-current")).toBe("page");
+    await fireEvent.input(screen.getByLabelText("Editor"), { target: { value: "hx" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.setSettingsCalls.length).toBe(1));
+    await fireEvent.click(screen.getByRole("link", { name: "Inbox" }));
+    await waitFor(() => expect(screen.queryByLabelText("Editor")).toBeNull());
+    await fireEvent.click(link());
+    await waitFor(() => expect((screen.getByLabelText("Editor") as HTMLInputElement).value).toBe("hx"));
+  });
+});
