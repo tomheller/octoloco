@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Api } from "../api";
   import type { InboxRow, UndoToken_Serialize } from "../bindings";
+  import UndoToast from "./UndoToast.svelte";
 
   let {
     row,
@@ -16,7 +17,8 @@
 
   let duration = $state("1d");
   let busy = $state(false);
-  let undoToken = $state<UndoToken_Serialize | null>(null);
+  let toast = $state<{ id: number; message: string; token: UndoToken_Serialize } | null>(null);
+  let toastSeq = 0;
   let notice = $state<string | null>(null);
   let error = $state<string | null>(null);
 
@@ -36,8 +38,8 @@
         error = "This local action could not be saved. Try again.";
         return;
       }
-      undoToken = result.ok;
-      notice = success;
+      notice = null;
+      toast = { id: ++toastSeq, message: success, token: result.ok };
       try {
         await refresh();
       } catch {
@@ -66,29 +68,18 @@
       : run(() => api.pin(row.node_id), "Pinned.");
   }
 
-  async function undo() {
-    const token = undoToken;
-    if (!token || busy) return;
-    busy = true;
-    error = null;
+  async function undone() {
+    toast = null;
+    notice = "Action undone.";
     try {
-      const result = await api.undo(token);
-      if ("error" in result) {
-        error = "The action could not be undone. Try again.";
-        return;
-      }
-      undoToken = null;
-      notice = "Action undone.";
-      try {
-        await refresh();
-      } catch {
-        // Keep the undo confirmation visible if refresh fails.
-      }
+      await refresh();
     } catch {
-      error = "The action could not be undone. Try again.";
-    } finally {
-      busy = false;
+      // Keep the undo confirmation visible if refresh fails.
     }
+  }
+
+  function dismissed() {
+    toast = null;
   }
 </script>
 
@@ -106,11 +97,12 @@
   <button type="button" disabled={busy} onclick={togglePin} data-testid="toggle-pin">
     {row.pinned ? "Unpin" : "Pin"}
   </button>
-  {#if notice}
-    <div class="toast" role="status" data-testid="undo-toast">
-      <span>{notice}</span>
-      {#if undoToken}<button type="button" disabled={busy} onclick={undo} data-testid="undo">Undo</button>{/if}
-    </div>
+  {#if toast}
+    {#key toast.id}
+      <UndoToast message={toast.message} token={toast.token} {api} onundone={undone} ondismiss={dismissed} />
+    {/key}
+  {:else if notice}
+    <div class="toast" role="status" data-testid="undo-notice">{notice}</div>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>
