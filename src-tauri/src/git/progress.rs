@@ -136,7 +136,7 @@ pub fn create_worktree_streaming(
 }
 
 /// Removes a partial or cancelled worktree directory and its registration.
-fn cleanup(git: &Git, clone: &Path, target: &Path) {
+pub(super) fn cleanup(git: &Git, clone: &Path, target: &Path) {
     let _ = std::fs::remove_dir_all(target);
     let _ = git.run(
         clone,

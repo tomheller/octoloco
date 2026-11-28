@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::progress::{Progress, ProgressError, create_worktree_streaming};
+use super::progress::{Progress, ProgressError, cleanup, create_worktree_streaming};
 use super::test_repo::Fixture;
 use super::worktree::Git;
 
@@ -68,4 +68,28 @@ fn cancel_removes_partial_directory_and_returns_cancelled() {
     assert!(!seen.iter().any(|e| matches!(e, Progress::Done { .. })));
     let list = super::cmd::git(&f.clone, &["worktree", "list", "--porcelain"]).unwrap();
     assert_eq!(list.matches("worktree ").count(), 1, "{list}");
+}
+
+#[test]
+fn cleanup_deletes_partial_target_directory() {
+    let f = Fixture::new("progress-cleanup-partial");
+    let target = f.root.join("partial");
+    std::fs::create_dir_all(target.join("sub")).unwrap();
+    std::fs::write(target.join("sub/half-written.txt"), "x").unwrap();
+    cleanup(&git(), &f.clone, &target);
+    assert!(!target.exists());
+}
+
+#[test]
+fn cleanup_leaves_other_directories_untouched() {
+    let f = Fixture::new("progress-cleanup-other");
+    let target = f.root.join("partial");
+    let other = f.root.join("keep");
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("file.txt"), "keep me").unwrap();
+    cleanup(&git(), &f.clone, &target);
+    assert!(!target.exists());
+    assert_eq!(std::fs::read_to_string(other.join("file.txt")).unwrap(), "keep me");
+    assert!(f.clone.join("README.md").exists());
 }
