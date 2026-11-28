@@ -10,6 +10,8 @@
   import Inbox from "./lib/inbox/Inbox.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
   import { createKeymap } from "./lib/keyboard/keymap";
+  import { createQueryStore } from "./lib/stores/query";
+  import { createSearchChips } from "./lib/stores/chips";
   import { anyOrgEnabled, firstRunSteps, orgListView } from "./lib/orgs/picker";
   import { ghPanel } from "./lib/status/ghPanel";
   import { syncRunView } from "./lib/status/syncRun";
@@ -66,6 +68,9 @@
     inboxList: (bucket, repoId) => api.inboxList(bucket, repoId),
     inboxCounts: () => api.inboxCounts(),
   });
+  // U26: the search box's query and its filter-chip pills, shown above the inbox.
+  const queryStore = createQueryStore();
+  const search = createSearchChips(queryStore);
 
   const orgView = $derived(orgListView(orgs));
   const canSync = $derived(anyOrgEnabled(orgs));
@@ -212,6 +217,7 @@
     inbox.refresh().catch(() => {});
     const detachKeys = keymap.attach(window);
     const offGoInbox = keymap.register("go.inbox", () => (view = "inbox"));
+    const offSearch = search.registerKey(keymap);
     loadOrgs();
 
     const setOnline = () => (online = true);
@@ -227,6 +233,8 @@
       alive = false;
       unlisten.forEach((u) => u());
       offGoInbox();
+      offSearch();
+      search.dispose();
       detachKeys();
       keymap.dispose();
       window.removeEventListener("online", setOnline);
@@ -265,6 +273,8 @@
       saveChecklist={(id, items) => api.setPrChecklist(id, items)}
       actionsApi={api}
       refreshInbox={() => inbox.refresh()}
+      {search}
+      {queryStore}
     />
   {/if}
 </Shell>
