@@ -1,0 +1,40 @@
+// W9: worktree creation shows its progress lines in order; Esc calls cancel.
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { describe, expect, it } from "vitest";
+import Progress from "./Progress.svelte";
+
+const path = "/home/tom/worktrees/api/octoloco/pr-42";
+const steps = [
+  { kind: "started" as const, path },
+  { kind: "line" as const, text: "Receiving objects: 10% (1/10)" },
+  { kind: "line" as const, text: "Receiving objects: 100% (10/10)" },
+  { kind: "done" as const, path },
+];
+
+describe("W9: worktree creation progress", () => {
+  it("renders progress lines in the order they arrive", () => {
+    render(Progress, { steps: steps.slice(0, 3) });
+    const items = screen.getAllByRole("listitem");
+    expect(items.map((li) => li.getAttribute("data-kind"))).toEqual(["started", "line", "line"]);
+    expect(items[1].textContent).toContain("10% (1/10)");
+    expect(items[2].textContent).toContain("100% (10/10)");
+  });
+
+  it("Esc calls the cancel command while creation runs", async () => {
+    let cancels = 0;
+    render(Progress, { steps: steps.slice(0, 2), oncancel: () => cancels++ });
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(cancels).toBe(1);
+  });
+
+  it("other keys do not cancel, and Esc after done does nothing", async () => {
+    let cancels = 0;
+    const { unmount } = render(Progress, { steps: steps.slice(0, 2), oncancel: () => cancels++ });
+    await fireEvent.keyDown(window, { key: "Enter" });
+    expect(cancels).toBe(0);
+    unmount();
+    render(Progress, { steps, oncancel: () => cancels++ });
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(cancels).toBe(0);
+  });
+});
