@@ -1,0 +1,98 @@
+<script lang="ts">
+  // U26: the search box and its active filter chips as removable pills. Reads
+  // the SearchChips store (chips.ts); removing a pill removes that chip from
+  // the query, which the store re-emits, so the pills update in place.
+  import { onMount } from "svelte";
+  import type { SearchChips, SearchState } from "../stores/chips";
+  import type { QueryStore } from "../stores/query";
+
+  let { search, store }: { search: SearchChips; store: QueryStore } = $props();
+
+  let state = $state<SearchState>({ open: false, text: "", pills: [] });
+  let input: HTMLInputElement | undefined = $state();
+
+  onMount(() => search.subscribe((s) => (state = s)));
+
+  $effect(() => {
+    if (state.open) input?.focus();
+  });
+</script>
+
+{#if state.open || state.pills.length > 0}
+  <div class="filters" data-testid="filter-chips">
+    {#if state.open}
+      <input
+        bind:this={input}
+        class="search"
+        type="search"
+        aria-label="Search"
+        data-testid="search-input"
+        value={state.text}
+        oninput={(e) => store.setText(e.currentTarget.value)}
+        onkeydown={(e) => {
+          if (e.key === "Escape") search.close();
+        }}
+      />
+    {/if}
+    {#if state.pills.length > 0}
+      <ul class="pills" aria-label="Active filters">
+        {#each state.pills as pill (pill.id)}
+          <li class="pill" data-testid="filter-pill" data-id={pill.id}>
+            <span class="label">{pill.label}</span>
+            <button
+              type="button"
+              class="remove"
+              data-testid="filter-pill-remove"
+              aria-label={pill.removeLabel}
+              onclick={() => search.remove(pill.id)}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2);
+  }
+  .search {
+    min-width: 200px;
+    padding: var(--s-1) var(--s-2);
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    font: var(--t-body);
+    color: var(--text);
+  }
+  .pills {
+    display: contents;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    padding: var(--s-1) var(--s-2);
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-pill);
+    font: var(--t-chip);
+    color: var(--text);
+  }
+  .remove {
+    display: inline-flex;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+</style>
