@@ -88,16 +88,16 @@ pub fn render_layout(
     Ok(path)
 }
 
-struct PrRow {
-    repo_id: i64,
-    number: i64,
-    repo: String,
-    org: String,
-    full_name: String,
-    local_path: Option<String>,
+pub(super) struct PrRow {
+    pub(super) repo_id: i64,
+    pub(super) number: i64,
+    pub(super) repo: String,
+    pub(super) org: String,
+    pub(super) full_name: String,
+    pub(super) local_path: Option<String>,
 }
 
-fn load_pr(conn: &Connection, pr_id: &str) -> Result<PrRow, GitError> {
+pub(super) fn load_pr(conn: &Connection, pr_id: &str) -> Result<PrRow, GitError> {
     conn.query_row(
         "SELECT p.repo_id, p.number, r.name, o.login, r.full_name, r.local_path
            FROM pull_request p JOIN repo r ON r.id = p.repo_id JOIN org o ON o.id = r.org_id
