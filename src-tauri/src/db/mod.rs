@@ -31,6 +31,8 @@ pub mod pr_files;
 #[cfg(test)]
 mod queries_tests;
 pub mod reminders;
+#[cfg(test)]
+mod saved_filter_tests;
 pub mod sync_state;
 pub mod viewed;
 #[cfg(test)]
@@ -140,6 +142,9 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("../../migrations/0008_pr_notes_checklist.sql")),
         M::up(include_str!("../../migrations/0009_pr_reminder.sql")),
         M::up(include_str!("../../migrations/0010_pr_file.sql")),
+        M::up(include_str!(
+            "../../migrations/0011_saved_filter_repo_mute.sql"
+        )),
     ])
 }
 
