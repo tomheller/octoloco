@@ -7,6 +7,7 @@
   import type { SettingsView } from "../bindings";
   import { ghPanel, type GhPhase } from "../status/ghPanel";
   import type { GhResultIn } from "../status/pill";
+  import { createThemeSettings, THEME_OPTIONS } from "../themeSettings";
 
   let {
     api,
@@ -19,6 +20,13 @@
     ghPhase?: GhPhase;
     formatTime?: (ms: number) => string;
   } = $props();
+
+  // U34: theme choices apply to data-theme at once; no restart or Save needed.
+  const themeSettings = createThemeSettings();
+  let theme = $state(themeSettings.get());
+  function chooseTheme(value: string) {
+    if (themeSettings.select(value)) theme = themeSettings.get();
+  }
 
   const panel = $derived(ghPanel({ phase: ghPhase, result: gh, formatTime }));
   const fmt = (n: number) => n.toLocaleString("en-US");
@@ -105,6 +113,16 @@
 <section class="settings" aria-labelledby="settings-title" data-testid="settings">
   <h1 id="settings-title">Settings</h1>
 
+  <fieldset class="theme" data-testid="settings-theme">
+    <legend>Theme</legend>
+    {#each THEME_OPTIONS as opt (opt.value)}
+      <label class="choice">
+        <input type="radio" name="theme" value={opt.value} checked={theme === opt.value} onchange={() => chooseTheme(opt.value)} />
+        {opt.label}
+      </label>
+    {/each}
+  </fieldset>
+
   <form onsubmit={onSave}>
     <label>Stale days<input type="number" min="0" bind:value={staleDays} disabled={!loaded} /></label>
     <label>Sync interval (seconds)<input type="number" min="0" bind:value={syncInterval} disabled={!loaded} /></label>
@@ -175,6 +193,9 @@
     background: var(--surface);
     color: var(--text);
   }
+  .theme { display: flex; gap: 16px; margin: 0 0 16px; padding: 8px 12px; border: 1px solid var(--border-2); border-radius: var(--r-md); }
+  .theme legend { font-size: 12px; color: var(--text-2); }
+  .theme .choice { flex-direction: row; align-items: center; gap: 6px; }
   .actions { display: flex; align-items: center; gap: 12px; }
   button {
     padding: 6px 14px;

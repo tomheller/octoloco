@@ -1,6 +1,6 @@
 // U8 (#150): local disposition controls pass typed commands and their undo tokens.
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UndoToken_Serialize } from "../bindings";
 import { mockApi } from "../shell/mockApi";
 import { inboxRow } from "./fixtures";
@@ -24,6 +24,8 @@ function setup(pinned = false) {
   return { api, refresh, ...rendered };
 }
 
+afterEach(() => vi.useRealTimers());
+
 describe("U8 (#150): local disposition actions", () => {
   it("marks done locally, offers undo, and passes the returned token back", async () => {
     const { api, refresh } = setup();
@@ -43,8 +45,9 @@ describe("U8 (#150): local disposition actions", () => {
 
     await fireEvent.click(screen.getByTestId("undo"));
     await waitFor(() => expect(api.calls.undo).toEqual([token]));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
     expect(state).toEqual(token);
-    expect(screen.getByTestId("undo-toast").textContent).toContain("Action undone.");
+    expect(screen.getByTestId("undo-notice").textContent).toContain("Action undone.");
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(api.calls.refresh).toBe(0);
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -85,5 +88,21 @@ describe("U8 (#150): local disposition actions", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("This local action could not be saved.");
     expect(refresh).not.toHaveBeenCalled();
     expect(api.calls.refresh).toBe(0);
+  });
+
+  it.each([
+    ["mark-done", "Marked done."],
+    ["snooze", "Snoozed for 1 day."],
+    ["toggle-pin", "Pinned."],
+  ])("the %s path shows the undo toast and dismisses it at 6000 ms", async (testId, message) => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    setup();
+    await fireEvent.click(screen.getByTestId(testId));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.getByTestId("undo-toast").textContent).toContain(message);
+    await vi.advanceTimersByTimeAsync(5999);
+    expect(screen.queryByTestId("undo-toast")).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.queryByTestId("undo-toast")).toBeNull();
   });
 });
