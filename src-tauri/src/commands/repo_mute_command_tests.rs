@@ -47,6 +47,7 @@ fn is_muted(db: &Db, repo_id: i64) -> i64 {
 }
 
 #[test]
+/// Clause 1: a typed command sets a repo's muted flag, persisted to repo.is_muted.
 fn u32_c1_set_repo_muted_command_writes_is_muted() {
     let t = temp_db("set");
     set_repo_muted_with(&t.db, 2, true).unwrap();
@@ -61,6 +62,7 @@ fn u32_c1_set_repo_muted_command_writes_is_muted() {
 }
 
 #[test]
+/// Clause 2: a typed command lists a workspace's repos with their muted state.
 fn u32_c2_list_workspace_repos_reports_muted_state() {
     let t = temp_db("list");
     set_repo_muted_with(&t.db, 1, true).unwrap();
@@ -84,6 +86,7 @@ fn u32_c2_list_workspace_repos_reports_muted_state() {
 }
 
 #[test]
+/// Clause 3: both commands are exported in src/lib/bindings.ts.
 fn u32_c3_both_commands_are_exported_in_bindings() {
     let path =
         std::env::temp_dir().join(format!("octoloco-u32-bindings-{}.ts", std::process::id()));
