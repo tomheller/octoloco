@@ -136,7 +136,16 @@ pub fn create_worktree_streaming(
 }
 
 /// Removes a partial or cancelled worktree directory and its registration.
+///
+/// A killed `git worktree add` leaves its entry locked with the reason
+/// `initializing`, which `worktree prune` skips; unlock it first so the
+/// prune below drops the entry once the directory is gone.
 pub(super) fn cleanup(git: &Git, clone: &Path, target: &Path) {
+    let _ = git.run(
+        clone,
+        "worktree unlock",
+        &["worktree".as_ref(), "unlock".as_ref(), target.as_os_str()],
+    );
     let _ = std::fs::remove_dir_all(target);
     let _ = git.run(
         clone,
