@@ -1,10 +1,7 @@
-//! N11 (#175): daily retention job. Deletes PRs closed or merged more than
+//! N11 (#175): the retention job. Deletes PRs closed or merged more than
 //! `retention_days` ago (cascading their remote data) and any `pr_local_state`
 //! row left without a PR. `retention_days` is persisted in the `setting`
 //! table as JSON, like every other setting, and defaults to 30.
-
-use std::sync::Arc;
-use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension};
 
@@ -14,8 +11,6 @@ use crate::db::{Db, DbResult};
 pub const RETENTION_DAYS_KEY: &str = "retention_days";
 /// Retention window used when none is stored or the stored one is unreadable.
 pub const DEFAULT_RETENTION_DAYS: u32 = 30;
-/// How often the job runs.
-pub const RETENTION_PERIOD: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// What one retention pass removed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -80,25 +75,3 @@ pub fn run_retention_with(db: &Db, now: &str) -> DbResult<RetentionReport> {
     })
 }
 
-/// Starts the daily job: one pass now, then one every `RETENTION_PERIOD`.
-pub fn start_daily_retention(db: Arc<Db>) {
-    tauri::async_runtime::spawn(async move {
-        loop {
-            let db_pass = Arc::clone(&db);
-            let result = tauri::async_runtime::spawn_blocking(move || {
-                run_retention_with(&db_pass, &crate::db::writers::now_iso())
-            })
-            .await;
-            match result {
-                Ok(Ok(report)) => tracing::info!(
-                    prs_deleted = report.prs_deleted,
-                    local_state_deleted = report.local_state_deleted,
-                    "retention pass"
-                ),
-                Ok(Err(error)) => tracing::warn!(%error, "retention pass failed"),
-                Err(_) => tracing::warn!("retention pass panicked"),
-            }
-            tokio::time::sleep(RETENTION_PERIOD).await;
-        }
-    });
-}
