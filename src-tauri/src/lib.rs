@@ -136,6 +136,8 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // snoozes without waiting for a sync (I12).
     let sched: Arc<AppScheduler> =
         Arc::new(new_app_scheduler(clock.clone(), runner, interval, &db));
+    // N11: daily retention of old closed/merged PRs and orphaned local state.
+    commands::retention::start_daily_retention(Arc::clone(&db));
     app.manage(Arc::clone(&db));
     app.manage(Arc::clone(&sched));
     tauri::async_runtime::spawn(run_interval(
