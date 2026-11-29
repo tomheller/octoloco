@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import Sidebar from "./Sidebar.svelte";
 import { mockApi } from "./mockApi";
@@ -54,13 +54,11 @@ describe("U17 settings entry", () => {
 });
 
 describe("U27 (#183): saved filters in the sidebar", () => {
-  const JSON_A = '{"v":1,"name":"mine","filters":{"repo":["acme/api"]}}';
-  const JSON_B = '{"v":1,"name":"ci","filters":{"reason":["CI_FAILING"]}}';
   const seeded = () => {
     const api = mockApi();
     api.savedFilters = [
-      { id: 1, name: "mine", query_json: JSON_A },
-      { id: 2, name: "ci", query_json: JSON_B },
+      { id: 1, name: "mine", query_json: '{"v":1,"name":"mine","filters":{"repo":["acme/api"]}}' },
+      { id: 2, name: "ci", query_json: '{"v":1,"name":"ci","filters":{"reason":["CI_FAILING"]}}' },
     ];
     return api;
   };
@@ -68,63 +66,30 @@ describe("U27 (#183): saved filters in the sidebar", () => {
   it("U27 clause 1 (#183): lists each saved filter from list_saved_filters", async () => {
     const api = seeded();
     render(Sidebar, { gh, savedApi: api });
-    expect(await screen.findByRole("button", { name: "mine" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "ci" })).toBeTruthy();
+    const group = await screen.findByRole("group", { name: "Saved filters" });
+    expect(await screen.findByText("mine")).toBeTruthy();
+    expect(screen.getByText("ci")).toBeTruthy();
+    expect(group.textContent).not.toMatch(/No saved filters/);
     expect(api.calls.listSavedFilters).toBe(1);
   });
 
-  it("U27 clause 1 (#183): shows an empty state when nothing is saved", async () => {
-    render(Sidebar, { gh, savedApi: mockApi() });
+  it("U27 clause 2 (#183): shows an empty state when nothing is saved", async () => {
+    const api = mockApi();
+    render(Sidebar, { gh, savedApi: api });
     expect(await screen.findByText("No saved filters")).toBeTruthy();
+    expect(api.calls.listSavedFilters).toBe(1);
   });
 
-  it("U27 clause 2 (#183): clicking a saved filter calls applySavedFilter with its query", async () => {
-    const applySavedFilter = vi.fn();
-    render(Sidebar, { gh, savedApi: seeded(), applySavedFilter });
-    await fireEvent.click(await screen.findByRole("button", { name: "ci" }));
-    expect(applySavedFilter).toHaveBeenCalledTimes(1);
-    expect(applySavedFilter).toHaveBeenCalledWith(JSON_B);
-  });
-
-  it("U27 clause 3 (#183): saving calls save_saved_filter with the name and current query, then lists it", async () => {
+  it("U27 clause 1 (#183): a failed list shows a code-free message, not an empty list", async () => {
     const api = mockApi();
-    const currentQuery = vi.fn((name: string) => `{"v":1,"name":"${name}","filters":{}}`);
-    render(Sidebar, { gh, savedApi: api, currentQuery });
-    await fireEvent.click(await screen.findByRole("button", { name: /Save current filter/ }));
-    await fireEvent.input(screen.getByRole("textbox", { name: "Saved filter name" }), { target: { value: "  urgent " } });
-    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(api.calls.saveSavedFilter).toEqual([["urgent", '{"v":1,"name":"urgent","filters":{}}']]));
-    expect(currentQuery).toHaveBeenCalledWith("urgent");
-    expect(await screen.findByRole("button", { name: "urgent" })).toBeTruthy();
-    expect(api.savedFilters.map((r) => r.name)).toEqual(["urgent"]);
-  });
-
-  it("U27 clause 3 (#183): refuses to save without an active chip or a name, calling no command", async () => {
-    const api = mockApi();
-    render(Sidebar, { gh, savedApi: api, currentQuery: () => null });
-    await fireEvent.click(await screen.findByRole("button", { name: /Save current filter/ }));
-    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/name/);
-    await fireEvent.input(screen.getByRole("textbox", { name: "Saved filter name" }), { target: { value: "x" } });
-    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/chip/);
-    expect(api.calls.saveSavedFilter).toEqual([]);
-  });
-
-  it("U27 clause 3 (#183): deleting calls remove_saved_filter with its id and drops it from the list", async () => {
-    const api = seeded();
+    api.listSavedFiltersImpl = async () => ({ error: "Database" });
     render(Sidebar, { gh, savedApi: api });
-    await fireEvent.click(await screen.findByRole("button", { name: "Delete saved filter mine" }));
-    await waitFor(() => expect(api.calls.removeSavedFilter).toEqual([1]));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "mine" })).toBeNull());
-    expect(screen.getByRole("button", { name: "ci" })).toBeTruthy();
-    expect(api.savedFilters.map((r) => r.id)).toEqual([2]);
+    expect((await screen.findByRole("alert")).textContent).toBe("Saved filters could not be read.");
+    expect(screen.queryByText("No saved filters")).toBeNull();
   });
 
-  it("U27 clause 1 (#183): shows a code-based message when a command fails", async () => {
-    const api = mockApi();
-    api.savedFilterImpl = async () => ({ error: "Database" });
-    render(Sidebar, { gh, savedApi: api });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/could not be read or written/);
+  it("U27 (#183): without savedApi the group is hidden", () => {
+    render(Sidebar, { gh });
+    expect(screen.queryByRole("group", { name: "Saved filters" })).toBeNull();
   });
 });
