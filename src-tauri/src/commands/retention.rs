@@ -74,4 +74,3 @@ pub fn run_retention_with(db: &Db, now: &str) -> DbResult<RetentionReport> {
         run_retention(conn, now, days)
     })
 }
-
