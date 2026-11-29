@@ -47,6 +47,7 @@ export const commands = {
 	listPrReminders: (options?: InvokeOptions) => __TAURI_INVOKE<PrReminder[]>("list_pr_reminders", undefined, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView>("get_settings", undefined, options),
 	setSettings: (settings: SettingsView, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_settings", { settings }, options),
+	testCommand: (command: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("test_command", { command }, options),
 	getPrNote: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("get_pr_note", { prId }, options),
 	setPrNote: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_pr_note", { prId, body }, options),
 	getPrChecklist: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChecklistEntry[]>("get_pr_checklist", { prId }, options),
@@ -862,6 +863,9 @@ export type SyncProgress_Serialize = {
 export type SyncStatusError = 
 /**  Reading the local database failed. */
 "Database";
+
+/**  Safe failures; the supplied command text is never included. */
+export type TestCommandError = "Empty" | "InvalidCharacters" | "SpawnFailed" | "Killed";
 
 /**  One review thread with its comments, oldest first. */
 export type Thread = Thread_Serialize | Thread_Deserialize;
