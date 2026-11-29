@@ -273,7 +273,7 @@ describe("U14 clause 3 (#90): query store over tokenized queries", () => {
   });
 });
 
-describe("U27 applySavedFilter", () => {
+describe("U27 clause 2 (#183): applySavedFilter re-applies a saved query", () => {
   it("re-applies a saved filter's query to the store", () => {
     const saved = createQueryStore('repo:acme/api label:"needs review" is:stale fix').toJSON("mine");
     const s = createQueryStore("org:other");

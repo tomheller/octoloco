@@ -53,7 +53,7 @@ describe("U17 settings entry", () => {
   });
 });
 
-describe("U27 saved filters in the sidebar", () => {
+describe("U27 (#183): saved filters in the sidebar", () => {
   const JSON_A = '{"v":1,"name":"mine","filters":{"repo":["acme/api"]}}';
   const JSON_B = '{"v":1,"name":"ci","filters":{"reason":["CI_FAILING"]}}';
   const seeded = () => {
@@ -65,7 +65,7 @@ describe("U27 saved filters in the sidebar", () => {
     return api;
   };
 
-  it("lists each saved filter from list_saved_filters", async () => {
+  it("U27 clause 1 (#183): lists each saved filter from list_saved_filters", async () => {
     const api = seeded();
     render(Sidebar, { gh, savedApi: api });
     expect(await screen.findByRole("button", { name: "mine" })).toBeTruthy();
@@ -73,12 +73,12 @@ describe("U27 saved filters in the sidebar", () => {
     expect(api.calls.listSavedFilters).toBe(1);
   });
 
-  it("shows an empty state when nothing is saved", async () => {
+  it("U27 clause 1 (#183): shows an empty state when nothing is saved", async () => {
     render(Sidebar, { gh, savedApi: mockApi() });
     expect(await screen.findByText("No saved filters")).toBeTruthy();
   });
 
-  it("clicking a saved filter calls applySavedFilter with its query", async () => {
+  it("U27 clause 2 (#183): clicking a saved filter calls applySavedFilter with its query", async () => {
     const applySavedFilter = vi.fn();
     render(Sidebar, { gh, savedApi: seeded(), applySavedFilter });
     await fireEvent.click(await screen.findByRole("button", { name: "ci" }));
@@ -86,7 +86,7 @@ describe("U27 saved filters in the sidebar", () => {
     expect(applySavedFilter).toHaveBeenCalledWith(JSON_B);
   });
 
-  it("saving calls save_saved_filter with the name and current query, then lists it", async () => {
+  it("U27 clause 3 (#183): saving calls save_saved_filter with the name and current query, then lists it", async () => {
     const api = mockApi();
     const currentQuery = vi.fn((name: string) => `{"v":1,"name":"${name}","filters":{}}`);
     render(Sidebar, { gh, savedApi: api, currentQuery });
@@ -99,7 +99,7 @@ describe("U27 saved filters in the sidebar", () => {
     expect(api.savedFilters.map((r) => r.name)).toEqual(["urgent"]);
   });
 
-  it("refuses to save without an active chip or a name, calling no command", async () => {
+  it("U27 clause 3 (#183): refuses to save without an active chip or a name, calling no command", async () => {
     const api = mockApi();
     render(Sidebar, { gh, savedApi: api, currentQuery: () => null });
     await fireEvent.click(await screen.findByRole("button", { name: /Save current filter/ }));
@@ -111,7 +111,7 @@ describe("U27 saved filters in the sidebar", () => {
     expect(api.calls.saveSavedFilter).toEqual([]);
   });
 
-  it("deleting calls remove_saved_filter with its id and drops it from the list", async () => {
+  it("U27 clause 3 (#183): deleting calls remove_saved_filter with its id and drops it from the list", async () => {
     const api = seeded();
     render(Sidebar, { gh, savedApi: api });
     await fireEvent.click(await screen.findByRole("button", { name: "Delete saved filter mine" }));
@@ -121,7 +121,7 @@ describe("U27 saved filters in the sidebar", () => {
     expect(api.savedFilters.map((r) => r.id)).toEqual([2]);
   });
 
-  it("shows a code-based message when a command fails", async () => {
+  it("U27 clause 1 (#183): shows a code-based message when a command fails", async () => {
     const api = mockApi();
     api.savedFilterImpl = async () => ({ error: "Database" });
     render(Sidebar, { gh, savedApi: api });
