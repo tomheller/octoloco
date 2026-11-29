@@ -1,5 +1,5 @@
-// U27: saved filters. The active chip set is saved under a name and listed
-// and re-applied from the sidebar. Persistence to the saved_filter table goes
+// U27: saved filters. The active chip set is saved under a name and re-applied.
+// The sidebar list is a separate item (#183, #193). Persistence to the saved_filter table goes
 // through a port the app supplies; this module only names, stores and applies
 // the query JSON that query.ts already serializes.
 
