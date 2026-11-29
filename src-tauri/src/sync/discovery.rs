@@ -13,7 +13,10 @@ use rusqlite::params;
 use crate::db::discovery::{DiscoveryBatch, LabelRow, ParticipantRow, PrRow, RepoRow, UserRole};
 use crate::db::{Db, DbError};
 use crate::gh::client::GhClient;
-use crate::gh::discovery::{DiscoveredPr, OrgDiscovery, PrState, Reviewer, discover_org};
+use crate::gh::discovery::{
+    DiscoveredPr, MAX_PAGES, OrgDiscovery, PrState, Reviewer, SEARCH_QUERY, SearchKind, cursor_ok,
+    parse_page, search_string,
+};
 use crate::gh::error::GhError;
 
 /// An org row selected for sync (S5). Only the sync module builds one, and
@@ -83,6 +86,88 @@ pub fn enabled_orgs(db: &Db) -> Result<Vec<EnabledOrg>, DbError> {
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    })
+}
+
+/// A repo full name safe to put in a `-repo:` qualifier: `owner/name`, each
+/// part ASCII alphanumerics, `-`, `_` or `.`, so it cannot add a qualifier.
+fn repo_name_ok(s: &str) -> bool {
+    let part = |p: &str| {
+        !p.is_empty()
+            && p.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+    };
+    s.split_once('/').is_some_and(|(o, n)| part(o) && part(n))
+}
+
+/// The discovery search string for one org and kind (S16): the plain search
+/// plus one `-repo:owner/name` qualifier per ignored repo. An empty ignore
+/// list gives exactly the plain search.
+pub fn discovery_query(org: &str, kind: SearchKind, ignored: &[String]) -> Result<String, GhError> {
+    let mut q = search_string(org, kind)?;
+    for r in ignored {
+        if !repo_name_ok(r) {
+            return Err(GhError::Forbidden(
+                "ignored repo is not a valid name".into(),
+            ));
+        }
+        q.push_str(" -repo:");
+        q.push_str(r);
+    }
+    Ok(q)
+}
+
+/// Full names of the org's repos the user ignored.
+fn ignored_repos(db: &Db, org_id: i64) -> Result<Vec<String>, DbError> {
+    db.read(|c| {
+        let mut stmt = c.prepare(
+            "SELECT full_name FROM repo WHERE org_id = ?1 AND is_ignored = 1 ORDER BY full_name",
+        )?;
+        let rows = stmt.query_map(params![org_id], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    })
+}
+
+async fn search_ignoring<C: GhClient>(
+    c: &C,
+    org: &str,
+    kind: SearchKind,
+    ignored: &[String],
+) -> Result<Vec<DiscoveredPr>, GhError> {
+    let q = discovery_query(org, kind, ignored)?;
+    let mut out = Vec::new();
+    let mut after: Option<String> = None;
+    for _ in 0..MAX_PAGES {
+        let mut vars = vec![("q", q.as_str())];
+        if let Some(a) = after.as_deref() {
+            if !cursor_ok(a) {
+                return Err(GhError::Parse("malformed page cursor".into()));
+            }
+            vars.push(("after", a));
+        }
+        let page = parse_page(&c.graphql(SEARCH_QUERY, &vars).await?)?;
+        out.extend(page.prs);
+        match page.next {
+            None => return Ok(out),
+            Some(n) if after.as_deref() == Some(n.as_str()) => {
+                return Err(GhError::Parse("page cursor did not advance".into()));
+            }
+            Some(n) => after = Some(n),
+        }
+    }
+    Err(GhError::Parse(format!("search exceeded {MAX_PAGES} pages")))
+}
+
+/// The three searches for one org, each excluding the ignored repos.
+async fn discover_ignoring<C: GhClient>(
+    c: &C,
+    org: &str,
+    ignored: &[String],
+) -> Result<OrgDiscovery, GhError> {
+    Ok(OrgDiscovery {
+        involves: search_ignoring(c, org, SearchKind::Involves, ignored).await?,
+        review_requested: search_ignoring(c, org, SearchKind::ReviewRequested, ignored).await?,
+        author: search_ignoring(c, org, SearchKind::Author, ignored).await?,
     })
 }
 
@@ -241,7 +326,8 @@ pub async fn sync_org<C: GhClient>(
 ) -> Result<usize, OrgSyncError> {
     #[cfg(test)]
     trace::entered(org);
-    let found = discover_org(c, &org.login).await?;
+    let ignored = ignored_repos(db, org.id)?;
+    let found = discover_ignoring(c, &org.login, &ignored).await?;
     let batch = to_batch(&found)?;
     db.upsert_discovery(org.id, &batch)?;
     Ok(batch.prs.len())
