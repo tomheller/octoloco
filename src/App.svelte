@@ -8,6 +8,7 @@
   import Settings from "./lib/shell/Settings.svelte";
   import OrgPicker from "./lib/orgs/OrgPicker.svelte";
   import Inbox from "./lib/inbox/Inbox.svelte";
+  import Mute from "./lib/workspaces/Mute.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
   import { createKeymap } from "./lib/keyboard/keymap";
   import { createQueryStore } from "./lib/stores/query";
@@ -73,6 +74,24 @@
   const search = createSearchChips(queryStore);
 
   const orgView = $derived(orgListView(orgs));
+  /** U32: repos muted in the workspace; the inbox leaves their rows out. */
+  let mutedRepos = $state<string[]>([]);
+  const muteRepos = $derived.by(() => {
+    const seen = new Map<string, { full_name: string; org: string }>();
+    for (const rows of Object.values($inbox.data?.rows ?? {})) {
+      for (const r of rows as { repo_full_name: string }[]) {
+        seen.set(r.repo_full_name, { full_name: r.repo_full_name, org: r.repo_full_name.split("/")[0] });
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
+  });
+  function muteRepo(name: string, on: boolean) {
+    mutedRepos = on ? [...mutedRepos, name] : mutedRepos.filter((m) => m.toLowerCase() !== name.toLowerCase());
+  }
+  async function toggleOrg(login: string, on: boolean) {
+    const r = await api.setOrgEnabled(login, on);
+    if ("ok" in r) orgs = (orgs ?? []).map((o) => (o.login === login ? { ...o, enabled: on } : o));
+  }
   const canSync = $derived(anyOrgEnabled(orgs));
   const steps = $derived.by(() => {
     const p = ghPanel({ phase: ghPhase, result: gh, formatTime });
@@ -261,7 +280,16 @@
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else}
+    <Mute
+      repos={muteRepos}
+      muted={mutedRepos}
+      orgs={(orgs ?? []).map((o) => o.login)}
+      included={(orgs ?? []).filter((o) => o.enabled).map((o) => o.login)}
+      onmute={muteRepo}
+      ontoggle={toggleOrg}
+    />
     <Inbox
+      muted={mutedRepos}
       inbox={$inbox}
       {keymap}
       {now}
