@@ -24,6 +24,8 @@ import {
   type Org,
   type PrDetailView_Serialize,
   type OrgsError,
+  type SavedFilterError,
+  type SavedFilterRow,
   type ScopeSyncStatus_Serialize,
   type SettingsError,
   type SettingsView,
@@ -96,6 +98,12 @@ export interface Api {
   getSettings(): Promise<Result<SettingsView, SettingsError>>;
   /** Validates and stores every setting; takes effect without restart. */
   setSettings(settings: SettingsView): Promise<Result<null, SettingsError>>;
+  /** Saved filters from `saved_filter`, from the local database. */
+  listSavedFilters(): Promise<Result<SavedFilterRow[], SavedFilterError>>;
+  /** Saves a new filter (it goes last); answers its id. */
+  saveSavedFilter(name: string, queryJson: string): Promise<Result<number, SavedFilterError>>;
+  /** Deletes one saved filter by id. */
+  removeSavedFilter(id: number): Promise<Result<null, SavedFilterError>>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -130,6 +138,7 @@ const LOCAL_REVIEW_CODES: readonly LocalReviewError[] = ["BadPrId", "InvalidNote
 const DISPOSITION_CODES: readonly DispositionError[] = ["BadPrId", "BadTime", "BadSnapshot", "Database"];
 const SETTINGS_CODES: readonly SettingsError[] = ["InvalidEditor", "InvalidTerminal", "Database"];
 const REMINDER_CODES: readonly ReminderError[] = ["BadPrId", "BadTime", "Database"];
+export const SAVED_FILTER_CODES: readonly SavedFilterError[] = ["BadName", "BadQuery", "NotFound", "Database"];
 
 export function toCode<E extends string>(err: unknown, known: readonly E[]): E | "Unknown" {
   return typeof err === "string" && (known as readonly string[]).includes(err) ? (err as E) : "Unknown";
@@ -170,6 +179,9 @@ export const tauriApi: Api = {
   listPrReminders: () => call(() => commands.listPrReminders(), REMINDER_CODES),
   getSettings: () => call(() => commands.getSettings(), SETTINGS_CODES),
   setSettings: (settings) => call(async () => (await commands.setSettings(settings), null), SETTINGS_CODES),
+  listSavedFilters: () => call(() => commands.listSavedFilters(), SAVED_FILTER_CODES),
+  saveSavedFilter: (name, queryJson) => call(() => commands.saveSavedFilter(name, queryJson), SAVED_FILTER_CODES),
+  removeSavedFilter: (id) => call(async () => (await commands.removeSavedFilter(id), null), SAVED_FILTER_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
   onGhStatus: (cb) => events.ghStatus.listen((e) => cb(e.payload.status)),

@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   REASON_CODES,
+  applySavedFilter,
   chips,
   createQueryStore,
   deserializeFilters,
@@ -269,5 +270,24 @@ describe("U14 clause 3 (#90): query store over tokenized queries", () => {
     s.subscribe((v) => seen.push(v.text));
     s.setText("x");
     expect(seen).toEqual(["", "x"]);
+  });
+});
+
+describe("U27 applySavedFilter", () => {
+  it("re-applies a saved filter's query to the store", () => {
+    const saved = createQueryStore('repo:acme/api label:"needs review" is:stale fix').toJSON("mine");
+    const s = createQueryStore("org:other");
+    expect(applySavedFilter(s, saved)).toBe(true);
+    expect(s.get().filters).toEqual(f({ repo: ["acme/api"], label: ["needs review"], stale: true, text: "fix" }));
+    expect(s.get().text).toBe('repo:acme/api label:"needs review" stale:true fix');
+  });
+
+  it("leaves the store alone for a query that is not a saved filter", () => {
+    const s = createQueryStore("org:acme");
+    const before = s.get();
+    expect(applySavedFilter(s, "{nope")).toBe(false);
+    expect(applySavedFilter(s, JSON.stringify({ v: 99, filters: {} }))).toBe(false);
+    expect(applySavedFilter(s, null)).toBe(false);
+    expect(s.get()).toBe(before);
   });
 });

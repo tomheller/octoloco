@@ -10,7 +10,7 @@
   import Inbox from "./lib/inbox/Inbox.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
   import { createKeymap } from "./lib/keyboard/keymap";
-  import { createQueryStore } from "./lib/stores/query";
+  import { applySavedFilter, chips, createQueryStore } from "./lib/stores/query";
   import { createSearchChips } from "./lib/stores/chips";
   import { anyOrgEnabled, firstRunSteps, orgListView } from "./lib/orgs/picker";
   import { ghPanel } from "./lib/status/ghPanel";
@@ -244,7 +244,13 @@
   });
 </script>
 
-<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}>
+<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+  savedApi={api}
+  currentQuery={(name) => (chips(queryStore.get().filters).length > 0 ? queryStore.toJSON(name) : null)}
+  applySavedFilter={(json) => {
+    if (applySavedFilter(queryStore, json)) view = "inbox";
+  }}
+>
   {#if view === "status"}
     <StatusScreen
       {api}

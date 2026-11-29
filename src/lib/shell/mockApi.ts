@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
+import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -57,6 +57,7 @@ export const GH_OK: GhStatus_Serialize = {
 };
 
 type ReminderR<T> = { ok: T } | { error: ReminderError | "Unknown" };
+type SavedR<T> = { ok: T } | { error: SavedFilterError | "Unknown" };
 
 export const SETTINGS_DEFAULT: SettingsView = {
   stale_days: 14,
@@ -80,6 +81,10 @@ export interface MockApi extends Api {
   /** Reminders persisted by this mock (pr id to UTC due time). */
   reminders: Map<string, string>;
   reminderImpl: (action: string, prId: string, dueAt?: string) => Promise<ReminderR<null | string | PrReminder[]>>;
+  /** Saved filters persisted by this mock (the `saved_filter` table). */
+  savedFilters: SavedFilterRow[];
+  /** Override to fail or delay the saved-filter commands. */
+  savedFilterImpl: (action: "list" | "save" | "remove", arg?: { name?: string; queryJson?: string; id?: number }) => Promise<SavedR<SavedFilterRow[] | number | null>>;
   gh: GhR;
   status: SsR;
   /** What refresh() resolves to; replace with a function to control timing. */
@@ -146,6 +151,9 @@ export interface MockApi extends Api {
     listPrReminders: number;
     getGhStatus: number;
     refreshGhStatus: number;
+    listSavedFilters: number;
+    saveSavedFilter: Array<[string, string]>;
+    removeSavedFilter: number[];
   };
 }
 
@@ -179,7 +187,7 @@ export function mockApi(
       return m.setSettingsImpl(copy);
     },
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0 },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0, listSavedFilters: 0, saveSavedFilter: [], removeSavedFilter: [] },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
     inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
@@ -272,6 +280,33 @@ export function mockApi(
     async listPrReminders() {
       m.calls.listPrReminders++;
       return (await m.reminderImpl("list", "")) as ReminderR<PrReminder[]>;
+    },
+    savedFilters: [],
+    savedFilterImpl: async (action, arg = {}) => {
+      if (action === "list") return { ok: m.savedFilters.map((r) => ({ ...r })) };
+      if (action === "remove") {
+        const i = m.savedFilters.findIndex((r) => r.id === arg.id);
+        if (i < 0) return { error: "NotFound" };
+        m.savedFilters.splice(i, 1);
+        return { ok: null };
+      }
+      const name = (arg.name ?? "").trim();
+      if (!name) return { error: "BadName" };
+      const id = Math.max(0, ...m.savedFilters.map((r) => r.id)) + 1;
+      m.savedFilters.push({ id, name, query_json: arg.queryJson ?? "" });
+      return { ok: id };
+    },
+    async listSavedFilters() {
+      m.calls.listSavedFilters++;
+      return (await m.savedFilterImpl("list")) as SavedR<SavedFilterRow[]>;
+    },
+    async saveSavedFilter(name, queryJson) {
+      m.calls.saveSavedFilter.push([name, queryJson]);
+      return (await m.savedFilterImpl("save", { name, queryJson })) as SavedR<number>;
+    },
+    async removeSavedFilter(id) {
+      m.calls.removeSavedFilter.push(id);
+      return (await m.savedFilterImpl("remove", { id })) as SavedR<null>;
     },
     db: orgs.map((o) => ({ ...o })),
     remoteOrgs: [],

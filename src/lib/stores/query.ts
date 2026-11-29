@@ -419,3 +419,11 @@ export function createQueryStore(initialText: unknown = ""): QueryStore {
     },
   };
 }
+
+/**
+ * U27: re-applies a saved filter's stored query JSON to the store, as the
+ * sidebar does on click. False (no change) when the JSON is not a saved filter.
+ */
+export function applySavedFilter(store: Pick<QueryStore, "loadJSON">, queryJson: unknown): boolean {
+  return store.loadJSON(queryJson);
+}
