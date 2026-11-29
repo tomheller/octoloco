@@ -37,9 +37,11 @@ fn temp_db(tag: &str) -> TempDb {
 
 fn is_muted(db: &Db, repo_id: i64) -> i64 {
     db.read(|c| {
-        Ok(c.query_row("SELECT is_muted FROM repo WHERE id = ?1", [repo_id], |r| {
-            r.get(0)
-        })?)
+        Ok(
+            c.query_row("SELECT is_muted FROM repo WHERE id = ?1", [repo_id], |r| {
+                r.get(0)
+            })?,
+        )
     })
     .unwrap()
 }
