@@ -1,10 +1,17 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App.svelte";
 import Settings from "./Settings.svelte";
 import { mockApi } from "./mockApi";
 import { storedGhResult } from "../status/storedGh";
 import { GH_OK, storedFrom } from "./mockApi";
+
+// U35: testCommand stands in for the typed testConfiguredCommand binding.
+const { testCommand } = vi.hoisted(() => ({ testCommand: vi.fn() }));
+vi.mock("../bindings", async (orig) => {
+  const real = await orig<typeof import("../bindings")>();
+  return { ...real, commands: { ...real.commands, testConfiguredCommand: testCommand } };
+});
 
 const gh = storedGhResult(storedFrom({ ok: GH_OK }))!;
 
@@ -103,5 +110,50 @@ describe("U34 theme choices", () => {
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     await fireEvent.click(screen.getByLabelText("System"));
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  });
+});
+
+describe("U35 settings Test button", () => {
+  beforeEach(() => {
+    testCommand.mockReset();
+  });
+
+  it("runs the saved editor command and shows its exit status", async () => {
+    testCommand.mockResolvedValue(0);
+    await loaded();
+    await fireEvent.click(screen.getByRole("button", { name: "Test editor" }));
+    expect(testCommand).toHaveBeenCalledWith("Editor");
+    expect((await screen.findByTestId("settings-test-status")).textContent).toBe("Test passed: the command ran.");
+    expect(screen.getByTestId("settings-test-exit").textContent).toBe("Exit status 0");
+  });
+
+  it("runs the saved terminal command and shows a non-zero exit status", async () => {
+    testCommand.mockResolvedValue(3);
+    await loaded();
+    await fireEvent.click(screen.getByRole("button", { name: "Test terminal" }));
+    expect(testCommand).toHaveBeenCalledWith("Terminal");
+    expect((await screen.findByTestId("settings-test-status")).textContent).toBe("Test failed: the command did not run successfully.");
+    expect(screen.getByTestId("settings-test-exit").textContent).toBe("Exit status 3");
+  });
+
+  it("control characters in the input show a typed error without echoing them", async () => {
+    testCommand.mockResolvedValue(0);
+    await loaded();
+    const bad = "code\u0007--evil\u001b[2J";
+    await fireEvent.input(screen.getByLabelText("Editor"), { target: { value: bad } });
+    await fireEvent.click(screen.getByRole("button", { name: "Test editor" }));
+    expect((await screen.findByTestId("settings-test-status")).textContent).toBe("The command has invalid characters.");
+    expect(testCommand).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("settings-test-exit")).toBeNull();
+    expect(screen.getByTestId("settings-test-status").textContent).not.toContain("evil");
+    expect(document.body.textContent).not.toContain("evil");
+  });
+
+  it("a backend InvalidCharacters refusal shows the typed error, not backend text", async () => {
+    testCommand.mockRejectedValue("InvalidCharacters");
+    await loaded();
+    await fireEvent.click(screen.getByRole("button", { name: "Test terminal" }));
+    expect((await screen.findByTestId("settings-test-status")).textContent).toBe("The command has invalid characters.");
+    expect(screen.queryByTestId("settings-test-exit")).toBeNull();
   });
 });
