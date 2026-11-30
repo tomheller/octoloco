@@ -10,6 +10,9 @@ pub mod orgs;
 pub mod ping;
 pub mod reminders;
 pub mod retention;
+pub mod retention_schedule;
+#[cfg(test)]
+mod retention_schedule_tests;
 #[cfg(test)]
 mod retention_tests;
 pub mod saved_filter;
