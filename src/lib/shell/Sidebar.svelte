@@ -1,22 +1,119 @@
+<script lang="ts" module>
+  import type { Api } from "../api";
+  /** The saved-filter app commands the sidebar calls (U27). */
+  export type SavedFilterApi = Pick<Api, "listSavedFilters" | "saveSavedFilter" | "removeSavedFilter">;
+</script>
+
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import type { SavedFilterRow } from "../bindings";
   import type { GhEntry } from "../status/gh";
   import type { OrgRow } from "../orgs/picker";
   import type { View } from "./view";
+  import { chips, type QueryStore } from "../stores/query";
+  import { cleanName } from "../stores/savedFilters";
 
   let {
     gh,
     view = "inbox",
     onNavigate = () => {},
     orgs = [],
+    savedApi = null,
+    query = null,
+    applySavedFilter = (json: string) => {
+      query?.loadJSON(json);
+    },
   }: {
     gh: GhEntry;
     view?: View;
     onNavigate?: (v: View) => void;
     /** Rows from orgListView(); only enabled ones are listed here. */
     orgs?: OrgRow[];
+    /** Saved-filter commands; null hides the Saved filters group. */
+    savedApi?: SavedFilterApi | null;
+    /** The active chip set: saved from here, and what a saved filter re-applies to. */
+    query?: QueryStore | null;
+    /** Re-applies a saved filter's query JSON; defaults to query.loadJSON. */
+    applySavedFilter?: (queryJson: string) => void;
   } = $props();
   const enabled = $derived(orgs.filter((o) => o.enabled).slice(0, 8));
+
+  let saved = $state<SavedFilterRow[]>([]);
+  let savedError = $state<string | null>(null);
+  const LIST_FAILED = "Saved filters could not be read.";
+  const SAVE_FAILED = "The filter could not be saved.";
+  const DELETE_FAILED = "The filter could not be deleted.";
+
+  let activeChips = $state(0);
+  $effect(() => {
+    const q = query;
+    if (!q) {
+      activeChips = 0;
+      return;
+    }
+    return q.subscribe((s) => (activeChips = chips(s.filters).length));
+  });
+
+  let naming = $state(false);
+  let newName = $state("");
+  let busy = $state(false);
+
+  async function reloadSaved(a: SavedFilterApi): Promise<void> {
+    const r = await a.listSavedFilters();
+    if ("ok" in r) {
+      saved = r.ok;
+      savedError = null;
+    } else savedError = LIST_FAILED;
+  }
+
+  async function saveCurrent(e: SubmitEvent): Promise<void> {
+    e.preventDefault();
+    const a = savedApi;
+    const q = query;
+    const name = cleanName(newName);
+    if (!a || !q || name === "" || busy) return;
+    busy = true;
+    try {
+      const r = await a.saveSavedFilter(name, q.toJSON(name));
+      if ("ok" in r) {
+        naming = false;
+        newName = "";
+        savedError = null;
+        await reloadSaved(a);
+      } else savedError = SAVE_FAILED;
+    } catch {
+      savedError = SAVE_FAILED;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function deleteSaved(row: SavedFilterRow): Promise<void> {
+    const a = savedApi;
+    if (!a) return;
+    try {
+      const r = await a.removeSavedFilter(row.id);
+      if ("ok" in r) {
+        saved = saved.filter((s) => s.id !== row.id);
+        savedError = null;
+      } else savedError = DELETE_FAILED;
+    } catch {
+      savedError = DELETE_FAILED;
+    }
+  }
+
+  $effect(() => {
+    const a = savedApi;
+    if (!a) return;
+    a.listSavedFilters()
+      .then((r) => {
+        if ("ok" in r) {
+          saved = r.ok;
+          savedError = null;
+        } else savedError = LIST_FAILED;
+      })
+      .catch(() => (savedError = LIST_FAILED));
+  });
 
   const NAV: { label: string; icon: string; view: View | null }[] = [
     { label: "Inbox", icon: "inbox", view: "inbox" },
@@ -50,6 +147,56 @@
       </a>
     {/each}
   </div>
+  {#if savedApi}
+    <div class="group" role="group" aria-label="Saved filters">
+      <div class="label">Saved filters</div>
+      {#each saved as row (row.id)}
+        <div class="saved-row">
+          <button type="button" class="item saved" title={row.name} onclick={() => applySavedFilter(row.query_json)}
+            ><Icon name="search" /><span class="saved-name">{row.name}</span></button
+          >
+          <button
+            type="button"
+            class="saved-delete"
+            aria-label="Delete saved filter {row.name}"
+            title="Delete"
+            onclick={() => deleteSaved(row)}>×</button
+          >
+        </div>
+      {:else}
+        <span class="empty">{savedError ? "" : "No saved filters"}</span>
+      {/each}
+      {#if savedError}
+        <span class="empty" role="alert">{savedError}</span>
+      {/if}
+      {#if query}
+        {#if naming}
+          <form class="save-form" aria-label="Save current filter" onsubmit={saveCurrent}>
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="save-name"
+              aria-label="Filter name"
+              placeholder="Filter name"
+              maxlength="100"
+              autofocus
+              bind:value={newName}
+              onkeydown={(e) => {
+                if (e.key === "Escape") {
+                  naming = false;
+                  newName = "";
+                }
+              }}
+            />
+            <button type="submit" class="save-btn" disabled={busy || cleanName(newName) === ""}>Save</button>
+          </form>
+        {:else}
+          <button type="button" class="item choose" disabled={activeChips === 0} onclick={() => (naming = true)}
+            ><Icon name="plus" />Save current filter</button
+          >
+        {/if}
+      {/if}
+    </div>
+  {/if}
   <div class="group">
     <div class="label">Orgs</div>
     {#each enabled as o (o.login.toLowerCase())}
@@ -158,6 +305,77 @@
     font: var(--t-body);
     font-size: 12px;
     color: var(--muted);
+  }
+  .saved {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    text-align: left;
+  }
+  .saved-row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .saved-delete {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    opacity: 0;
+  }
+  .saved-row:hover .saved-delete,
+  .saved-delete:focus-visible {
+    opacity: 1;
+  }
+  .saved-delete:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .choose:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .save-form {
+    display: flex;
+    gap: var(--s-1);
+    padding: 0 4px;
+  }
+  .save-name {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text);
+    font: var(--t-body);
+  }
+  .save-btn {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text);
+    font: var(--t-body);
+    cursor: pointer;
+  }
+  .save-btn:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .saved-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   kbd {
     margin-left: auto;
