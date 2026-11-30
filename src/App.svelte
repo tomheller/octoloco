@@ -244,7 +244,13 @@
   });
 </script>
 
-<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows} savedApi={api}>
+<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+  savedApi={api}
+  query={queryStore}
+  applySavedFilter={(json) => {
+    if (queryStore.loadJSON(json) && (view === "status" || view === "settings" || view === "orgs")) view = "inbox";
+  }}
+>
   {#if view === "status"}
     <StatusScreen
       {api}
