@@ -4,7 +4,7 @@
   // status with rate limits. Values reload from the database on every open.
   import { onMount } from "svelte";
   import type { Api } from "../api";
-  import type { SettingsView } from "../bindings";
+  import { commands, type ConfiguredCommand, type SettingsView } from "../bindings";
   import { ghPanel, type GhPhase } from "../status/ghPanel";
   import type { GhResultIn } from "../status/pill";
   import { createThemeSettings, THEME_OPTIONS } from "../themeSettings";
@@ -41,12 +41,42 @@
   let terminal = $state("");
   let saving = $state(false);
   let message = $state<{ tone: "ok" | "error"; text: string } | null>(null);
+  let testing = $state(false);
+  let testStatus = $state<{ tone: "ok" | "error"; text: string } | null>(null);
 
   const ERRORS: Record<string, string> = {
     InvalidEditor: "The editor command is not valid.",
     InvalidTerminal: "The terminal command is not valid.",
     Database: "Settings could not be stored.",
   };
+
+  // U35: runs the saved command (the backend reads it from the database).
+  // Only fixed texts reach the screen; backend text is never shown.
+  const TEST_ERRORS: Record<string, string> = {
+    Empty: "The command is empty.",
+    InvalidCharacters: "The command has invalid characters.",
+    SpawnFailed: "The command could not be started.",
+    Killed: "The command was stopped.",
+    Unreadable: "Settings could not be read.",
+  };
+
+  async function onTest(which: ConfiguredCommand) {
+    if (testing) return;
+    testing = true;
+    testStatus = null;
+    try {
+      const status = await commands.testConfiguredCommand(which);
+      testStatus =
+        status === 0
+          ? { tone: "ok", text: "Test passed: the command ran." }
+          : { tone: "error", text: "Test failed: the command did not run successfully." };
+    } catch (e) {
+      const code = typeof e === "string" ? e : "";
+      testStatus = { tone: "error", text: TEST_ERRORS[code] ?? "The test could not run." };
+    } finally {
+      testing = false;
+    }
+  }
 
   function fill(s: SettingsView) {
     staleDays = String(s.stale_days);
@@ -129,8 +159,17 @@
     <label>Worktree root<input type="text" bind:value={worktreeRoot} disabled={!loaded} /></label>
     <label>Worktree layout<input type="text" bind:value={worktreeLayout} disabled={!loaded} /></label>
     <label>Muted bots (one per line)<textarea rows="3" bind:value={mutedBots} disabled={!loaded}></textarea></label>
-    <label>Editor<input type="text" bind:value={editor} disabled={!loaded} /></label>
-    <label>Terminal<input type="text" bind:value={terminal} disabled={!loaded} /></label>
+    <div class="cmd">
+      <label>Editor<input type="text" bind:value={editor} disabled={!loaded} /></label>
+      <button type="button" aria-label="Test editor" disabled={!loaded || testing} onclick={() => onTest("Editor")}>Test</button>
+    </div>
+    <div class="cmd">
+      <label>Terminal<input type="text" bind:value={terminal} disabled={!loaded} /></label>
+      <button type="button" aria-label="Test terminal" disabled={!loaded || testing} onclick={() => onTest("Terminal")}>Test</button>
+    </div>
+    {#if testStatus}
+      <p class="msg {testStatus.tone}" role={testStatus.tone === "error" ? "alert" : "status"} data-testid="settings-test-status">{testStatus.text}</p>
+    {/if}
     <div class="actions">
       <button type="submit" disabled={!loaded || saving}>Save</button>
       {#if message}
@@ -197,6 +236,8 @@
   .theme legend { font-size: 12px; color: var(--text-2); }
   .theme .choice { flex-direction: row; align-items: center; gap: 6px; }
   .actions { display: flex; align-items: center; gap: 12px; }
+  .cmd { display: flex; align-items: flex-end; gap: 8px; }
+  .cmd label { flex: 1; }
   button {
     padding: 6px 14px;
     border: 1px solid var(--border-2);
