@@ -37,6 +37,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::reminders::list_pr_reminders,
             commands::settings::get_settings,
             commands::settings::set_settings,
+            commands::notify::get_notify_needs_me,
+            commands::notify::set_notify_needs_me,
             commands::editor_test::test_configured_command,
             commands::local_review::get_pr_note,
             commands::local_review::set_pr_note,
@@ -74,6 +76,8 @@ pub fn run() {
     tauri::Builder::default()
         // "Open in browser" (U9): the web side calls plugin:opener|open_url.
         .plugin(tauri_plugin_opener::init())
+        // Native notifications for new Needs-me PRs (N10).
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             init_logging(&app.path().app_log_dir()?)?;
@@ -127,7 +131,13 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         detail: GhDetailSyncer(gh::client::RealGhClient),
         sweep: SweepPhase::new(GhSweepSyncer(gh::client::RealGhClient)),
         sink: commands::tray::TrayRefreshSink {
-            inner: events::TauriSink(app.handle().clone()),
+            inner: commands::notify::NotifySink::new(
+                events::TauriSink(app.handle().clone()),
+                Arc::clone(&db),
+                Arc::new(commands::notify::Notifier::new(Arc::new(
+                    commands::notify::PluginNotify(app.handle().clone()),
+                ))),
+            ),
             db: Arc::clone(&db),
             tray,
         },

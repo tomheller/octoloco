@@ -298,7 +298,9 @@ fn startup_shows_the_model_from_sqlite_on_the_tray() {
     let triggers = include_str!("triggers.rs");
     assert!(
         triggers
-            .contains("pub sink: crate::commands::tray::TrayRefreshSink<TauriSink<tauri::Wry>>,")
+            .contains(
+                "pub sink: crate::commands::tray::TrayRefreshSink<\n        crate::commands::notify::NotifySink<TauriSink<tauri::Wry>>,\n    >,"
+            )
     );
     assert!(lib.contains("start_sync(app)?;"));
 }
