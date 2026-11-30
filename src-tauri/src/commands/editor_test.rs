@@ -1,20 +1,33 @@
-//! U35 (#171): "Test" button backend. Runs the configured editor or terminal
+//! U35 (#171): "Test" button backend. Runs the saved editor or terminal
 //! command with `--version` and reports its exit status.
 
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use tauri::State;
+
+use crate::commands::settings::get_settings_with;
+use crate::db::Db;
 
 const MAX_COMMAND_BYTES: usize = 512;
 
-/// Safe failures; the supplied command text is never included.
+/// Safe failures; the command text is never included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum TestCommandError {
     Empty,
     InvalidCharacters,
     SpawnFailed,
     Killed,
+    Unreadable,
+}
+
+/// Which saved command the Settings "Test" button checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum ConfiguredCommand {
+    Editor,
+    Terminal,
 }
 
 pub fn test_command_with(command: &str) -> Result<i32, TestCommandError> {
@@ -34,9 +47,19 @@ pub fn test_command_with(command: &str) -> Result<i32, TestCommandError> {
     status.code().ok_or(TestCommandError::Killed)
 }
 
+/// Runs the saved editor or terminal command. The text comes from the
+/// database, never from the caller.
 #[tauri::command]
 #[specta::specta]
-pub async fn test_command(command: String) -> Result<i32, TestCommandError> {
+pub async fn test_configured_command(
+    db: State<'_, Arc<Db>>,
+    which: ConfiguredCommand,
+) -> Result<i32, TestCommandError> {
+    let saved = get_settings_with(&db).map_err(|_| TestCommandError::Unreadable)?;
+    let command = match which {
+        ConfiguredCommand::Editor => saved.editor,
+        ConfiguredCommand::Terminal => saved.terminal,
+    };
     tauri::async_runtime::spawn_blocking(move || test_command_with(&command))
         .await
         .map_err(|_| TestCommandError::SpawnFailed)?
