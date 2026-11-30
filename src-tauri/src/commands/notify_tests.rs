@@ -171,6 +171,7 @@ fn notifier() -> (Arc<MockPort>, Notifier) {
     (Arc::clone(&port), Notifier::new(port))
 }
 
+// Clause 1: the sync runner calls the notifier once for each new NEEDS_ME item.
 #[test]
 fn sync_runner_calls_the_notifier_once_for_each_new_needs_me_item() {
     let t = temp_db("once");
@@ -222,6 +223,7 @@ fn sync_runner_calls_the_notifier_once_for_each_new_needs_me_item() {
     );
 }
 
+// Clause 2: the notifier shows a native notification through the registered plugin.
 #[test]
 fn notifier_shows_through_the_port_with_title_and_repo_number_title() {
     let (port, n) = notifier();
