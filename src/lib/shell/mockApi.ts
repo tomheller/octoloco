@@ -84,6 +84,10 @@ export interface MockApi extends Api {
   savedFilters: SavedFilterRow[];
   /** Override to fail or delay list_saved_filters. */
   listSavedFiltersImpl: () => Promise<{ ok: SavedFilterRow[] } | { error: SavedFilterError | "Unknown" }>;
+  /** Override to fail save_saved_filter; the default upserts by name into savedFilters. */
+  saveSavedFilterImpl: (name: string, queryJson: string) => Promise<{ ok: number } | { error: SavedFilterError | "Unknown" }>;
+  /** Override to fail remove_saved_filter; the default deletes from savedFilters. */
+  removeSavedFilterImpl: (id: number) => Promise<{ ok: null } | { error: SavedFilterError | "Unknown" }>;
   gh: GhR;
   status: SsR;
   /** What refresh() resolves to; replace with a function to control timing. */
@@ -151,6 +155,8 @@ export interface MockApi extends Api {
     getGhStatus: number;
     refreshGhStatus: number;
     listSavedFilters: number;
+    saveSavedFilter: Array<[string, string]>;
+    removeSavedFilter: number[];
   };
 }
 
@@ -184,7 +190,7 @@ export function mockApi(
       return m.setSettingsImpl(copy);
     },
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0, listSavedFilters: 0 },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0, listSavedFilters: 0, saveSavedFilter: [], removeSavedFilter: [] },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
     inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
@@ -283,6 +289,30 @@ export function mockApi(
     async listSavedFilters() {
       m.calls.listSavedFilters++;
       return m.listSavedFiltersImpl();
+    },
+    saveSavedFilterImpl: async (name, queryJson) => {
+      const found = m.savedFilters.find((r) => r.name === name);
+      if (found) {
+        found.query_json = queryJson;
+        return { ok: found.id };
+      }
+      const id = m.savedFilters.reduce((n, r) => Math.max(n, r.id), 0) + 1;
+      m.savedFilters.push({ id, name, query_json: queryJson });
+      return { ok: id };
+    },
+    async saveSavedFilter(name, queryJson) {
+      m.calls.saveSavedFilter.push([name, queryJson]);
+      return m.saveSavedFilterImpl(name, queryJson);
+    },
+    removeSavedFilterImpl: async (id) => {
+      const i = m.savedFilters.findIndex((r) => r.id === id);
+      if (i < 0) return { error: "NotFound" };
+      m.savedFilters.splice(i, 1);
+      return { ok: null };
+    },
+    async removeSavedFilter(id) {
+      m.calls.removeSavedFilter.push(id);
+      return m.removeSavedFilterImpl(id);
     },
     db: orgs.map((o) => ({ ...o })),
     remoteOrgs: [],

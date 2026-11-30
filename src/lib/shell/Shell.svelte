@@ -10,6 +10,7 @@
   import type { OrgRow } from "../orgs/picker";
   import type { View } from "./view";
   import type { SavedFilterApi } from "./Sidebar.svelte";
+  import type { QueryStore } from "../stores/query";
 
   let {
     pill,
@@ -22,6 +23,8 @@
     onNavigate = () => {},
     orgs = [],
     savedApi = null,
+    query = null,
+    applySavedFilter,
     children,
   }: {
     pill: Pill;
@@ -34,6 +37,8 @@
     onNavigate?: (v: View) => void;
     orgs?: OrgRow[];
     savedApi?: SavedFilterApi | null;
+    query?: QueryStore | null;
+    applySavedFilter?: (queryJson: string) => void;
     children?: Snippet;
   } = $props();
 </script>
@@ -41,7 +46,7 @@
 <div class="shell">
   <TitleBar {pill} {user} {theme} {onTheme} />
   <div class="body">
-    <Sidebar {gh} {view} {onNavigate} {orgs} {savedApi} />
+    <Sidebar {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} />
     <main class="main" data-testid="main-slot">
       {@render children?.()}
     </main>

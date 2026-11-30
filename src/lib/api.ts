@@ -100,6 +100,10 @@ export interface Api {
   setSettings(settings: SettingsView): Promise<Result<null, SettingsError>>;
   /** Saved filters from `saved_filter`, from the local database. */
   listSavedFilters(): Promise<Result<SavedFilterRow[], SavedFilterError>>;
+  /** Saves (or replaces) a named saved filter in `saved_filter`; returns its id. */
+  saveSavedFilter(name: string, queryJson: string): Promise<Result<number, SavedFilterError>>;
+  /** Deletes the saved filter with this id from `saved_filter`. */
+  removeSavedFilter(id: number): Promise<Result<null, SavedFilterError>>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -176,6 +180,8 @@ export const tauriApi: Api = {
   getSettings: () => call(() => commands.getSettings(), SETTINGS_CODES),
   setSettings: (settings) => call(async () => (await commands.setSettings(settings), null), SETTINGS_CODES),
   listSavedFilters: () => call(() => commands.listSavedFilters(), SAVED_FILTER_CODES),
+  saveSavedFilter: (name, queryJson) => call(() => commands.saveSavedFilter(name, queryJson), SAVED_FILTER_CODES),
+  removeSavedFilter: (id) => call(async () => (await commands.removeSavedFilter(id), null), SAVED_FILTER_CODES),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
   onGhStatus: (cb) => events.ghStatus.listen((e) => cb(e.payload.status)),
