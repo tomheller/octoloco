@@ -2,6 +2,7 @@
 
 pub mod detail;
 pub mod disposition;
+pub mod editor_test;
 pub mod gh_status;
 pub mod inbox;
 pub mod local_review;
@@ -10,6 +11,12 @@ pub mod orgs;
 pub mod ping;
 pub mod reminders;
 pub mod repo_mute;
+pub mod retention;
+pub mod retention_schedule;
+#[cfg(test)]
+mod retention_schedule_tests;
+#[cfg(test)]
+mod retention_tests;
 pub mod saved_filter;
 pub mod settings;
 pub mod sync;
@@ -20,3 +27,6 @@ pub mod viewed;
 
 #[cfg(test)]
 mod opener_tests;
+
+#[cfg(test)]
+mod editor_test_tests;
