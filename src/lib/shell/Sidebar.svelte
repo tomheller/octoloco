@@ -1,5 +1,12 @@
+<script lang="ts" module>
+  import type { Api } from "../api";
+  /** The saved-filter app command the sidebar calls (U27). */
+  export type SavedFilterApi = Pick<Api, "listSavedFilters">;
+</script>
+
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import type { SavedFilterRow } from "../bindings";
   import type { GhEntry } from "../status/gh";
   import type { OrgRow } from "../orgs/picker";
   import type { View } from "./view";
@@ -9,14 +16,34 @@
     view = "inbox",
     onNavigate = () => {},
     orgs = [],
+    savedApi = null,
   }: {
     gh: GhEntry;
     view?: View;
     onNavigate?: (v: View) => void;
     /** Rows from orgListView(); only enabled ones are listed here. */
     orgs?: OrgRow[];
+    /** Saved-filter commands; null hides the Saved filters group. */
+    savedApi?: SavedFilterApi | null;
   } = $props();
   const enabled = $derived(orgs.filter((o) => o.enabled).slice(0, 8));
+
+  let saved = $state<SavedFilterRow[]>([]);
+  let savedError = $state<string | null>(null);
+  const LIST_FAILED = "Saved filters could not be read.";
+
+  $effect(() => {
+    const a = savedApi;
+    if (!a) return;
+    a.listSavedFilters()
+      .then((r) => {
+        if ("ok" in r) {
+          saved = r.ok;
+          savedError = null;
+        } else savedError = LIST_FAILED;
+      })
+      .catch(() => (savedError = LIST_FAILED));
+  });
 
   const NAV: { label: string; icon: string; view: View | null }[] = [
     { label: "Inbox", icon: "inbox", view: "inbox" },
@@ -50,6 +77,19 @@
       </a>
     {/each}
   </div>
+  {#if savedApi}
+    <div class="group" role="group" aria-label="Saved filters">
+      <div class="label">Saved filters</div>
+      {#each saved as row (row.id)}
+        <span class="item saved" title={row.name}><Icon name="search" /><span class="saved-name">{row.name}</span></span>
+      {:else}
+        <span class="empty">{savedError ? "" : "No saved filters"}</span>
+      {/each}
+      {#if savedError}
+        <span class="empty" role="alert">{savedError}</span>
+      {/if}
+    </div>
+  {/if}
   <div class="group">
     <div class="label">Orgs</div>
     {#each enabled as o (o.login.toLowerCase())}
@@ -158,6 +198,14 @@
     font: var(--t-body);
     font-size: 12px;
     color: var(--muted);
+  }
+  .saved {
+    min-width: 0;
+  }
+  .saved-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   kbd {
     margin-left: auto;

@@ -9,6 +9,7 @@
   import type { ThemeChoice } from "../theme";
   import type { OrgRow } from "../orgs/picker";
   import type { View } from "./view";
+  import type { SavedFilterApi } from "./Sidebar.svelte";
 
   let {
     pill,
@@ -20,6 +21,7 @@
     view = "inbox",
     onNavigate = () => {},
     orgs = [],
+    savedApi = null,
     children,
   }: {
     pill: Pill;
@@ -31,6 +33,7 @@
     view?: View;
     onNavigate?: (v: View) => void;
     orgs?: OrgRow[];
+    savedApi?: SavedFilterApi | null;
     children?: Snippet;
   } = $props();
 </script>
@@ -38,7 +41,7 @@
 <div class="shell">
   <TitleBar {pill} {user} {theme} {onTheme} />
   <div class="body">
-    <Sidebar {gh} {view} {onNavigate} {orgs} />
+    <Sidebar {gh} {view} {onNavigate} {orgs} {savedApi} />
     <main class="main" data-testid="main-slot">
       {@render children?.()}
     </main>

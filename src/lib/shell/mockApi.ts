@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
+import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -80,6 +80,10 @@ export interface MockApi extends Api {
   /** Reminders persisted by this mock (pr id to UTC due time). */
   reminders: Map<string, string>;
   reminderImpl: (action: string, prId: string, dueAt?: string) => Promise<ReminderR<null | string | PrReminder[]>>;
+  /** Saved filters persisted by this mock (the `saved_filter` table). */
+  savedFilters: SavedFilterRow[];
+  /** Override to fail or delay list_saved_filters. */
+  listSavedFiltersImpl: () => Promise<{ ok: SavedFilterRow[] } | { error: SavedFilterError | "Unknown" }>;
   gh: GhR;
   status: SsR;
   /** What refresh() resolves to; replace with a function to control timing. */
@@ -146,6 +150,7 @@ export interface MockApi extends Api {
     listPrReminders: number;
     getGhStatus: number;
     refreshGhStatus: number;
+    listSavedFilters: number;
   };
 }
 
@@ -179,7 +184,7 @@ export function mockApi(
       return m.setSettingsImpl(copy);
     },
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0 },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0, listSavedFilters: 0 },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
     inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
@@ -272,6 +277,12 @@ export function mockApi(
     async listPrReminders() {
       m.calls.listPrReminders++;
       return (await m.reminderImpl("list", "")) as ReminderR<PrReminder[]>;
+    },
+    savedFilters: [],
+    listSavedFiltersImpl: async () => ({ ok: m.savedFilters.map((r) => ({ ...r })) }),
+    async listSavedFilters() {
+      m.calls.listSavedFilters++;
+      return m.listSavedFiltersImpl();
     },
     db: orgs.map((o) => ({ ...o })),
     remoteOrgs: [],

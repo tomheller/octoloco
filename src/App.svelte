@@ -244,7 +244,7 @@
   });
 </script>
 
-<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}>
+<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows} savedApi={api}>
   {#if view === "status"}
     <StatusScreen
       {api}
