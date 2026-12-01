@@ -8,6 +8,9 @@ pub mod inbox;
 pub mod local_review;
 pub mod logging;
 pub mod notify;
+pub mod notify_quiet;
+#[cfg(test)]
+mod notify_quiet_tests;
 pub mod orgs;
 pub mod ping;
 pub mod reminders;
