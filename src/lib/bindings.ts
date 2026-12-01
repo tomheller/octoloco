@@ -47,6 +47,10 @@ export const commands = {
 	listPrReminders: (options?: InvokeOptions) => __TAURI_INVOKE<PrReminder[]>("list_pr_reminders", undefined, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView>("get_settings", undefined, options),
 	setSettings: (settings: SettingsView, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_settings", { settings }, options),
+	/**  Reads the sound-alert flag. */
+	getSoundAlerts: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_sound_alerts", undefined, options),
+	/**  Stores the sound-alert flag. */
+	setSoundAlerts: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_sound_alerts", { enabled }, options),
 	setRepoMuted: (repoId: number, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_muted", { repoId, muted }, options),
 	listWorkspaceRepos: (workspaceId: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceRepo[]>("list_workspace_repos", { workspaceId }, options),
 	/**

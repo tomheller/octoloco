@@ -10,6 +10,9 @@ pub mod logging;
 pub mod notify_quiet;
 #[cfg(test)]
 mod notify_quiet_tests;
+pub mod notify_sound;
+#[cfg(test)]
+mod notify_sound_tests;
 pub mod orgs;
 pub mod ping;
 pub mod reminders;
