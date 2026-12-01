@@ -37,6 +37,9 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::reminders::list_pr_reminders,
             commands::settings::get_settings,
             commands::settings::set_settings,
+            commands::repo_mute::set_repo_muted,
+            commands::repo_mute::list_workspace_repos,
+            commands::editor_test::test_configured_command,
             commands::local_review::get_pr_note,
             commands::local_review::set_pr_note,
             commands::local_review::get_pr_checklist,
@@ -136,6 +139,12 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // snoozes without waiting for a sync (I12).
     let sched: Arc<AppScheduler> =
         Arc::new(new_app_scheduler(clock.clone(), runner, interval, &db));
+    // Retention (N11, #188): one pass at start, then every 24 hours.
+    let retention_db = Arc::clone(&db);
+    tauri::async_runtime::spawn(commands::retention_schedule::run_daily(
+        move || commands::retention_schedule::run_retention_pass(&retention_db),
+        TokioSleeper,
+    ));
     app.manage(Arc::clone(&db));
     app.manage(Arc::clone(&sched));
     tauri::async_runtime::spawn(run_interval(

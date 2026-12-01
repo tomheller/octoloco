@@ -47,6 +47,13 @@ export const commands = {
 	listPrReminders: (options?: InvokeOptions) => __TAURI_INVOKE<PrReminder[]>("list_pr_reminders", undefined, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView>("get_settings", undefined, options),
 	setSettings: (settings: SettingsView, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_settings", { settings }, options),
+	setRepoMuted: (repoId: number, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_muted", { repoId, muted }, options),
+	listWorkspaceRepos: (workspaceId: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceRepo[]>("list_workspace_repos", { workspaceId }, options),
+	/**
+	 *  Runs the saved editor or terminal command. The text comes from the
+	 *  database, never from the caller.
+	 */
+	testConfiguredCommand: (which: ConfiguredCommand, options?: InvokeOptions) => __TAURI_INVOKE<number>("test_configured_command", { which }, options),
 	getPrNote: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("get_pr_note", { prId }, options),
 	setPrNote: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_pr_note", { prId, body }, options),
 	getPrChecklist: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<ChecklistEntry[]>("get_pr_checklist", { prId }, options),
@@ -141,6 +148,9 @@ export type Comment_Serialize = {
 	url: string | null,
 	created_at: string,
 };
+
+/**  Which saved command the Settings "Test" button checks. */
+export type ConfiguredCommand = "Editor" | "Terminal";
 
 /**  Why `get_pr_detail` failed. Codes only: never the requested id. */
 export type DetailError = 
@@ -557,6 +567,9 @@ export type RateSample = {
 /**  Why a reminder command failed; never includes a supplied value. */
 export type ReminderError = "BadPrId" | "BadTime" | "Database";
 
+/**  Why a repo mute command failed; never includes a supplied value. */
+export type RepoMuteError = "UnknownRepo" | "Database";
+
 /**  One review. */
 export type Review = Review_Serialize | Review_Deserialize;
 
@@ -863,6 +876,9 @@ export type SyncStatusError =
 /**  Reading the local database failed. */
 "Database";
 
+/**  Safe failures; the command text is never included. */
+export type TestCommandError = "Empty" | "InvalidCharacters" | "SpawnFailed" | "Killed" | "Unreadable";
+
 /**  One review thread with its comments, oldest first. */
 export type Thread = Thread_Serialize | Thread_Deserialize;
 
@@ -925,6 +941,16 @@ export type UndoToken_Serialize = {
 	done_at: string | null,
 	snoozed_until: string | null,
 	handled_until: string | null,
+};
+
+/**
+ *  One repo of a workspace with its stored mute. Ids are `i32` on the wire:
+ *  specta refuses 64-bit integers in bindings.
+ */
+export type WorkspaceRepo = {
+	repo_id: number,
+	full_name: string,
+	muted: boolean,
 };
 
 /* Tauri Specta runtime */

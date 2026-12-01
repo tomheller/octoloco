@@ -1,6 +1,9 @@
 // U14 (#90): search chips for repo, org, label, author, reason, age and
 // stale, parsed from the search text; filters serialize for saved filters.
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import Sidebar from "../shell/Sidebar.svelte";
+import { mockApi } from "../shell/mockApi";
 import {
   REASON_CODES,
   chips,
@@ -269,5 +272,82 @@ describe("U14 clause 3 (#90): query store over tokenized queries", () => {
     s.subscribe((v) => seen.push(v.text));
     s.setText("x");
     expect(seen).toEqual(["", "x"]);
+  });
+});
+
+// --- #193: saved filters apply on click, save and delete from the sidebar (U27) ---
+describe("U27 (#193): saved filters from the sidebar", () => {
+  const gh = { label: "gh · alice · authenticated", tone: "ok" as const };
+  const MINE = '{"v":1,"name":"mine","filters":{"repo":["acme/api"]}}';
+  const CI = '{"v":1,"name":"ci","filters":{"reason":["CI_FAILING"]}}';
+  const seeded = () => {
+    const api = mockApi();
+    api.savedFilters = [
+      { id: 1, name: "mine", query_json: MINE },
+      { id: 2, name: "ci", query_json: CI },
+    ];
+    return api;
+  };
+
+  it("U27 clause 1 (#193): clicking a saved filter calls applySavedFilter with its query", async () => {
+    const api = seeded();
+    const applySavedFilter = vi.fn();
+    render(Sidebar, { gh, savedApi: api, applySavedFilter });
+    await fireEvent.click(await screen.findByRole("button", { name: "ci" }));
+    expect(applySavedFilter).toHaveBeenCalledTimes(1);
+    expect(applySavedFilter).toHaveBeenCalledWith(CI);
+  });
+
+  it("U27 clause 1 (#193): by default the click re-applies the chips to the query store", async () => {
+    const api = seeded();
+    const query = createQueryStore("org:other");
+    render(Sidebar, { gh, savedApi: api, query });
+    await fireEvent.click(await screen.findByRole("button", { name: "mine" }));
+    expect(chips(query.get().filters).map((c) => c.label)).toEqual(["repo: acme/api"]);
+  });
+
+  it("U27 clause 2 (#193): saving calls save_saved_filter with the name and active chips", async () => {
+    const api = mockApi();
+    const query = createQueryStore('repo:acme/api label:"needs review"');
+    render(Sidebar, { gh, savedApi: api, query });
+    await fireEvent.click(await screen.findByRole("button", { name: /Save current filter/ }));
+    await fireEvent.input(screen.getByRole("textbox", { name: "Filter name" }), { target: { value: "  Review api  " } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.calls.saveSavedFilter).toHaveLength(1));
+    const [name, json] = api.calls.saveSavedFilter[0];
+    expect(name).toBe("Review api");
+    expect(json).toBe(query.toJSON("Review api"));
+    const saved = deserializeFilters(json)!;
+    expect(chips(saved.filters)).toEqual(chips(query.get().filters));
+    // The new row is listed from the reloaded table.
+    expect(await screen.findByRole("button", { name: "Review api" })).toBeTruthy();
+  });
+
+  it("U27 clause 2 (#193): saving is unavailable without active chips", async () => {
+    const api = mockApi();
+    render(Sidebar, { gh, savedApi: api, query: createQueryStore() });
+    const btn = (await screen.findByRole("button", { name: /Save current filter/ })) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(api.calls.saveSavedFilter).toEqual([]);
+  });
+
+  it("U27 clause 3 (#193): deleting calls remove_saved_filter and drops the row", async () => {
+    const api = seeded();
+    render(Sidebar, { gh, savedApi: api });
+    await fireEvent.click(await screen.findByRole("button", { name: "Delete saved filter mine" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "mine" })).toBeNull());
+    expect(api.calls.removeSavedFilter).toEqual([1]);
+    expect(api.savedFilters.map((r) => r.name)).toEqual(["ci"]);
+    expect(screen.getByRole("button", { name: "ci" })).toBeTruthy();
+  });
+
+  it("U27 clause 3 (#193): a failed delete keeps the row and says so", async () => {
+    const api = seeded();
+    api.removeSavedFilterImpl = async () => ({ error: "Database" });
+    render(Sidebar, { gh, savedApi: api });
+    await fireEvent.click(await screen.findByRole("button", { name: "Delete saved filter mine" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The filter could not be deleted.");
+    expect(screen.getByRole("button", { name: "mine" })).toBeTruthy();
   });
 });
