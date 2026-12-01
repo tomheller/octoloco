@@ -7,6 +7,9 @@ pub mod gh_status;
 pub mod inbox;
 pub mod local_review;
 pub mod logging;
+pub mod notify_quiet;
+#[cfg(test)]
+mod notify_quiet_tests;
 pub mod notify_sound;
 #[cfg(test)]
 mod notify_sound_tests;
