@@ -299,7 +299,7 @@ fn startup_shows_the_model_from_sqlite_on_the_tray() {
     assert!(
         triggers
             .contains(
-                "pub sink: crate::commands::tray::TrayRefreshSink<\n        crate::commands::notify::NotifySink<TauriSink<tauri::Wry>>,\n    >,"
+                "pub sink: crate::commands::tray::TrayRefreshSink<\n        crate::commands::notify_sound::SoundSink<\n            crate::commands::notify::NotifySink<TauriSink<tauri::Wry>>,\n        >,\n    >,"
             )
     );
     assert!(lib.contains("start_sync(app)?;"));
