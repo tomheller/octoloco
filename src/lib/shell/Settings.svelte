@@ -42,7 +42,7 @@
   let saving = $state(false);
   let message = $state<{ tone: "ok" | "error"; text: string } | null>(null);
   let testing = $state(false);
-  let testStatus = $state<{ tone: "ok" | "error"; text: string } | null>(null);
+  let testStatus = $state<{ tone: "ok" | "error"; text: string; exit?: number } | null>(null);
 
   const ERRORS: Record<string, string> = {
     InvalidEditor: "The editor command is not valid.",
@@ -60,16 +60,25 @@
     Unreadable: "Settings could not be read.",
   };
 
+  // Control characters in the typed field are refused before any run, with
+  // the same typed error the backend gives; the value itself is never shown.
+  // eslint-disable-next-line no-control-regex
+  const CONTROL = /[\u0000-\u001f\u007f]/;
+
   async function onTest(which: ConfiguredCommand) {
     if (testing) return;
-    testing = true;
     testStatus = null;
+    if (CONTROL.test(which === "Editor" ? editor : terminal)) {
+      testStatus = { tone: "error", text: TEST_ERRORS.InvalidCharacters };
+      return;
+    }
+    testing = true;
     try {
       const status = await commands.testConfiguredCommand(which);
       testStatus =
         status === 0
-          ? { tone: "ok", text: "Test passed: the command ran." }
-          : { tone: "error", text: "Test failed: the command did not run successfully." };
+          ? { tone: "ok", text: "Test passed: the command ran.", exit: status }
+          : { tone: "error", text: "Test failed: the command did not run successfully.", exit: status };
     } catch (e) {
       const code = typeof e === "string" ? e : "";
       testStatus = { tone: "error", text: TEST_ERRORS[code] ?? "The test could not run." };
@@ -169,6 +178,9 @@
     </div>
     {#if testStatus}
       <p class="msg {testStatus.tone}" role={testStatus.tone === "error" ? "alert" : "status"} data-testid="settings-test-status">{testStatus.text}</p>
+      {#if testStatus.exit !== undefined}
+        <p class="msg {testStatus.tone}" data-testid="settings-test-exit">Exit status {testStatus.exit}</p>
+      {/if}
     {/if}
     <div class="actions">
       <button type="submit" disabled={!loaded || saving}>Save</button>
