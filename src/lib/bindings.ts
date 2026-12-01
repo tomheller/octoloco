@@ -51,6 +51,8 @@ export const commands = {
 	getNotifyNeedsMe: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_notify_needs_me", undefined, options),
 	/**  Stores the opt-in flag. */
 	setNotifyNeedsMe: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notify_needs_me", { enabled }, options),
+	setRepoMuted: (repoId: number, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_muted", { repoId, muted }, options),
+	listWorkspaceRepos: (workspaceId: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceRepo[]>("list_workspace_repos", { workspaceId }, options),
 	/**
 	 *  Runs the saved editor or terminal command. The text comes from the
 	 *  database, never from the caller.
@@ -569,6 +571,9 @@ export type RateSample = {
 /**  Why a reminder command failed; never includes a supplied value. */
 export type ReminderError = "BadPrId" | "BadTime" | "Database";
 
+/**  Why a repo mute command failed; never includes a supplied value. */
+export type RepoMuteError = "UnknownRepo" | "Database";
+
 /**  One review. */
 export type Review = Review_Serialize | Review_Deserialize;
 
@@ -940,6 +945,16 @@ export type UndoToken_Serialize = {
 	done_at: string | null,
 	snoozed_until: string | null,
 	handled_until: string | null,
+};
+
+/**
+ *  One repo of a workspace with its stored mute. Ids are `i32` on the wire:
+ *  specta refuses 64-bit integers in bindings.
+ */
+export type WorkspaceRepo = {
+	repo_id: number,
+	full_name: string,
+	muted: boolean,
 };
 
 /* Tauri Specta runtime */

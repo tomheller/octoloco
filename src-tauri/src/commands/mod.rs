@@ -11,6 +11,7 @@ pub mod notify;
 pub mod orgs;
 pub mod ping;
 pub mod reminders;
+pub mod repo_mute;
 pub mod retention;
 pub mod retention_schedule;
 #[cfg(test)]
