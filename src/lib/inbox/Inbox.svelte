@@ -17,6 +17,7 @@
   // refresh of the same PRs, and a pinned PR shown in two sections is
   // selected in both.
   import Icon from "../shell/Icon.svelte";
+  import { inboxWithoutMuted } from "../workspaces/Mute.svelte";
   import type { Api } from "../api";
   import type { Bucket, InboxRow } from "../bindings";
   import type { Keymap } from "../keyboard/keymap";
@@ -56,8 +57,11 @@
     saveChecklist,
     actionsApi,
     refreshInbox = async () => {},
+    muted = [],
   }: {
     inbox: InboxScreenState;
+    /** Repos muted in the active workspace; their rows are left out of the list. */
+    muted?: string[];
     /** A single sidebar bucket, or null for the full multi-section inbox. */
     bucketView?: InboxBucketView | null;
     /** The app's central keymap; null leaves the list mouse/arrow-only. */
@@ -93,7 +97,16 @@
   let listEl: HTMLElement | undefined = $state();
   let list: { moveFocusBy(delta: number): void; selectFocused(): void } | undefined = $state();
 
-  const vm = $derived(inbox.data ? inboxViewModel({ tally: inbox.data.tally, rows: inbox.data.rows }) : null);
+  const vm = $derived(
+    inbox.data
+      ? inboxViewModel({
+          tally: inbox.data.tally,
+          rows: Object.fromEntries(
+            Object.entries(inbox.data.rows).map(([b, rs]) => [b, inboxWithoutMuted(rs, muted, (r) => r.repo_full_name)]),
+          ) as typeof inbox.data.rows,
+        })
+      : null,
+  );
   const title = $derived(bucketView ?? "Inbox");
   const sections = $derived(
     vm
