@@ -1,7 +1,8 @@
 <script module lang="ts">
-  // U32: which repos a workspace mutes, and which orgs it includes. A muted
-  // repo is left out of the inbox rows the workspace shows.
-  export type MuteRepo = { full_name: string; org: string };
+  // U32: which repos a workspace mutes, and which orgs it includes. A mute is
+  // stored by the backend (repo.is_muted); the inbox view leaves a muted
+  // repo's rows out, and the inbox also drops them by name right away.
+  export type MuteRepo = { repo_id: number; full_name: string; muted: boolean };
 
   /** The rows the inbox keeps: everything except repos muted (case-insensitive). */
   export function inboxWithoutMuted<T>(
@@ -16,26 +17,61 @@
 </script>
 
 <script lang="ts">
+  import { onMount } from "svelte";
+  import type { Api } from "../api";
+
   let {
-    repos = [],
-    muted = [],
+    api,
+    workspaceId,
     orgs = [],
     included = [],
-    onmute = () => {},
     ontoggle = () => {},
+    onmuted = () => {},
   }: {
-    repos?: MuteRepo[];
-    muted?: string[];
+    api: Api;
+    workspaceId: number;
     orgs?: string[];
     included?: string[];
-    onmute?: (fullName: string, muted: boolean) => void;
     ontoggle?: (org: string, on: boolean) => void;
+    /** Reports the workspace's muted repo names whenever they are loaded or saved. */
+    onmuted?: (names: string[]) => void;
   } = $props();
 
-  function isMuted(name: string): boolean {
-    const key = name.toLowerCase();
-    return muted.some((m) => m.toLowerCase() === key);
+  let repos = $state<MuteRepo[]>([]);
+  let failed = $state(false);
+
+  function report() {
+    onmuted(repos.filter((r) => r.muted).map((r) => r.full_name));
   }
+
+  async function load() {
+    const r = await api.listWorkspaceRepos(workspaceId);
+    if ("ok" in r) {
+      repos = r.ok.map((x) => ({ repo_id: x.repo_id, full_name: x.full_name, muted: x.muted }));
+      failed = false;
+      report();
+    } else {
+      failed = true;
+    }
+  }
+
+  /** Saves one repo's mute through the backend; on failure the box goes back to the stored value. */
+  async function setMuted(repo: MuteRepo, box: HTMLInputElement) {
+    const on = box.checked;
+    const r = await api.setRepoMuted(repo.repo_id, on);
+    if ("ok" in r) {
+      repos = repos.map((x) => (x.repo_id === repo.repo_id ? { ...x, muted: on } : x));
+      failed = false;
+      report();
+    } else {
+      box.checked = repo.muted;
+      failed = true;
+    }
+  }
+
+  onMount(() => {
+    load();
+  });
 </script>
 
 <section class="workspace-mute" aria-labelledby="workspace-mute-title">
@@ -57,15 +93,19 @@
 
   <fieldset>
     <legend>Repos</legend>
-    {#each repos as repo (repo.full_name)}
+    {#each repos as repo (repo.repo_id)}
       <label>
         <input
           type="checkbox"
-          checked={isMuted(repo.full_name)}
-          onchange={(e) => onmute(repo.full_name, (e.currentTarget as HTMLInputElement).checked)}
+          checked={repo.muted}
+          onchange={(e) => setMuted(repo, e.currentTarget as HTMLInputElement)}
         />
         Mute {repo.full_name}
       </label>
     {/each}
   </fieldset>
+
+  {#if failed}
+    <p role="alert">Couldn't save the repo mute. Try again.</p>
+  {/if}
 </section>

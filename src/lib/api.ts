@@ -14,6 +14,8 @@ import {
   type InboxRow_Serialize,
   type InboxTally,
   type LocalReviewError,
+  type RepoMuteError,
+  type WorkspaceRepo,
   type GhStatus_Serialize,
   type GhStatusReadError,
   type OrgsRefreshed_Deserialize,
@@ -62,6 +64,10 @@ export interface Api {
   refreshOrgs(): Promise<Result<Org[], OrgsError>>;
   /** Enables or disables syncing of one stored org. */
   setOrgEnabled(login: string, enabled: boolean): Promise<Result<null, OrgsError>>;
+  /** A workspace's repos with their stored mute (never starts gh). */
+  listWorkspaceRepos(workspaceId: number): Promise<Result<WorkspaceRepo[], RepoMuteError>>;
+  /** Stores a repo's mute flag (repo.is_muted); the inbox view then leaves its rows out. */
+  setRepoMuted(repoId: number, muted: boolean): Promise<Result<null, RepoMuteError>>;
   /** One inbox bucket from the local database (never starts gh); repoId null = every repo. */
   inboxList(bucket: Bucket, repoId: number | null): Promise<Result<InboxRow_Serialize[], InboxError>>;
   /** Every bucket's count from the local database (never starts gh). */
@@ -130,6 +136,7 @@ const ORGS_CODES: readonly OrgsError[] = [
   "AmbiguousOrg",
   "Database",
 ];
+const REPO_MUTE_CODES: readonly RepoMuteError[] = ["UnknownRepo", "Database"];
 export const INBOX_CODES: readonly InboxError[] = ["MissingMe", "Database"];
 export const DETAIL_CODES: readonly DetailError[] = ["NotFound", "Database"];
 const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
@@ -161,6 +168,8 @@ export const tauriApi: Api = {
   listOrgs: () => call(() => commands.listOrgs(), ORGS_CODES),
   refreshOrgs: () => call(() => commands.refreshOrgs(), ORGS_CODES),
   setOrgEnabled: (login, enabled) => call(() => commands.setOrgEnabled(login, enabled), ORGS_CODES),
+  listWorkspaceRepos: (workspaceId) => call(() => commands.listWorkspaceRepos(workspaceId), REPO_MUTE_CODES),
+  setRepoMuted: (repoId, muted) => call(async () => (await commands.setRepoMuted(repoId, muted), null), REPO_MUTE_CODES),
   inboxList: (bucket, repoId) => call(() => commands.inboxList(bucket, repoId), INBOX_CODES),
   inboxCounts: () => call(() => commands.inboxCounts(), INBOX_CODES),
   getPrDetail: (prId) => call(() => commands.getPrDetail(prId), DETAIL_CODES),

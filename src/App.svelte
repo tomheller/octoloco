@@ -74,19 +74,14 @@
   const search = createSearchChips(queryStore);
 
   const orgView = $derived(orgListView(orgs));
-  /** U32: repos muted in the workspace; the inbox leaves their rows out. */
+  /** U32: the workspace the Mute panel mutes in (the one list_workspace_repos reads). */
+  const MUTE_WORKSPACE_ID = 1;
+  /** U32: muted repo names as the backend stores them; the inbox leaves their rows out. */
   let mutedRepos = $state<string[]>([]);
-  const muteRepos = $derived.by(() => {
-    const seen = new Map<string, { full_name: string; org: string }>();
-    for (const rows of Object.values($inbox.data?.rows ?? {})) {
-      for (const r of rows as { repo_full_name: string }[]) {
-        seen.set(r.repo_full_name, { full_name: r.repo_full_name, org: r.repo_full_name.split("/")[0] });
-      }
-    }
-    return [...seen.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
-  });
-  function muteRepo(name: string, on: boolean) {
-    mutedRepos = on ? [...mutedRepos, name] : mutedRepos.filter((m) => m.toLowerCase() !== name.toLowerCase());
+  function setMutedRepos(names: string[]) {
+    const changed = names.length !== mutedRepos.length || names.some((n) => !mutedRepos.includes(n));
+    mutedRepos = names;
+    if (changed) inbox.refresh();
   }
   async function toggleOrg(login: string, on: boolean) {
     const r = await api.setOrgEnabled(login, on);
@@ -287,12 +282,12 @@
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else}
     <Mute
-      repos={muteRepos}
-      muted={mutedRepos}
+      {api}
+      workspaceId={MUTE_WORKSPACE_ID}
       orgs={(orgs ?? []).map((o) => o.login)}
       included={(orgs ?? []).filter((o) => o.enabled).map((o) => o.login)}
-      onmute={muteRepo}
       ontoggle={toggleOrg}
+      onmuted={setMutedRepos}
     />
     <Inbox
       muted={mutedRepos}
