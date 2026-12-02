@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
+import type { Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -17,6 +17,7 @@ type SetChecklistR = Awaited<ReturnType<Api["setPrChecklist"]>>;
 type DispositionR = { ok: UndoToken_Serialize } | { error: DispositionError | "Unknown" };
 type StoredR = Awaited<ReturnType<Api["getGhStatus"]>>;
 type RefreshGhR = Awaited<ReturnType<Api["refreshGhStatus"]>>;
+type SetRepoMutedR = Awaited<ReturnType<Api["setRepoMuted"]>>;
 
 export const CHECKED_AT = "2026-11-18T09:00:00Z";
 
@@ -102,6 +103,9 @@ export interface MockApi extends Api {
   listOrgsImpl: () => Promise<OrgsR>;
   refreshOrgsImpl: () => Promise<OrgsR>;
   setOrgEnabledImpl: (login: string, enabled: boolean) => Promise<SetR>;
+  /** The mock's workspace repos with their stored mute, as list_workspace_repos reads them. */
+  workspaceRepos: WorkspaceRepo[];
+  setRepoMutedImpl: (repoId: number, muted: boolean) => Promise<SetRepoMutedR>;
   /** The stored inbox the default inbox commands read. */
   inbox: MockInbox;
   /** Override to fail or delay the inbox commands. */
@@ -154,6 +158,8 @@ export interface MockApi extends Api {
     listPrReminders: number;
     getGhStatus: number;
     refreshGhStatus: number;
+    listWorkspaceRepos: number[];
+    setRepoMuted: Array<[number, boolean]>;
     listSavedFilters: number;
     saveSavedFilter: Array<[string, string]>;
     removeSavedFilter: number[];
@@ -190,9 +196,28 @@ export function mockApi(
       return m.setSettingsImpl(copy);
     },
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0, listSavedFilters: 0, saveSavedFilter: [], removeSavedFilter: [] },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0, listSavedFilters: 0, saveSavedFilter: [], removeSavedFilter: [], listWorkspaceRepos: [], setRepoMuted: [] },
+    workspaceRepos: [],
+    setRepoMutedImpl: async (repoId, muted) => {
+      const hit = m.workspaceRepos.find((r) => r.repo_id === repoId);
+      if (!hit) return { error: "UnknownRepo" as RepoMuteError };
+      hit.muted = muted;
+      return { ok: null };
+    },
+    async listWorkspaceRepos(workspaceId) {
+      m.calls.listWorkspaceRepos.push(workspaceId);
+      return { ok: m.workspaceRepos.map((r) => ({ ...r })) };
+    },
+    async setRepoMuted(repoId, muted) {
+      m.calls.setRepoMuted.push([repoId, muted]);
+      return m.setRepoMutedImpl(repoId, muted);
+    },
     inbox: { rows: {}, tally: { ...EMPTY_TALLY } },
-    inboxListImpl: async (bucket) => ({ ok: (m.inbox.rows[bucket] ?? []).map((r) => ({ ...r })) }),
+    // Like v_inbox: a row of a muted repo is not in the list.
+    inboxListImpl: async (bucket) => {
+      const muted = new Set(m.workspaceRepos.filter((r) => r.muted).map((r) => r.full_name.toLowerCase()));
+      return { ok: (m.inbox.rows[bucket] ?? []).filter((r) => !muted.has(r.repo_full_name.toLowerCase())).map((r) => ({ ...r })) };
+    },
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
     async inboxList(bucket, repoId) {
       m.calls.inboxList.push([bucket, repoId]);

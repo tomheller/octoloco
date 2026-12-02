@@ -8,6 +8,7 @@
   import Settings from "./lib/shell/Settings.svelte";
   import OrgPicker from "./lib/orgs/OrgPicker.svelte";
   import Inbox from "./lib/inbox/Inbox.svelte";
+  import Mute from "./lib/workspaces/Mute.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
   import { createKeymap } from "./lib/keyboard/keymap";
   import { createQueryStore } from "./lib/stores/query";
@@ -73,6 +74,19 @@
   const search = createSearchChips(queryStore);
 
   const orgView = $derived(orgListView(orgs));
+  /** U32: the workspace the Mute panel mutes in (the one list_workspace_repos reads). */
+  const MUTE_WORKSPACE_ID = 1;
+  /** U32: muted repo names as the backend stores them; the inbox leaves their rows out. */
+  let mutedRepos = $state<string[]>([]);
+  function setMutedRepos(names: string[]) {
+    const changed = names.length !== mutedRepos.length || names.some((n) => !mutedRepos.includes(n));
+    mutedRepos = names;
+    if (changed) inbox.refresh();
+  }
+  async function toggleOrg(login: string, on: boolean) {
+    const r = await api.setOrgEnabled(login, on);
+    if ("ok" in r) orgs = (orgs ?? []).map((o) => (o.login === login ? { ...o, enabled: on } : o));
+  }
   const canSync = $derived(anyOrgEnabled(orgs));
   const steps = $derived.by(() => {
     const p = ghPanel({ phase: ghPhase, result: gh, formatTime });
@@ -267,7 +281,16 @@
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else}
+    <Mute
+      {api}
+      workspaceId={MUTE_WORKSPACE_ID}
+      orgs={(orgs ?? []).map((o) => o.login)}
+      included={(orgs ?? []).filter((o) => o.enabled).map((o) => o.login)}
+      ontoggle={toggleOrg}
+      onmuted={setMutedRepos}
+    />
     <Inbox
+      muted={mutedRepos}
       inbox={$inbox}
       {keymap}
       {now}
