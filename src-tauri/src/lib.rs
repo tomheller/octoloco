@@ -37,6 +37,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::reminders::list_pr_reminders,
             commands::settings::get_settings,
             commands::settings::set_settings,
+            commands::notify::get_notify_needs_me,
+            commands::notify::set_notify_needs_me,
             commands::notify_sound::get_sound_alerts,
             commands::notify_sound::set_sound_alerts,
             commands::repo_mute::set_repo_muted,
@@ -78,7 +80,7 @@ pub fn run() {
     tauri::Builder::default()
         // "Open in browser" (U9): the web side calls plugin:opener|open_url.
         .plugin(tauri_plugin_opener::init())
-        // Native notifications: sound alerts and quick actions (N14).
+        // Native notifications: new Needs-me PRs (N10), sound alerts and quick actions (N14).
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
@@ -133,9 +135,16 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         detail: GhDetailSyncer(gh::client::RealGhClient),
         sweep: SweepPhase::new(GhSweepSyncer(gh::client::RealGhClient)),
         sink: commands::tray::TrayRefreshSink {
-            // N14: a new Needs-me item plays the alert sound.
+            // N14: a new Needs-me item plays the alert sound; N10 also
+            // raises the native notification for it.
             inner: commands::notify_sound::SoundSink::new(
-                events::TauriSink(app.handle().clone()),
+                commands::notify::NotifySink::new(
+                    events::TauriSink(app.handle().clone()),
+                    Arc::clone(&db),
+                    Arc::new(commands::notify::Notifier::new(Arc::new(
+                        commands::notify::PluginNotify(app.handle().clone()),
+                    ))),
+                ),
                 Arc::clone(&db),
                 Arc::new(commands::notify_sound::PluginAlert(app.handle().clone())),
             ),
