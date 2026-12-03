@@ -37,7 +37,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - D4 [approved, must] The DB opens with WAL, `foreign_keys=ON` and a busy timeout, in the Tauri app data dir. | gate: src-tauri/src/db/connection_tests.rs
 - D5 [approved, must] `v_inbox` takes `me` as a parameter and excludes events from muted bots. | gate: src-tauri/src/db/inbox_view_tests.rs
 - D6 [approved, must] Typed query modules cover repos, PRs, local state and settings, tested on an in-memory DB. | gate: src-tauri/src/db/queries_tests.rs
-- D7 [approved, aim] How many days are merged/closed PRs kept for search before the retention job deletes them?
+- D7 [retired, aim] How many days are merged/closed PRs kept for search before the retention job deletes them? Answered by N11: 30 days.
 - D8 [approved, must] The signed-in account and PR participants may be GitHub Enterprise Managed User logins (handle, one underscore, alphanumeric shortcode, at most 39 characters in all); org names and search qualifiers keep the strict login alphabet. | gate: src-tauri/src/db/login_tests.rs
 - D9 [approved, aim] Users keep private notes and reusable per-PR checklists locally; sync preserves them and never posts them to GitHub. | gate: review
 
@@ -66,7 +66,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - I4 [approved, must] `derive()` is a pure function; it never returns NEEDS_ME for a PR where I am uninvolved. | gate: src-tauri/src/inbox/derive_props.rs
 - I5 [approved, must] Every reviewer, author and BOTH reason code has a table-driven test, including priority conflicts. | gate: src-tauri/src/inbox/derive_tests.rs | serves: I1
 - I6 [approved, must] BOTH takes the highest-priority NEEDS_ME and stores every match in `reasons_json`. | gate: src-tauri/src/inbox/derive_tests.rs | serves: I1
-- I7 [approved, must] Others' drafts show as WAITING / DRAFT, not NEEDS_ME. Assumed; to confirm. | gate: src-tauri/src/inbox/derive_tests.rs | serves: I1
+- I7 [approved, must] Others' drafts show as WAITING / DRAFT, not NEEDS_ME. | gate: src-tauri/src/inbox/derive_tests.rs | serves: I1
 - I8 [approved, must] A PR open with no activity for `stale_days` is flagged stale. | gate: src-tauri/src/inbox/stale_tests.rs
 - I9 [approved, must] `inbox_list(filter)` and `inbox_counts()` return correct buckets on fixtures. | gate: src-tauri/src/inbox/query_tests.rs
 - I10 [approved, must] `mark_done` sets `handled_until` to the latest event time; `snooze`, `pin`, `unpin` and `undo` all work. | gate: src-tauri/src/inbox/disposition_tests.rs
@@ -94,7 +94,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U4 [approved, must] The inbox list is virtualized and renders 200+ PRs smoothly. | gate: review
 - U5 [approved, must] A central keymap handles `j/k`, `Enter`, `/`, `g i` and `Cmd/Ctrl+K`, with a help overlay listing them. | gate: src/lib/keyboard/keymap.test.ts
 - U6 [approved, must] At inbox zero the Needs me section shows an empty state. | gate: review
-- U7 [approved, must] First run walks through gh check, org pick and first sync progress. | gate: review
+- U7 [approved, must] First run walks through gh check, org pick, clone folders (scan and match to repos) and first sync progress. | gate: review
 - U8 [approved, must] A resurfaced PR shows the marker "back: new activity"; done, snooze and pin show an undo toast. | gate: review | serves: I3
 - U9 [approved, must] The detail pane shows overview, activity timeline, review threads, checks and the files-changed list. | gate: review
 - U10 [approved, must] The reviewers panel lists users, teams and bots with review states. | gate: review | serves: U9
@@ -103,7 +103,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U13 [approved, must] A worktree manager view lists worktrees, with remove behind confirmation. | gate: review | serves: W2
 - U14 [approved, must] Search takes chips for repo, org, label, author, reason, age and stale; filters can be saved. | gate: src/lib/stores/query.test.ts
 - U15 [approved, aim] Workspaces support create, edit and delete; repos can be muted and orgs toggled. | gate: review
-- U16 [approved, aim] A command palette jumps to a PR and runs actions. | gate: review
+- U16 [approved, aim] A command palette jumps to a PR and runs actions on it. | gate: review
 - U17 [approved, must] A settings UI edits every D3 setting plus editor and terminal, and shows gh status and rate limit. | gate: review | serves: D3
 - U18 [approved, must] Changed settings take effect without restart where reasonable. | gate: review | serves: U17
 - U19 [approved, must] Offline, error and rate-limited states are shown per DESIGN.md, always over cached data. | gate: review | serves: R4
@@ -115,7 +115,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U25 [approved, must] Done, snooze and pin show a 6 s undo toast; activating undo restores the prior disposition atomically. | gate: review | serves: U8
 - U26 [approved, must] `/` opens search with filter chips; active chips render as removable pills above the inbox list. | gate: src/lib/stores/query.test.ts | serves: U14
 - U27 [approved, must] The active chip set can be saved by name and re-applied from the sidebar; saves and deletes persist to `saved_filter`. | gate: src/lib/stores/query.test.ts | serves: U14
-- U28 [approved, aim] The Worktree Manager lists all recorded worktrees; removing one requires confirmation and a dirty-status check. | gate: review | serves: U13, W2
+- U28 [approved, aim] The Worktree Manager lists all recorded worktrees; removing one needs confirmation and a clean dirty-status check. | gate: review | serves: U13, W2
 - U29 [approved, aim] Merged or closed PRs with a live worktree show a "clean up?" suggestion; the user confirms before removal. | gate: review | serves: W6
 - U30 [approved, must] `⌘K`/`Ctrl+K` opens a command palette; typing filters PRs; Enter opens; a second mode runs inbox actions on the selected PR. | gate: review | serves: U16
 - U31 [approved, aim] The Workspaces view lets users create, rename and delete named workspaces; selecting one scopes the inbox. | gate: review | serves: U15
@@ -143,12 +143,12 @@ Write each requirement as one row under its section, in this format. The fence k
 - N1 [approved, must] A tray icon shows the Needs-me count badge and a compact popover list. | gate: review
 - N2 [approved, aim] Native notifications for new NEEDS_ME items are deduplicated, rate-limited and optional. | gate: src-tauri/src/commands/notify_tests.rs
 - N3 [approved, must] Structured logs go to a file and never contain tokens or the full `gh` env. | gate: src-tauri/src/commands/logging_tests.rs | serves: R3
-- N4 [approved, aim] A retention job deletes old merged/closed PRs and orphaned `pr_local_state`. | serves: D7
+- N4 [approved, aim] A retention job deletes old merged/closed PRs and orphaned pr_local_state. | serves: D7 | gate: review
 - N5 [approved, must] Linux packages build as AppImage and deb. | gate: review
 - N6 [approved, aim] A clean install reaches a working inbox after onboarding; a 24h soak shows no leaks or rate-limit exhaustion. | gate: review
 - N7 [approved, aim] Indexes and query plans keep list queries fast at 200+ PRs. | gate: review
-- N8 [approved, aim] Should auto-update be built in v1, or deferred until after Linux packaging?
-- N9 [approved, aim] A tray popover window shows the Needs-me count and the top five items. | gate: review
+- N8 [retired, aim] Should auto-update be built in v1, or deferred until after Linux packaging? Answered by N17, planned for v0.5.
+- N9 [approved, aim] A tray popover window shows the Needs-me count and the top five Needs-me items. | gate: review
 - N10 [approved, aim] Native notifications fire for new NEEDS_ME items; opt-in by default, rate-limited and deduplicated; configured in Settings. | gate: src-tauri/src/commands/notify_tests.rs | serves: N2
 - N11 [approved, must] A daily retention job deletes PRs closed/merged over `retention_days` (default 30) and orphaned `pr_local_state`; `retention_days` is a persisted setting. | gate: src-tauri/src/commands/retention_tests.rs | serves: N4, D7
 - N12 [approved, aim] `inbox_list` and `inbox_counts` run under 20 ms at 500 PRs; proven by index and `EXPLAIN QUERY PLAN` tests. | gate: src-tauri/src/db/perf_tests.rs | serves: N7
@@ -172,4 +172,4 @@ Write each requirement as one row under its section, in this format. The fence k
 
 ## RG · Rigor proposals
 - RI103651 [approved, aim] Submit detects a moved main and brings the candidate onto the accepted trunk before running the required proof. Evidence: coordinator merge-main instructions in shouts #1536, #1633, #1634. No mechanism is enforced until the person approves it. Source: rigor-auto:%7B%22version%22%3A1%2C%22unproved%22%3Atrue%2C%22key%22%3A%22instruction%3Amerge-main%22%2C%22evidence%22%3A%7B%22items%22%3A%5B%5D%2C%22occurrences%22%3A3%2C%22neverAgain%22%3Afalse%2C%22events%22%3A%5B9962%2C10361%2C10365%5D%7D%7D | gate: review
-- RG111881 [approved, aim] Review how to prevent repeated "row:N10" (#173, #197). No remedy or red/green proof has been established. Source: rigor-auto:%7B%22version%22%3A1%2C%22unproved%22%3Atrue%2C%22key%22%3A%22row%3AN10%22%2C%22evidence%22%3A%7B%22items%22%3A%5B%7B%22id%22%3A173%2C%22commits%22%3A%5B%224fcd3c32be637132af39487dd3e5bbf1a94da2f7%22%5D%7D%2C%7B%22id%22%3A197%2C%22commits%22%3A%5B%2285a7ccfced1c20e5a6636a2d6974e038596c6ed7%22%5D%7D%5D%2C%22occurrences%22%3A2%2C%22neverAgain%22%3Afalse%2C%22events%22%3A%5B9420%2C11188%5D%7D%7D | gate: review
+- RG111881 [retired, aim] Review how to prevent repeated row:N10 rejects (pullboard internal). | gate: review
