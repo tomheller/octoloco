@@ -13,6 +13,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - G1 [approved, must] One developer reaches inbox zero on GitHub PRs from a single local desktop app. | gate: review
 - G2 [approved, must] The app is local-first: it opens and renders from the SQLite cache with no network. | gate: review | serves: R4
 - G3 [approved, aim] Review work starts in one action: open a PR's worktree in the user's editor or terminal. | serves: W4
+- G4 [approved, aim] The project README says what Octoloco is, how to run it, the gh requirement and the read-only promise. | gate: review
 
 ## K · Constraints
 - K1 [fact, must] Stack is Tauri 2, Rust stable, Svelte 5 (runes), TypeScript and Vite as an SPA with no SvelteKit. | gate: scripts/gate.sh
@@ -122,6 +123,13 @@ Write each requirement as one row under its section, in this format. The fence k
 - U33 [approved, must] Title bar displays sync states; banners appear only when blocked; per-org SAML 403 links to browser SSO authorization. | gate: review | serves: U19
 - U34 [approved, aim] Settings offers System, Forced Light, and Forced Dark themes, updating `data-theme` immediately without restart. | gate: src/lib/theme.test.ts | serves: U18
 - U35 [approved, aim] Settings includes a "Test" button for editor and terminal commands to verify execution in the local environment. | gate: review | serves: U17
+- U37 [approved, must] Each inbox row shows how many new events there are since the user last viewed the PR. | gate: review
+- U38 [approved, must] Each Needs-me row shows its one-line reason explanation beside the reason chip. | gate: review
+- U39 [approved, must] The command palette filters PRs by repo, org, label and author, not only by title. | gate: review
+- U40 [approved, must] The layout stays usable down to a 900 px wide window. | gate: review
+- U41 [approved, must] Inbox errors name the cause in plain words (offline, rate limited, gh not signed in); error codes go to the log only. | gate: review
+- U42 [approved, must] Muting a repo happens in the Workspaces view; the inbox shows no mute panel and no mute error until a mute fails. | gate: review
+- U45 [approved, must] Snooze offers 1 hour, 4 hours, tomorrow (08:00 local) and a custom date and time. | gate: review
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs
