@@ -153,6 +153,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - N19 [approved, aim] Typed commands store and read the notification reason filters and the quiet-hours policy. | gate: src-tauri/src/commands/notify_quiet.rs
 - N20 [approved, aim] The notifier applies the stored quiet hours and reason filters before it raises a native notification. | gate: src-tauri/src/commands/notify_tests.rs
 - N21 [approved, aim] Settings shows controls for the notifications toggle, sound alerts, reason filters and quiet hours. | gate: review
+- N22 [draft, aim] Settings shows an opt-in notifications toggle, off by default, that calls the typed setting command. | gate: review
 
 ## V · Verification tracking (Pullboard internal)
 - V4 [retired] Bounded verification retry policy used by Pullboard review infrastructure; retired when the policy moved to the runner.
