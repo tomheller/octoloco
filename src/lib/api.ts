@@ -104,6 +104,10 @@ export interface Api {
   getSettings(): Promise<Result<SettingsView, SettingsError>>;
   /** Validates and stores every setting; takes effect without restart. */
   setSettings(settings: SettingsView): Promise<Result<null, SettingsError>>;
+  /** The native-notifications setting (off by default), N21. */
+  getNotificationsEnabled(): Promise<Result<boolean, NotificationsError>>;
+  /** Stores the native-notifications setting through set_notifications_enabled. */
+  setNotificationsEnabled(enabled: boolean): Promise<Result<null, NotificationsError>>;
   /** Saved filters from `saved_filter`, from the local database. */
   listSavedFilters(): Promise<Result<SavedFilterRow[], SavedFilterError>>;
   /** Saves (or replaces) a named saved filter in `saved_filter`; returns its id. */
@@ -144,6 +148,8 @@ const GH_STATUS_CODES: readonly GhStatusReadError[] = ["Database"];
 const LOCAL_REVIEW_CODES: readonly LocalReviewError[] = ["BadPrId", "InvalidNote", "InvalidChecklist", "Database"];
 const DISPOSITION_CODES: readonly DispositionError[] = ["BadPrId", "BadTime", "BadSnapshot", "Database"];
 const SETTINGS_CODES: readonly SettingsError[] = ["InvalidEditor", "InvalidTerminal", "Database"];
+export type NotificationsError = "Database";
+const NOTIFICATIONS_CODES: readonly NotificationsError[] = ["Database"];
 const REMINDER_CODES: readonly ReminderError[] = ["BadPrId", "BadTime", "Database"];
 export const SAVED_FILTER_CODES: readonly SavedFilterError[] = ["BadName", "BadQuery", "NotFound", "Database"];
 
@@ -188,6 +194,8 @@ export const tauriApi: Api = {
   listPrReminders: () => call(() => commands.listPrReminders(), REMINDER_CODES),
   getSettings: () => call(() => commands.getSettings(), SETTINGS_CODES),
   setSettings: (settings) => call(async () => (await commands.setSettings(settings), null), SETTINGS_CODES),
+  getNotificationsEnabled: () => call(() => commands.getNotificationsEnabled(), NOTIFICATIONS_CODES),
+  setNotificationsEnabled: (enabled) => call(async () => (await commands.setNotificationsEnabled(enabled), null), NOTIFICATIONS_CODES),
   listSavedFilters: () => call(() => commands.listSavedFilters(), SAVED_FILTER_CODES),
   saveSavedFilter: (name, queryJson) => call(() => commands.saveSavedFilter(name, queryJson), SAVED_FILTER_CODES),
   removeSavedFilter: (id) => call(async () => (await commands.removeSavedFilter(id), null), SAVED_FILTER_CODES),

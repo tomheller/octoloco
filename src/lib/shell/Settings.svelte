@@ -39,6 +39,25 @@
   let mutedBots = $state("");
   let editor = $state("");
   let terminal = $state("");
+  // N21: opt-in native notifications; off until the stored value says on.
+  let notifications = $state(false);
+  let notificationsError = $state(false);
+  async function onToggleNotifications(e: Event) {
+    const next = (e.currentTarget as HTMLInputElement).checked;
+    notifications = next;
+    notificationsError = false;
+    try {
+      const r = await api.setNotificationsEnabled(next);
+      if ("error" in r) {
+        notifications = !next;
+        notificationsError = true;
+      }
+    } catch {
+      notifications = !next;
+      notificationsError = true;
+    }
+  }
+
   let saving = $state(false);
   let message = $state<{ tone: "ok" | "error"; text: string } | null>(null);
   let testing = $state(false);
@@ -99,6 +118,12 @@
 
   onMount(() => {
     let alive = true;
+    api
+      .getNotificationsEnabled()
+      .then((r) => {
+        if (alive && "ok" in r) notifications = r.ok;
+      })
+      .catch(() => {});
     api
       .getSettings()
       .then((r) => {
@@ -161,6 +186,16 @@
       </label>
     {/each}
   </fieldset>
+
+  <div class="notifications" data-testid="settings-notifications">
+    <label class="choice">
+      <input type="checkbox" checked={notifications} onchange={onToggleNotifications} />
+      Notifications
+    </label>
+    {#if notificationsError}
+      <span class="msg error" role="alert">The notifications setting could not be stored.</span>
+    {/if}
+  </div>
 
   <form onsubmit={onSave}>
     <label>Stale days<input type="number" min="0" bind:value={staleDays} disabled={!loaded} /></label>
@@ -245,6 +280,8 @@
     color: var(--text);
   }
   .theme { display: flex; gap: 16px; margin: 0 0 16px; padding: 8px 12px; border: 1px solid var(--border-2); border-radius: var(--r-md); }
+  .notifications { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; }
+  .notifications .choice { flex-direction: row; align-items: center; gap: 6px; }
   .theme legend { font-size: 12px; color: var(--text-2); }
   .theme .choice { flex-direction: row; align-items: center; gap: 6px; }
   .actions { display: flex; align-items: center; gap: 12px; }

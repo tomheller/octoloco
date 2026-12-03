@@ -21,6 +21,32 @@ async function loaded(api = mockApi()) {
   return api;
 }
 
+describe("notifications toggle", () => {
+  it("notifications toggle renders as an opt-in checkbox, off by default", async () => {
+    await loaded();
+    const box = screen.getByLabelText("Notifications") as HTMLInputElement;
+    expect(box.type).toBe("checkbox");
+    expect(box.checked).toBe(false);
+  });
+
+  it("notifications toggle calls set_notifications_enabled on change", async () => {
+    const api = await loaded();
+    const box = screen.getByLabelText("Notifications") as HTMLInputElement;
+    await fireEvent.click(box);
+    await waitFor(() => expect(api.setNotificationsEnabledCalls).toEqual([true]));
+    expect(box.checked).toBe(true);
+    await fireEvent.click(box);
+    await waitFor(() => expect(api.setNotificationsEnabledCalls).toEqual([true, false]));
+  });
+
+  it("notifications toggle shows the stored value on open", async () => {
+    const api = mockApi();
+    api.notificationsEnabled = true;
+    await loaded(api);
+    await waitFor(() => expect((screen.getByLabelText("Notifications") as HTMLInputElement).checked).toBe(true));
+  });
+});
+
 describe("U17 settings screen", () => {
   it("shows every setting", async () => {
     await loaded();

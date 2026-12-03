@@ -78,6 +78,9 @@ export interface MockApi extends Api {
   getSettingsImpl: () => Promise<SettingsR>;
   setSettingsImpl: (s: SettingsView) => Promise<SetSettingsR>;
   setSettingsCalls: SettingsView[];
+  /** Notifications setting persisted by this mock (off by default). */
+  notificationsEnabled: boolean;
+  setNotificationsEnabledCalls: boolean[];
   /** Reminders persisted by this mock (pr id to UTC due time). */
   reminders: Map<string, string>;
   reminderImpl: (action: string, prId: string, dueAt?: string) => Promise<ReminderR<null | string | PrReminder[]>>;
@@ -182,6 +185,16 @@ export function mockApi(
     gh,
     settings: { ...SETTINGS_DEFAULT, muted_bots: [...SETTINGS_DEFAULT.muted_bots] },
     setSettingsCalls: [],
+    notificationsEnabled: false,
+    setNotificationsEnabledCalls: [],
+    async getNotificationsEnabled() {
+      return { ok: m.notificationsEnabled };
+    },
+    async setNotificationsEnabled(enabled) {
+      m.setNotificationsEnabledCalls.push(enabled);
+      m.notificationsEnabled = enabled;
+      return { ok: null };
+    },
     getSettingsImpl: async () => ({ ok: { ...m.settings, muted_bots: [...m.settings.muted_bots] } }),
     setSettingsImpl: async (s) => {
       m.settings = { ...s, muted_bots: [...s.muted_bots] };
