@@ -149,6 +149,10 @@ Write each requirement as one row under its section, in this format. The fence k
 - N15 [approved, aim] macOS packages build as signed DMG; menu bar icon uses native template tinting; Dock shows unread count. | gate: review | serves: K6
 - N16 [approved, aim] Windows packages build as MSI; taskbar icon displays overlay badges for Needs-me count. | gate: review | serves: K6
 - N17 [approved, aim] Auto-update checks on startup for signed release assets and presents an in-app prompt to restart. | gate: review | serves: N8
+- N18 [approved, aim] Typed commands read and write the native-notifications on/off setting, which defaults to off. | gate: src-tauri/src/commands/notify_tests.rs
+- N19 [approved, aim] Typed commands store and read the notification reason filters and the quiet-hours policy. | gate: src-tauri/src/commands/notify_quiet.rs
+- N20 [approved, aim] The notifier applies the stored quiet hours and reason filters before it raises a native notification. | gate: src-tauri/src/commands/notify_tests.rs
+- N21 [approved, aim] Settings shows controls for the notifications toggle, sound alerts, reason filters and quiet hours. | gate: review
 
 ## V · Verification tracking (Pullboard internal)
 - V4 [retired] Bounded verification retry policy used by Pullboard review infrastructure; retired when the policy moved to the runner.
@@ -156,3 +160,7 @@ Write each requirement as one row under its section, in this format. The fence k
 
 ## C · Source-move tracking (Pullboard internal)
 - C7 [retired] Source-move commit marker used by Pullboard merge infrastructure; retired when the merge protocol changed.
+
+## RG · Rigor proposals
+- RI103651 [draft, aim] Submit detects a moved main and brings the candidate onto the accepted trunk before running the required proof. Evidence: coordinator merge-main instructions in shouts #1536, #1633, #1634. No mechanism is enforced until the person approves it. Source: rigor-auto:%7B%22version%22%3A1%2C%22unproved%22%3Atrue%2C%22key%22%3A%22instruction%3Amerge-main%22%2C%22evidence%22%3A%7B%22items%22%3A%5B%5D%2C%22occurrences%22%3A3%2C%22neverAgain%22%3Afalse%2C%22events%22%3A%5B9962%2C10361%2C10365%5D%7D%7D | gate: review
+- RG111881 [draft, aim] Review how to prevent repeated "row:N10" (#173, #197). No remedy or red/green proof has been established. Source: rigor-auto:%7B%22version%22%3A1%2C%22unproved%22%3Atrue%2C%22key%22%3A%22row%3AN10%22%2C%22evidence%22%3A%7B%22items%22%3A%5B%7B%22id%22%3A173%2C%22commits%22%3A%5B%224fcd3c32be637132af39487dd3e5bbf1a94da2f7%22%5D%7D%2C%7B%22id%22%3A197%2C%22commits%22%3A%5B%2285a7ccfced1c20e5a6636a2d6974e038596c6ed7%22%5D%7D%5D%2C%22occurrences%22%3A2%2C%22neverAgain%22%3Afalse%2C%22events%22%3A%5B9420%2C11188%5D%7D%7D | gate: review
