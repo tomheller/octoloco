@@ -55,6 +55,14 @@ export const commands = {
 	getSoundAlerts: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_sound_alerts", undefined, options),
 	/**  Stores the sound-alert flag. */
 	setSoundAlerts: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_sound_alerts", { enabled }, options),
+	/**  Reads the reason filter. Empty means every reason may notify. */
+	getNotifyReasons: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("get_notify_reasons", undefined, options),
+	/**  Stores the reason filter; an empty list lets every reason notify. */
+	setNotifyReasons: (reasons: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notify_reasons", { reasons }, options),
+	/**  Reads the quiet window, or `null` when none is set. */
+	getQuietHours: (options?: InvokeOptions) => __TAURI_INVOKE<QuietHours | null>("get_quiet_hours", undefined, options),
+	/**  Stores the quiet window; `null` clears it. */
+	setQuietHours: (quietHours: QuietHours | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_quiet_hours", { quietHours }, options),
 	setRepoMuted: (repoId: number, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_muted", { repoId, muted }, options),
 	listWorkspaceRepos: (workspaceId: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceRepo[]>("list_workspace_repos", { workspaceId }, options),
 	/**
@@ -363,6 +371,9 @@ export type MarkViewedError =
 /**  Writing the local database failed. */
 "Database";
 
+/**  Why a policy is rejected. */
+export type NotifyPolicyError = "BadQuietHours" | "UnknownReason" | "Database";
+
 /**  One stored org as the UI shows it. */
 export type Org = {
 	login: string,
@@ -563,6 +574,15 @@ export type PrSummary_Serialize = {
 	labels: string[],
 	/**  Sorted by role, then login. */
 	participants: Participant[],
+};
+
+/**
+ *  A daily quiet window in local minutes since midnight. `start == end` is an
+ *  empty window; `start > end` wraps past midnight (e.g. 22:00 to 07:00).
+ */
+export type QuietHours = {
+	start_min: number,
+	end_min: number,
 };
 
 export type RateSample = {
