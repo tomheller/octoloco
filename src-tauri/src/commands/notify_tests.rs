@@ -2,6 +2,7 @@
 //! calls the notifier once for each new Needs-me item, and the notifier
 //! shows it through the registered notification plugin (a mock port here).
 
+use super::super::notify_quiet::{QuietHours, set_notify_reasons_with, set_quiet_hours_with};
 use super::*;
 use crate::db::discovery::{DiscoveryBatch, PrRow, RepoRow};
 use crate::events::{SyncPhase, SyncProgress};
@@ -351,4 +352,51 @@ fn set_notifications_enabled_persists_and_get_returns_it() {
     assert!(notify_enabled(&t.db));
     set_notify_enabled(&t.db, false).unwrap();
     assert!(!notify_enabled(&t.db));
+}
+
+// N20: the stored quiet hours suppress notifications inside the window.
+#[test]
+fn n14_policy_quiet_hours_suppress() {
+    let t = temp_db("policy-quiet");
+    set_quiet_hours_with(
+        &t.db,
+        Some(QuietHours {
+            start_min: 22 * 60,
+            end_min: 7 * 60,
+        }),
+    )
+    .unwrap();
+    let policy = load_policy(&t.db);
+
+    let (port, n) = notifier();
+    n.observe_with_policy(&[row(1)], true, Duration::ZERO, &policy, 23 * 60);
+    assert!(port.shown().is_empty(), "inside quiet hours: nothing shown");
+
+    // A row suppressed by quiet hours is not replayed after the window.
+    n.observe_with_policy(&[row(1)], true, Duration::from_secs(1), &policy, 12 * 60);
+    assert!(port.shown().is_empty());
+
+    n.observe_with_policy(&[row(2)], true, Duration::from_secs(2), &policy, 12 * 60);
+    assert_eq!(port.shown().len(), 1, "outside quiet hours: shown");
+}
+
+// N20: the stored reason filter lets only the listed reasons notify.
+#[test]
+fn n14_policy_reason_filter_applies() {
+    let t = temp_db("policy-reason");
+    set_notify_reasons_with(&t.db, vec!["REVIEW_REQUESTED".to_string()]).unwrap();
+    let policy = load_policy(&t.db);
+
+    let mut other = row(2);
+    other.reason = "MENTIONED".into();
+    let (port, n) = notifier();
+    n.observe_with_policy(&[row(1), other], true, Duration::ZERO, &policy, 12 * 60);
+    assert_eq!(
+        port.shown(),
+        [(
+            "Octoloco: a PR needs you".to_string(),
+            "acme/widgets#1 Row 1".to_string()
+        )],
+        "only the listed reason notifies"
+    );
 }
