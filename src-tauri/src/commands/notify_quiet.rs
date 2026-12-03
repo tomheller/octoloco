@@ -1,10 +1,15 @@
-//! Notification quiet hours and reason filters (N14). Pure policy: the caller
-//! supplies the local minute of day, so this module reads no clock, database
-//! or settings store and can be applied to any candidate notification.
+//! Notification quiet hours and reason filters (N14). The policy is pure: the
+//! caller supplies the local minute of day, so [`NotifyPolicy`] reads no clock
+//! and can be applied to any candidate notification. The typed commands at the
+//! bottom store the two halves of the policy in the settings table.
 
+use std::sync::Arc;
+
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::db::Db;
 use crate::inbox::Reason;
 
 /// Minutes in a day; quiet-hour bounds are `0..MINUTES_PER_DAY`.
@@ -84,6 +89,7 @@ impl NotifyPolicy {
 pub enum NotifyPolicyError {
     BadQuietHours,
     UnknownReason,
+    Database,
 }
 
 /// Validate a policy from Settings: quiet-hour bounds within the day and
@@ -97,4 +103,197 @@ pub fn validate_policy(policy: &NotifyPolicy) -> Result<(), NotifyPolicyError> {
         return Err(NotifyPolicyError::UnknownReason);
     }
     Ok(())
+}
+
+// --- App wiring: the reason filter and the quiet window are stored under
+// their own setting keys, so each set replaces only its own half. ---
+
+/// Setting key for the reason filter (a JSON array of reason codes).
+pub const REASONS_KEY: &str = "notify_reasons";
+/// Setting key for the quiet window (JSON `QuietHours`, or `null` when unset).
+pub const QUIET_KEY: &str = "notify_quiet_hours";
+
+fn stored_json(db: &Db, key: &str) -> Option<String> {
+    db.read(|c| {
+        Ok(
+            c.query_row("SELECT value FROM setting WHERE key = ?1", [key], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?,
+        )
+    })
+    .ok()
+    .flatten()
+}
+
+fn store_json(db: &Db, key: &str, json: String) -> Result<(), NotifyPolicyError> {
+    db.write(|c| {
+        c.execute(
+            "INSERT INTO setting (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![key, json],
+        )?;
+        Ok(())
+    })
+    .map_err(|_| NotifyPolicyError::Database)
+}
+
+/// The stored reason filter. Empty when unset or unreadable (every reason
+/// may notify).
+pub fn notify_reasons(db: &Db) -> Vec<String> {
+    stored_json(db, REASONS_KEY)
+        .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+        .unwrap_or_default()
+}
+
+/// The stored quiet window. `None` when unset or unreadable.
+pub fn quiet_hours(db: &Db) -> Option<QuietHours> {
+    stored_json(db, QUIET_KEY)
+        .and_then(|json| serde_json::from_str::<Option<QuietHours>>(&json).ok())
+        .flatten()
+}
+
+/// The whole policy as the notifier applies it.
+pub fn load_policy(db: &Db) -> NotifyPolicy {
+    NotifyPolicy {
+        quiet_hours: quiet_hours(db),
+        reasons: notify_reasons(db),
+    }
+}
+
+/// Stores the reason filter after checking every code is known.
+pub fn set_notify_reasons_with(db: &Db, reasons: Vec<String>) -> Result<(), NotifyPolicyError> {
+    validate_policy(&NotifyPolicy {
+        quiet_hours: None,
+        reasons: reasons.clone(),
+    })?;
+    let json = serde_json::to_string(&reasons).map_err(|_| NotifyPolicyError::Database)?;
+    store_json(db, REASONS_KEY, json)
+}
+
+/// Stores the quiet window after checking its bounds; `None` clears it.
+pub fn set_quiet_hours_with(db: &Db, quiet: Option<QuietHours>) -> Result<(), NotifyPolicyError> {
+    validate_policy(&NotifyPolicy {
+        quiet_hours: quiet,
+        reasons: Vec::new(),
+    })?;
+    let json = serde_json::to_string(&quiet).map_err(|_| NotifyPolicyError::Database)?;
+    store_json(db, QUIET_KEY, json)
+}
+
+/// Reads the reason filter. Empty means every reason may notify.
+#[tauri::command]
+#[specta::specta]
+pub fn get_notify_reasons(db: tauri::State<'_, Arc<Db>>) -> Vec<String> {
+    notify_reasons(&db)
+}
+
+/// Stores the reason filter; an empty list lets every reason notify.
+#[tauri::command]
+#[specta::specta]
+pub fn set_notify_reasons(
+    db: tauri::State<'_, Arc<Db>>,
+    reasons: Vec<String>,
+) -> Result<(), NotifyPolicyError> {
+    set_notify_reasons_with(&db, reasons)
+}
+
+/// Reads the quiet window, or `null` when none is set.
+#[tauri::command]
+#[specta::specta]
+pub fn get_quiet_hours(db: tauri::State<'_, Arc<Db>>) -> Option<QuietHours> {
+    quiet_hours(&db)
+}
+
+/// Stores the quiet window; `null` clears it.
+#[tauri::command]
+#[specta::specta]
+pub fn set_quiet_hours(
+    db: tauri::State<'_, Arc<Db>>,
+    quiet_hours: Option<QuietHours>,
+) -> Result<(), NotifyPolicyError> {
+    set_quiet_hours_with(&db, quiet_hours)
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+    use std::{path::PathBuf, time::SystemTime};
+
+    struct TempDb {
+        db: Db,
+        dir: PathBuf,
+    }
+
+    impl Drop for TempDb {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn temp_db(tag: &str) -> TempDb {
+        let dir = std::env::temp_dir().join(format!(
+            "octoloco-n14-{tag}-{}-{:?}",
+            std::process::id(),
+            SystemTime::now()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("t.db")).unwrap();
+        TempDb { db, dir }
+    }
+
+    fn window(start_min: u16, end_min: u16) -> Option<QuietHours> {
+        Some(QuietHours { start_min, end_min })
+    }
+
+    #[test]
+    fn n14_reason_filter_command_sets_and_reads_back() {
+        let t = temp_db("reasons");
+        assert!(notify_reasons(&t.db).is_empty());
+        let filter = vec!["CI_FAILING".to_string(), "REVIEW_REQUESTED".to_string()];
+        set_notify_reasons_with(&t.db, filter.clone()).unwrap();
+        assert_eq!(notify_reasons(&t.db), filter);
+        set_notify_reasons_with(&t.db, Vec::new()).unwrap();
+        assert!(notify_reasons(&t.db).is_empty());
+    }
+
+    #[test]
+    fn n14_quiet_hours_command_sets_and_reads_back() {
+        let t = temp_db("quiet");
+        assert_eq!(quiet_hours(&t.db), None);
+        set_quiet_hours_with(&t.db, window(22 * 60, 7 * 60)).unwrap();
+        assert_eq!(quiet_hours(&t.db), window(22 * 60, 7 * 60));
+        set_quiet_hours_with(&t.db, None).unwrap();
+        assert_eq!(quiet_hours(&t.db), None);
+    }
+
+    #[test]
+    fn n14_each_set_keeps_the_other_half_of_the_policy() {
+        let t = temp_db("halves");
+        set_notify_reasons_with(&t.db, vec!["CI_FAILING".into()]).unwrap();
+        set_quiet_hours_with(&t.db, window(9 * 60, 10 * 60)).unwrap();
+        assert_eq!(
+            load_policy(&t.db),
+            NotifyPolicy {
+                quiet_hours: window(9 * 60, 10 * 60),
+                reasons: vec!["CI_FAILING".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn n14_rejected_values_are_not_stored() {
+        let t = temp_db("reject");
+        set_quiet_hours_with(&t.db, window(1, 2)).unwrap();
+        assert_eq!(
+            set_quiet_hours_with(&t.db, window(24 * 60, 0)),
+            Err(NotifyPolicyError::BadQuietHours)
+        );
+        assert_eq!(quiet_hours(&t.db), window(1, 2));
+        assert_eq!(
+            set_notify_reasons_with(&t.db, vec!["NOT_A_REASON".into()]),
+            Err(NotifyPolicyError::UnknownReason)
+        );
+        assert!(notify_reasons(&t.db).is_empty());
+    }
 }
