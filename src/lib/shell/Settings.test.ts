@@ -21,6 +21,15 @@ async function loaded(api = mockApi()) {
   return api;
 }
 
+describe("notification controls", () => {
+  it("notification controls render the sound, reason filter and quiet hours controls in Settings", async () => {
+    await loaded();
+    expect(await screen.findByLabelText("Sound alerts")).toBeTruthy();
+    expect(screen.getByLabelText("CI failing")).toBeTruthy();
+    expect(screen.getByLabelText("Enable quiet hours")).toBeTruthy();
+  });
+});
+
 describe("notifications toggle", () => {
   it("notifications toggle renders as an opt-in checkbox, off by default", async () => {
     await loaded();
