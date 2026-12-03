@@ -28,6 +28,7 @@ r2d2_sqlite = "0.36"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std"] }
 tauri-plugin-notification = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
 proptest = "1"

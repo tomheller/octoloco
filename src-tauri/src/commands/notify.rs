@@ -22,6 +22,7 @@ use serde::Serialize;
 use tauri_specta::Event;
 
 use super::inbox::{Bucket, InboxRow, inbox_list_with};
+use super::notify_quiet::{NotifyPolicy, load_policy};
 use crate::db::Db;
 use crate::events::{EventSink, SyncDone};
 
@@ -92,15 +93,35 @@ impl Notifier {
         l.seen.extend(rows.iter().map(|r| r.node_id.clone()));
     }
 
-    /// Handles the Needs-me `rows` after a sync at `now`. Each row not yet
-    /// seen is passed to [`Notifier::notify`] once; when `enabled` is off
-    /// they are only recorded as seen.
+    /// Handles the Needs-me `rows` after a sync at `now`, with no quiet
+    /// hours and no reason filter. See [`Notifier::observe_with_policy`].
     pub fn observe(&self, rows: &[InboxRow], enabled: bool, now: Duration) {
-        for row in rows {
-            let fresh = self.lock().seen.insert(row.node_id.clone());
-            if fresh && enabled {
-                self.notify(row, now);
-            }
+        self.observe_with_policy(rows, enabled, now, &NotifyPolicy::default(), 0);
+    }
+
+    /// Handles the Needs-me `rows` after a sync at `now` (N20). Each row
+    /// not yet seen is recorded; when `enabled` is on, the new rows that
+    /// `policy` lets through at the local `minute` of the day (its quiet
+    /// hours and reason filter, by each row's reason code) are passed to
+    /// [`Notifier::notify`] once. The policy only suppresses: dedup and the
+    /// rate limit still apply, and a row it drops is not shown later.
+    pub fn observe_with_policy(
+        &self,
+        rows: &[InboxRow],
+        enabled: bool,
+        now: Duration,
+        policy: &NotifyPolicy,
+        minute: u16,
+    ) {
+        let fresh: Vec<&InboxRow> = rows
+            .iter()
+            .filter(|row| self.lock().seen.insert(row.node_id.clone()))
+            .collect();
+        if !enabled {
+            return;
+        }
+        for row in policy.filter(fresh, minute, |r| r.reason.as_str()) {
+            self.notify(row, now);
         }
     }
 
@@ -150,6 +171,13 @@ pub fn notify_enabled(db: &Db) -> bool {
     .unwrap_or(false)
 }
 
+/// The local time of day in minutes since midnight (0..1440).
+pub fn local_minute_of_day() -> u16 {
+    use chrono::Timelike;
+    let now = chrono::Local::now();
+    (now.hour() * 60 + now.minute()) as u16
+}
+
 /// The Needs-me rows from SQLite; empty when the inbox cannot be read yet.
 fn needs_me_rows(db: &Db) -> Vec<InboxRow> {
     inbox_list_with(db, Bucket::NeedsMe, None).unwrap_or_default()
@@ -181,8 +209,14 @@ impl<S: EventSink> EventSink for NotifySink<S> {
         self.inner.emit(event);
         if E::NAME == SyncDone::NAME {
             let enabled = notify_enabled(&self.db);
-            self.notifier
-                .observe(&needs_me_rows(&self.db), enabled, self.notifier.elapsed());
+            let policy = load_policy(&self.db);
+            self.notifier.observe_with_policy(
+                &needs_me_rows(&self.db),
+                enabled,
+                self.notifier.elapsed(),
+                &policy,
+                local_minute_of_day(),
+            );
         }
     }
 }
