@@ -103,7 +103,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U13 [approved, must] A worktree manager view lists worktrees, with remove behind confirmation. | gate: review | serves: W2
 - U14 [approved, must] Search takes chips for repo, org, label, author, reason, age and stale; filters can be saved. | gate: src/lib/stores/query.test.ts
 - U15 [approved, aim] Workspaces support create, edit and delete; repos can be muted and orgs toggled. | gate: review
-- U16 [approved, aim] A command palette jumps to a PR and runs actions on it. | gate: review
+- U16 [approved, must] A command palette jumps to a PR and runs actions on it. | gate: review
 - U17 [approved, must] A settings UI edits every D3 setting plus editor and terminal, and shows gh status and rate limit. | gate: review | serves: D3
 - U18 [approved, must] Changed settings take effect without restart where reasonable. | gate: review | serves: U17
 - U19 [approved, must] Offline, error and rate-limited states are shown per DESIGN.md, always over cached data. | gate: review | serves: R4
@@ -115,7 +115,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U25 [approved, must] Done, snooze and pin show a 6 s undo toast; activating undo restores the prior disposition atomically. | gate: review | serves: U8
 - U26 [approved, must] `/` opens search with filter chips; active chips render as removable pills above the inbox list. | gate: src/lib/stores/query.test.ts | serves: U14
 - U27 [approved, must] The active chip set can be saved by name and re-applied from the sidebar; saves and deletes persist to `saved_filter`. | gate: src/lib/stores/query.test.ts | serves: U14
-- U28 [approved, aim] The Worktree Manager lists all recorded worktrees; removing one needs confirmation and a clean dirty-status check. | gate: review | serves: U13, W2
+- U28 [approved, must] The Worktree Manager lists all recorded worktrees; removing one needs confirmation and a clean dirty-status check. | gate: review | serves: U13, W2
 - U29 [approved, aim] Merged or closed PRs with a live worktree show a "clean up?" suggestion; the user confirms before removal. | gate: review | serves: W6
 - U30 [approved, must] `⌘K`/`Ctrl+K` opens a command palette; typing filters PRs; Enter opens; a second mode runs inbox actions on the selected PR. | gate: review | serves: U16
 - U31 [approved, aim] The Workspaces view lets users create, rename and delete named workspaces; selecting one scopes the inbox. | gate: review | serves: U15
@@ -143,12 +143,12 @@ Write each requirement as one row under its section, in this format. The fence k
 - N1 [approved, must] A tray icon shows the Needs-me count badge and a compact popover list. | gate: review
 - N2 [approved, aim] Native notifications for new NEEDS_ME items are deduplicated, rate-limited and optional. | gate: src-tauri/src/commands/notify_tests.rs
 - N3 [approved, must] Structured logs go to a file and never contain tokens or the full `gh` env. | gate: src-tauri/src/commands/logging_tests.rs | serves: R3
-- N4 [approved, aim] A retention job deletes old merged/closed PRs and orphaned pr_local_state. | serves: D7 | gate: review
+- N4 [approved, must] A retention job deletes old merged/closed PRs and orphaned pr_local_state. | serves: D7 | gate: review
 - N5 [approved, must] Linux packages build as AppImage and deb. | gate: review
 - N6 [approved, aim] A clean install reaches a working inbox after onboarding; a 24h soak shows no leaks or rate-limit exhaustion. | gate: review
 - N7 [approved, aim] Indexes and query plans keep list queries fast at 200+ PRs. | gate: review
 - N8 [retired, aim] Should auto-update be built in v1, or deferred until after Linux packaging? Answered by N17, planned for v0.5.
-- N9 [approved, aim] A tray popover window shows the Needs-me count and the top five Needs-me items. | gate: review
+- N9 [approved, must] A tray popover window shows the Needs-me count and the top five Needs-me items. | gate: review
 - N10 [approved, aim] Native notifications fire for new NEEDS_ME items; opt-in by default, rate-limited and deduplicated; configured in Settings. | gate: src-tauri/src/commands/notify_tests.rs | serves: N2
 - N11 [approved, must] A daily retention job deletes PRs closed/merged over `retention_days` (default 30) and orphaned `pr_local_state`; `retention_days` is a persisted setting. | gate: src-tauri/src/commands/retention_tests.rs | serves: N4, D7
 - N12 [approved, aim] `inbox_list` and `inbox_counts` run under 20 ms at 500 PRs; proven by index and `EXPLAIN QUERY PLAN` tests. | gate: src-tauri/src/db/perf_tests.rs | serves: N7
