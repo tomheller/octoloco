@@ -187,20 +187,8 @@ impl<S: EventSink> EventSink for NotifySink<S> {
     }
 }
 
-/// Reads the opt-in flag.
-#[tauri::command]
-#[specta::specta]
-pub fn get_notify_needs_me(db: tauri::State<'_, Arc<Db>>) -> bool {
-    notify_enabled(&db)
-}
-
 /// Stores the opt-in flag.
-#[tauri::command]
-#[specta::specta]
-pub fn set_notify_needs_me(
-    db: tauri::State<'_, Arc<Db>>,
-    enabled: bool,
-) -> Result<(), super::settings::SettingsError> {
+pub fn set_notify_enabled(db: &Db, enabled: bool) -> Result<(), super::settings::SettingsError> {
     db.write(|c| {
         c.execute(
             "INSERT INTO setting (key, value) VALUES (?1, ?2)
@@ -210,6 +198,23 @@ pub fn set_notify_needs_me(
         Ok(())
     })
     .map_err(|_| super::settings::SettingsError::Database)
+}
+
+/// Reads the native-notifications on/off setting (off by default), per N18.
+#[tauri::command]
+#[specta::specta]
+pub fn get_notifications_enabled(db: tauri::State<'_, Arc<Db>>) -> bool {
+    notify_enabled(&db)
+}
+
+/// Stores the native-notifications on/off setting, per N18.
+#[tauri::command]
+#[specta::specta]
+pub fn set_notifications_enabled(
+    db: tauri::State<'_, Arc<Db>>,
+    enabled: bool,
+) -> Result<(), super::settings::SettingsError> {
+    set_notify_enabled(&db, enabled)
 }
 
 #[cfg(test)]

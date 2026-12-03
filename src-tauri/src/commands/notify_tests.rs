@@ -334,11 +334,21 @@ fn the_setting_round_trips_through_the_setting_table() {
 fn the_plugin_is_registered_and_the_sink_is_in_the_runner() {
     let lib = include_str!("../lib.rs");
     assert!(lib.contains(".plugin(tauri_plugin_notification::init())"));
-    assert!(lib.contains("commands::notify::get_notify_needs_me"));
-    assert!(lib.contains("commands::notify::set_notify_needs_me"));
+    assert!(lib.contains("commands::notify::get_notifications_enabled"));
+    assert!(lib.contains("commands::notify::set_notifications_enabled"));
     assert!(lib.contains("commands::notify::NotifySink::new("));
     let caps = include_str!("../../capabilities/default.json");
     assert!(caps.contains("\"notification:default\""));
     let cargo = include_str!("../../Cargo.toml");
     assert!(cargo.contains("tauri-plugin-notification"));
+}
+
+#[test]
+fn set_notifications_enabled_persists_and_get_returns_it() {
+    let t = temp_db("toggle");
+    assert!(!notify_enabled(&t.db), "defaults to off");
+    set_notify_enabled(&t.db, true).unwrap();
+    assert!(notify_enabled(&t.db));
+    set_notify_enabled(&t.db, false).unwrap();
+    assert!(!notify_enabled(&t.db));
 }

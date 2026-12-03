@@ -47,10 +47,10 @@ export const commands = {
 	listPrReminders: (options?: InvokeOptions) => __TAURI_INVOKE<PrReminder[]>("list_pr_reminders", undefined, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsView>("get_settings", undefined, options),
 	setSettings: (settings: SettingsView, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_settings", { settings }, options),
-	/**  Reads the opt-in flag. */
-	getNotifyNeedsMe: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_notify_needs_me", undefined, options),
-	/**  Stores the opt-in flag. */
-	setNotifyNeedsMe: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notify_needs_me", { enabled }, options),
+	/**  Reads the native-notifications on/off setting (off by default), per N18. */
+	getNotificationsEnabled: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_notifications_enabled", undefined, options),
+	/**  Stores the native-notifications on/off setting, per N18. */
+	setNotificationsEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notifications_enabled", { enabled }, options),
 	/**  Reads the sound-alert flag. */
 	getSoundAlerts: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_sound_alerts", undefined, options),
 	/**  Stores the sound-alert flag. */
