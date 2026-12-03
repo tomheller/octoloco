@@ -7,6 +7,7 @@
   import { commands, type ConfiguredCommand, type SettingsView } from "../bindings";
   import { ghPanel, type GhPhase } from "../status/ghPanel";
   import type { GhResultIn } from "../status/pill";
+  import NotifySettings from "./NotifySettings.svelte";
   import { createThemeSettings, THEME_OPTIONS } from "../themeSettings";
 
   let {
@@ -196,6 +197,8 @@
       <span class="msg error" role="alert">The notifications setting could not be stored.</span>
     {/if}
   </div>
+
+  <NotifySettings />
 
   <form onsubmit={onSave}>
     <label>Stale days<input type="number" min="0" bind:value={staleDays} disabled={!loaded} /></label>

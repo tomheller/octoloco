@@ -1,0 +1,90 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import NotifySettings from "./NotifySettings.svelte";
+
+const m = vi.hoisted(() => ({
+  getSoundAlerts: vi.fn(),
+  setSoundAlerts: vi.fn(),
+  getNotifyReasons: vi.fn(),
+  setNotifyReasons: vi.fn(),
+  getQuietHours: vi.fn(),
+  setQuietHours: vi.fn(),
+}));
+vi.mock("../bindings", async (orig) => {
+  const real = await orig<typeof import("../bindings")>();
+  return { ...real, commands: { ...real.commands, ...m } };
+});
+
+async function mounted() {
+  render(NotifySettings);
+  await waitFor(() => expect(m.getQuietHours).toHaveBeenCalled());
+  await screen.findByLabelText("Sound alerts");
+}
+
+beforeEach(() => {
+  Object.values(m).forEach((f) => f.mockReset());
+  m.getSoundAlerts.mockResolvedValue(false);
+  m.getNotifyReasons.mockResolvedValue([]);
+  m.getQuietHours.mockResolvedValue(null);
+  m.setSoundAlerts.mockResolvedValue(null);
+  m.setNotifyReasons.mockResolvedValue(null);
+  m.setQuietHours.mockResolvedValue(null);
+});
+
+describe("notify settings controls", () => {
+  it("renders the sound, reason filter and quiet hours controls", async () => {
+    await mounted();
+    expect((screen.getByLabelText("Sound alerts") as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByLabelText("CI failing")).toBeTruthy();
+    expect(screen.getByLabelText("Enable quiet hours")).toBeTruthy();
+    expect(screen.getByLabelText("Quiet hours start")).toBeTruthy();
+    expect(screen.getByLabelText("Quiet hours end")).toBeTruthy();
+  });
+
+  it("shows the stored values on open", async () => {
+    m.getSoundAlerts.mockResolvedValue(true);
+    m.getNotifyReasons.mockResolvedValue(["CI_FAILING"]);
+    m.getQuietHours.mockResolvedValue({ start_min: 1320, end_min: 420 });
+    render(NotifySettings);
+    await waitFor(() => expect((screen.getByLabelText("Sound alerts") as HTMLInputElement).checked).toBe(true));
+    await waitFor(() => expect((screen.getByLabelText("CI failing") as HTMLInputElement).checked).toBe(true));
+    expect((screen.getByLabelText("Enable quiet hours") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Quiet hours start") as HTMLInputElement).value).toBe("22:00");
+    expect((screen.getByLabelText("Quiet hours end") as HTMLInputElement).value).toBe("07:00");
+  });
+
+  it("changing sound calls set_sound_alerts", async () => {
+    await mounted();
+    await fireEvent.click(screen.getByLabelText("Sound alerts"));
+    await waitFor(() => expect(m.setSoundAlerts).toHaveBeenCalledWith(true));
+  });
+
+  it("changing a reason calls set_notify_reasons with the checked codes", async () => {
+    await mounted();
+    await fireEvent.click(screen.getByLabelText("CI failing"));
+    await waitFor(() => expect(m.setNotifyReasons).toHaveBeenCalledWith(["CI_FAILING"]));
+    await fireEvent.click(screen.getByLabelText("Mentioned"));
+    await waitFor(() => expect(m.setNotifyReasons).toHaveBeenLastCalledWith(["CI_FAILING", "MENTIONED"]));
+    await fireEvent.click(screen.getByLabelText("CI failing"));
+    await waitFor(() => expect(m.setNotifyReasons).toHaveBeenLastCalledWith(["MENTIONED"]));
+  });
+
+  it("changing quiet hours calls set_quiet_hours, and clearing sends null", async () => {
+    await mounted();
+    await fireEvent.click(screen.getByLabelText("Enable quiet hours"));
+    await waitFor(() => expect(m.setQuietHours).toHaveBeenCalledWith({ start_min: 1320, end_min: 420 }));
+    await fireEvent.change(screen.getByLabelText("Quiet hours start"), { target: { value: "23:30" } });
+    await waitFor(() => expect(m.setQuietHours).toHaveBeenLastCalledWith({ start_min: 1410, end_min: 420 }));
+    await fireEvent.click(screen.getByLabelText("Enable quiet hours"));
+    await waitFor(() => expect(m.setQuietHours).toHaveBeenLastCalledWith(null));
+  });
+
+  it("a failed store reverts the control and shows an error", async () => {
+    m.setSoundAlerts.mockRejectedValue("Database");
+    await mounted();
+    const box = screen.getByLabelText("Sound alerts") as HTMLInputElement;
+    await fireEvent.click(box);
+    await screen.findByRole("alert");
+    await waitFor(() => expect(box.checked).toBe(false));
+  });
+});
