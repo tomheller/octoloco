@@ -29,8 +29,9 @@
       }
       await onremove(path);
       message = `Removed ${path}.`;
-    } catch {
-      message = `${path} could not be removed.`;
+    } catch (e) {
+      // onremove may throw the backend's refusal text (for example Dirty).
+      message = e instanceof Error && e.message ? e.message : `${path} could not be removed.`;
     } finally {
       pending = null;
       busy = false;
