@@ -1,6 +1,7 @@
 <script lang="ts">
   // Command palette (U30). Cmd or Ctrl K (the keymap's palette.open binding)
-  // opens it; typing filters PRs by title, repo, number and author; ArrowUp and
+  // opens it; typing filters PRs by title, repo, number and author, and repo:, org:,
+  // label: and author: tokens narrow by that field; ArrowUp and
   // ArrowDown move the selection and Enter opens the selected PR. A second
   // mode, started by typing ">" first, lists inbox actions and Enter runs the
   // chosen one on the selected PR. Presentation plus a small filter; the
@@ -39,14 +40,30 @@
   const actionMode = $derived(query.startsWith(">"));
   const needle = $derived((actionMode ? query.slice(1) : query).trim().toLowerCase());
 
-  const matches = $derived(
-    rows.filter((r) => {
-      if (actionMode) return false;
-      if (needle === "") return true;
-      const hay = `${r.title} ${r.repo_full_name} #${r.number} ${r.author_login ?? ""}`.toLowerCase();
-      return needle.split(/\s+/).every((w) => hay.includes(w));
-    }),
-  );
+  // Filter tokens (U39): repo:, org:, label: and author: narrow by that field;
+  // every other word matches the title, repo, number or author as before.
+  // The row binding carries no labels yet, so label: reads an optional
+  // `labels` array and matches nothing when a row has none.
+  const FILTER = /^(repo|org|label|author):(.*)$/;
+  function field(r: InboxRow, key: string): string[] {
+    switch (key) {
+      case "repo": return [r.repo_full_name];
+      case "org": return [r.repo_full_name.split("/")[0]];
+      case "author": return [r.author_login ?? ""];
+      default: return (r as InboxRow & { labels?: string[] }).labels ?? [];
+    }
+  }
+  function matchesRow(r: InboxRow, text: string): boolean {
+    const hay = `${r.title} ${r.repo_full_name} #${r.number} ${r.author_login ?? ""}`.toLowerCase();
+    return text.split(/\s+/).filter(Boolean).every((w) => {
+      const m = FILTER.exec(w);
+      if (!m) return hay.includes(w);
+      const [, key, value] = m;
+      if (value === "") return true;
+      return field(r, key).some((v) => v.toLowerCase() === value);
+    });
+  }
+  const matches = $derived(rows.filter((r) => !actionMode && matchesRow(r, needle)));
   const actionMatches = $derived(actionMode ? actions.filter((a) => a.label.toLowerCase().includes(needle)) : []);
   const count = $derived(actionMode ? actionMatches.length : matches.length);
   // The PR an action runs on: the one the cursor was on in the filtered PR
