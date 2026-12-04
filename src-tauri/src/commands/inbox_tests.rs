@@ -801,3 +801,52 @@ fn u11_bindings_expose_head_sha_and_last_viewed_sha() {
         );
     }
 }
+
+// --- #245: rows carry new_events_since_viewed ---
+
+#[test]
+fn new_events_since_viewed_is_none_unviewed_count_when_viewed_zero_when_quiet() {
+    let t = temp_db("new_events");
+    seed(&t.db);
+    t.db.write(|c| {
+        // PR 3: viewed at T=10, three later events and one earlier.
+        c.execute(
+            "UPDATE pr_local_state SET last_viewed_at = '2026-01-01T10:00:00Z' WHERE pr_id = ?1",
+            [pr_id(3)],
+        )?;
+        for (i, ts) in [
+            "2026-01-01T09:00:00Z",
+            "2026-01-01T11:00:00Z",
+            "2026-01-01T12:00:00Z",
+            "2026-01-01T13:00:00Z",
+        ]
+        .iter()
+        .enumerate()
+        {
+            c.execute(
+                "INSERT INTO pr_event (id, pr_id, kind, occurred_at) VALUES (?1, ?2, 'COMMENT', ?3)",
+                rusqlite::params![format!("ev{i}"), pr_id(3), ts],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    let three = needs.iter().find(|r| r.node_id == pr_id(3)).unwrap();
+    assert_eq!(three.new_events_since_viewed, Some(3));
+    // PR 1 has no local state row: never viewed.
+    let one = needs.iter().find(|r| r.node_id == pr_id(1)).unwrap();
+    assert_eq!(one.new_events_since_viewed, None);
+    // Viewed with nothing newer.
+    t.db.write(|c| {
+        c.execute(
+            "UPDATE pr_local_state SET last_viewed_at = '2026-01-02T00:00:00Z' WHERE pr_id = ?1",
+            [pr_id(3)],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    let three = needs.iter().find(|r| r.node_id == pr_id(3)).unwrap();
+    assert_eq!(three.new_events_since_viewed, Some(0));
+}
