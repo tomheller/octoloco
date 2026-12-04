@@ -279,7 +279,7 @@
     {actionsApi}
     {refreshInbox}
     {now}
-    siblings={[...rowByKey.values()]}
+    siblings={reviewing ? [] : [...rowByKey.values()]}
     {onselectpr}
   />
 </div>
