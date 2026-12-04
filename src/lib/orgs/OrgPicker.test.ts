@@ -93,7 +93,7 @@ describe("U7 clause 1 (#42): picker lists and toggles stored orgs", () => {
     const steps = within(screen.getByRole("list", { name: "Setup steps" })).getAllByRole("listitem");
     expect(steps.map((s) => s.dataset.step)).toEqual(["gh", "orgs", "sync"]);
     await waitFor(() => expect(steps.map((s) => s.dataset.state)).toEqual(["done", "current", "todo"]));
-    expect(steps[0].textContent).toContain("Authenticated as tomh");
+    expect(steps[0].textContent).toContain("Authenticated as tosca");
     await fireEvent.click(sw("acme"));
     await waitFor(() => expect(steps[1].dataset.state).toBe("done"));
     expect(steps[2].dataset.state).toBe("current");

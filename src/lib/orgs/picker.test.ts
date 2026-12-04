@@ -208,7 +208,7 @@ describe("U7 clause 3 (#42): firstRunSteps", () => {
 
   it.each([
     ["nothing done", { ghState: "loading" }, [["current", "Not checked yet"], ["todo", "No org enabled yet"], ["todo", "Waiting for an enabled org"]]],
-    ["gh ok, no org", { ghState: "ok", ghTitle: "Authenticated as tomh", enabledLogins: [] }, [["done", "Authenticated as tomh"], ["current", "No org enabled yet"], ["todo", "Waiting for an enabled org"]]],
+    ["gh ok, no org", { ghState: "ok", ghTitle: "Authenticated as tosca", enabledLogins: [] }, [["done", "Authenticated as tosca"], ["current", "No org enabled yet"], ["todo", "Waiting for an enabled org"]]],
     [
       "empty-org run before picking",
       { ghState: "ok", enabledLogins: [], runPhase: "done", runHeadline: "Synced at 15:00", runResult: { ok: true, error: null, orgs: [] } },
