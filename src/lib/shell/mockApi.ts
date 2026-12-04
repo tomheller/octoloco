@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, Workspace, WorkspaceError } from "../bindings";
+import type { Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, Workspace, WorkspaceError, RepoIgnoreError } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -97,6 +97,9 @@ export interface MockApi extends Api {
   createWorkspaceCalls: string[];
   renameWorkspaceCalls: Array<[number, string]>;
   deleteWorkspaceCalls: number[];
+  setRepoIgnoredCalls: Array<[number, boolean]>;
+  /** Override to fail set_repo_ignored. */
+  setRepoIgnoredImpl: (repoId: number, ignored: boolean) => Promise<{ ok: null } | { error: RepoIgnoreError | "Unknown" }>;
   gh: GhR;
   status: SsR;
   /** What refresh() resolves to; replace with a function to control timing. */
@@ -113,6 +116,8 @@ export interface MockApi extends Api {
   setOrgEnabledImpl: (login: string, enabled: boolean) => Promise<SetR>;
   /** The mock's workspace repos with their stored mute, as list_workspace_repos reads them. */
   workspaceRepos: WorkspaceRepo[];
+  /** Repos by workspace id; a workspace not listed here gets workspaceRepos. */
+  workspaceReposById: Record<number, WorkspaceRepo[]>;
   setRepoMutedImpl: (repoId: number, muted: boolean) => Promise<SetRepoMutedR>;
   /** The stored inbox the default inbox commands read. */
   inbox: MockInbox;
@@ -216,6 +221,7 @@ export function mockApi(
     status: { ok: rows },
     calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0, listSavedFilters: 0, saveSavedFilter: [], removeSavedFilter: [], listWorkspaceRepos: [], setRepoMuted: [] },
     workspaceRepos: [],
+    workspaceReposById: {},
     setRepoMutedImpl: async (repoId, muted) => {
       const hit = m.workspaceRepos.find((r) => r.repo_id === repoId);
       if (!hit) return { error: "UnknownRepo" as RepoMuteError };
@@ -224,7 +230,7 @@ export function mockApi(
     },
     async listWorkspaceRepos(workspaceId) {
       m.calls.listWorkspaceRepos.push(workspaceId);
-      return { ok: m.workspaceRepos.map((r) => ({ ...r })) };
+      return { ok: (m.workspaceReposById[workspaceId] ?? m.workspaceRepos).map((r) => ({ ...r })) };
     },
     async setRepoMuted(repoId, muted) {
       m.calls.setRepoMuted.push([repoId, muted]);
@@ -420,6 +426,12 @@ export function mockApi(
     async refresh() {
       m.calls.refresh++;
       return m.refreshImpl();
+    },
+    setRepoIgnoredCalls: [],
+    setRepoIgnoredImpl: async () => ({ ok: null }),
+    async setRepoIgnored(repoId, ignored) {
+      m.setRepoIgnoredCalls.push([repoId, ignored]);
+      return m.setRepoIgnoredImpl(repoId, ignored);
     },
     workspaces: [],
     createWorkspaceCalls: [],

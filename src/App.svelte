@@ -199,12 +199,43 @@
       // unknown: the backend inbox view still leaves muted repos out
     }
   }
+  /** U31: the selected workspace and the repo ids it scopes the inbox to; null shows every repo. */
+  let selectedWorkspace = $state<string | null>(null);
+  let scopeRepoIds = $state<Set<number> | null>(null);
+  let scopeError = $state<string | null>(null);
+  async function selectWorkspace(name: string | null) {
+    scopeError = null;
+    if (name === null) {
+      selectedWorkspace = null;
+      scopeRepoIds = null;
+      return;
+    }
+    const id = workspaceId(name);
+    const r = id === undefined ? null : await api.listWorkspaceRepos(id);
+    if (!r || !("ok" in r)) {
+      scopeError = "That workspace's repos could not be read. The inbox still shows every repo.";
+      return;
+    }
+    selectedWorkspace = name;
+    scopeRepoIds = new Set(r.ok.map((x) => x.repo_id));
+  }
+  /** The inbox as loaded, limited to the selected workspace's repos; counts follow the rows. */
+  const scopedInbox = $derived.by(() => {
+    const scope = scopeRepoIds;
+    const data = $inbox.data;
+    if (!scope || !data) return $inbox;
+    const rows = Object.fromEntries(
+      Object.entries(data.rows).map(([b, rs]) => [b, rs.filter((r) => scope.has(r.repo_id))]),
+    ) as typeof data.rows;
+    const tally = { needs_me: rows.NeedsMe.length, pinned: rows.Pinned.length, waiting: rows.Waiting.length, done: rows.Done.length };
+    return { ...$inbox, data: { ...data, rows, tally } };
+  });
   let inboxScreen: { openPr(id: string): boolean } | undefined = $state();
   /** U30: every PR the inbox has loaded (a PR in two buckets once), minus muted repos. */
   const paletteRows = $derived.by((): InboxRow[] => {
     const seen = new Set<string>();
     const all: InboxRow[] = [];
-    for (const rs of Object.values($inbox.data?.rows ?? {})) {
+    for (const rs of Object.values(scopedInbox.data?.rows ?? {})) {
       for (const r of rs) if (!seen.has(r.node_id)) (seen.add(r.node_id), all.push(r));
     }
     return inboxWithoutMuted(all, mutedRepos, (r) => r.repo_full_name);
@@ -388,6 +419,7 @@
     const offHelp = keymap.register("help.open", () => (helpOpen = true));
     const offSearch = search.registerKey(keymap);
     loadOrgs();
+    void loadWorkspaces();
 
     const setOnline = () => (online = true);
     const setOffline = () => (online = false);
@@ -415,7 +447,7 @@
   });
 </script>
 
-<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+<Shell workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
   savedApi={api}
   query={queryStore}
   applySavedFilter={(json) => {
@@ -455,6 +487,8 @@
     {#if workspacesLoaded}
     <Workspaces
       workspaces={workspaceList.map((w) => w.name)}
+      selected={selectedWorkspace}
+      onselect={selectWorkspace}
       oncreate={(name) => saveWorkspace(() => api.createWorkspace(name))}
       onrename={(from, to) => {
         const id = workspaceId(from);
@@ -466,21 +500,24 @@
       }}
     />
     {/if}
+    {#key selectedWorkspace}
     <Mute
       {api}
-      workspaceId={MUTE_WORKSPACE_ID}
+      workspaceId={(selectedWorkspace ? workspaceId(selectedWorkspace) : undefined) ?? MUTE_WORKSPACE_ID}
       orgs={(orgs ?? []).map((o) => o.login)}
       included={(orgs ?? []).filter((o) => o.enabled).map((o) => o.login)}
       ontoggle={toggleOrg}
       onmuted={setMutedRepos}
     />
+    {/key}
+    {#if scopeError}<p role="alert">{scopeError}</p>{/if}
   {:else}
     <Inbox
       bind:this={inboxScreen}
       muted={mutedRepos}
       {online}
       {rateLimited}
-      inbox={$inbox}
+      inbox={scopedInbox}
       {keymap}
       {now}
       bucketView={inboxBucketView}

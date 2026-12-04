@@ -20,6 +20,9 @@
     orgs = [],
     savedApi = null,
     query = null,
+    workspaces = [],
+    selectedWorkspace = null,
+    onSelectWorkspace = () => {},
     applySavedFilter = (json: string) => {
       query?.loadJSON(json);
     },
@@ -35,6 +38,10 @@
     query?: QueryStore | null;
     /** Re-applies a saved filter's query JSON; defaults to query.loadJSON. */
     applySavedFilter?: (queryJson: string) => void;
+    /** Stored workspace names, listed under the Workspaces entry (U31). */
+    workspaces?: string[];
+    selectedWorkspace?: string | null;
+    onSelectWorkspace?: (name: string | null) => void;
   } = $props();
   const enabled = $derived(orgs.filter((o) => o.enabled).slice(0, 8));
 
@@ -218,6 +225,16 @@
       aria-current={view === "workspaces" ? "page" : undefined}
       onclick={() => onNavigate("workspaces")}
     ><Icon name="users" />Workspaces</button>
+    {#each workspaces as w (w)}
+      <button
+        type="button"
+        class="item choose"
+        data-testid="sidebar-workspace"
+        aria-pressed={selectedWorkspace === w}
+        class:current={selectedWorkspace === w}
+        onclick={() => onSelectWorkspace(selectedWorkspace === w ? null : w)}
+      >{w}</button>
+    {/each}
   </div>
   <div class="group bottom">
     <a
