@@ -79,6 +79,7 @@ pub struct InboxRow {
     #[specta(optional)]
     pub new_events_since_viewed: Option<u32>,
     /// The PR's label names, sorted; empty when it has none.
+    #[specta(optional)]
     pub labels: Vec<String>,
 }
 

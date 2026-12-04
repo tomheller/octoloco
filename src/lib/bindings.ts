@@ -336,7 +336,7 @@ export type InboxRow_Deserialize = {
 	 */
 	new_events_since_viewed?: number | null,
 	/**  The PR's label names, sorted; empty when it has none. */
-	labels: string[],
+	labels?: string[],
 };
 
 /**  One listed PR as the UI shows it (output only). */
@@ -383,7 +383,7 @@ export type InboxRow_Serialize = {
 	 */
 	new_events_since_viewed?: number | null,
 	/**  The PR's label names, sorted; empty when it has none. */
-	labels: string[],
+	labels?: string[],
 };
 
 /**  How many PRs each list holds (output only). */
