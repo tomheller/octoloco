@@ -14,6 +14,7 @@
   import ActivityTimeline from "./detail/ActivityTimeline.svelte";
   import Overview from "./detail/Overview.svelte";
   import StackContext from "./detail/StackContext.svelte";
+  import ChangedSince from "./detail/ChangedSince.svelte";
   import Reviewers from "./detail/Reviewers.svelte";
   import ReviewThreads from "./detail/ReviewThreads.svelte";
   import Checks from "./detail/Checks.svelte";
@@ -216,6 +217,9 @@
     {/if}
     {#if detail}
       <StackContext pr={detail.summary} cached={cachedSiblings} onopen={onselectpr} />
+      {#key row.node_id}
+        <ChangedSince events={detail.events} lastViewedSha={row.last_viewed_sha} onseen={() => viewed.markViewed(row.node_id, row.head_sha ?? null)} />
+      {/key}
       <ActivityTimeline events={detail.events} reviews={detail.reviews} />
       <Reviewers participants={detail.summary.participants} reviews={detail.reviews} />
       <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />
