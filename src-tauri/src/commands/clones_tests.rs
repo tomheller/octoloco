@@ -1,0 +1,159 @@
+//! W3 (#224): scan_clones counts matched/unmatched repos; set_repo_local_path
+//! stores a directory only if its git remote matches the repo. Real git on
+//! temp repositories.
+
+use super::*;
+use std::path::PathBuf;
+
+fn env() -> Vec<(OsString, OsString)> {
+    [
+        ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        ("GIT_CONFIG_NOSYSTEM", "1"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.into(), v.into()))
+    .collect()
+}
+
+fn git_repo(dir: &Path, remote: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    for args in [vec!["init", "-q"], vec!["remote", "add", "origin", remote]] {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(&args)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .envs(env())
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
+}
+
+struct Fx {
+    db: Db,
+    dir: PathBuf,
+}
+
+impl Drop for Fx {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn fx(tag: &str) -> Fx {
+    let dir = std::env::temp_dir().join(format!("octoloco-w3c-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let db = Db::open(&dir.join("t.db")).unwrap();
+    db.write(|c| {
+        c.execute_batch(
+            "INSERT INTO account (id, login) VALUES (1, 'tom');
+             INSERT INTO org (id, account_id, login) VALUES (1, 1, 'acme');
+             INSERT INTO repo (id, org_id, name, full_name) VALUES
+               (1, 1, 'api', 'acme/api'), (2, 1, 'web', 'acme/web'),
+               (3, 1, 'cli', 'acme/cli');",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    Fx { db, dir }
+}
+
+fn local_path(db: &Db, id: i64) -> Option<String> {
+    db.read(|c| {
+        Ok(
+            c.query_row("SELECT local_path FROM repo WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })?,
+        )
+    })
+    .unwrap()
+}
+
+#[test]
+/// Clause 1: scan_clones returns matched and unmatched repo counts.
+fn scan_clones_returns_matched_and_unmatched_counts() {
+    let f = fx("scan");
+    let root = f.dir.join("src");
+    git_repo(&root.join("api"), "https://github.com/acme/api.git");
+    git_repo(&root.join("web"), "git@github.com:acme/web.git");
+    git_repo(&root.join("other"), "https://github.com/else/where.git");
+    let root_s = root.to_str().unwrap().to_string();
+    f.db.write(|c| {
+        c.execute("INSERT INTO clone_root (path) VALUES (?1)", [&root_s])?;
+        Ok(())
+    })
+    .unwrap();
+    let got = scan_clones_with(&f.db, &env()).unwrap();
+    assert_eq!(
+        got,
+        ScanSummary {
+            matched: 2,
+            unmatched: 1
+        }
+    );
+    assert!(local_path(&f.db, 1).is_some());
+    assert!(local_path(&f.db, 3).is_none());
+}
+
+#[test]
+/// Clause 1: with no stored roots every repo is unmatched.
+fn scan_clones_without_roots_counts_all_unmatched() {
+    let f = fx("noroots");
+    let got = scan_clones_with(&f.db, &env()).unwrap();
+    assert_eq!((got.matched, got.unmatched), (0, 3));
+}
+
+#[test]
+/// Clause 2: a directory whose remote matches the repo is stored.
+fn set_repo_local_path_stores_matching_directory() {
+    let f = fx("ok");
+    let d = f.dir.join("mine");
+    git_repo(&d, "https://github.com/Acme/API");
+    set_repo_local_path_with(&f.db, 1, d.to_str().unwrap(), &env()).unwrap();
+    assert_eq!(local_path(&f.db, 1), Some(d.to_str().unwrap().to_string()));
+}
+
+#[test]
+/// Clause 2: a directory whose remote names another repo is refused and nothing is stored.
+fn set_repo_local_path_rejects_remote_mismatch() {
+    let f = fx("bad");
+    let d = f.dir.join("mine");
+    git_repo(&d, "https://github.com/acme/web.git");
+    let err = set_repo_local_path_with(&f.db, 1, d.to_str().unwrap(), &env()).unwrap_err();
+    assert_eq!(err, ClonesError::RemoteMismatch);
+    assert_eq!(local_path(&f.db, 1), None);
+}
+
+#[test]
+/// Clause 2: a non-git directory, a missing path and an unknown repo are refused.
+fn set_repo_local_path_rejects_non_clone_missing_and_unknown() {
+    let f = fx("edge");
+    let plain = f.dir.join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    for p in [plain.to_str().unwrap(), "/nonexistent/octoloco-x"] {
+        assert_eq!(
+            set_repo_local_path_with(&f.db, 1, p, &env()),
+            Err(ClonesError::RemoteMismatch)
+        );
+    }
+    assert_eq!(
+        set_repo_local_path_with(&f.db, 99, plain.to_str().unwrap(), &env()),
+        Err(ClonesError::UnknownRepo)
+    );
+}
+
+#[test]
+/// The commands are registered and exported in bindings.ts.
+fn clone_commands_are_exported_in_bindings() {
+    let committed = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(crate::BINDINGS_PATH),
+    )
+    .unwrap();
+    for name in ["scanClones", "setRepoLocalPath"] {
+        assert!(committed.contains(name), "{name} missing");
+    }
+}

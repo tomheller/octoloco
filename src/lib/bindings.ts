@@ -63,6 +63,8 @@ export const commands = {
 	getQuietHours: (options?: InvokeOptions) => __TAURI_INVOKE<QuietHours | null>("get_quiet_hours", undefined, options),
 	/**  Stores the quiet window; `null` clears it. */
 	setQuietHours: (quietHours: QuietHours | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_quiet_hours", { quietHours }, options),
+	scanClones: (options?: InvokeOptions) => __TAURI_INVOKE<ScanSummary>("scan_clones", undefined, options),
+	setRepoLocalPath: (repoId: number, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_local_path", { repoId, path }, options),
 	setRepoMuted: (repoId: number, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_muted", { repoId, muted }, options),
 	listWorkspaceRepos: (workspaceId: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceRepo[]>("list_workspace_repos", { workspaceId }, options),
 	/**
@@ -152,6 +154,11 @@ export type ChecklistEntry = {
 	label: string,
 	checked: boolean,
 };
+
+/**  Why a clone command failed; never includes a supplied path. */
+export type ClonesError = "UnknownRepo" | 
+/**  The directory is not a git clone whose remote names the repo. */
+"RemoteMismatch" | "Database";
 
 /**  One comment; `body` is the stored preview. */
 export type Comment = Comment_Serialize | Comment_Deserialize;
@@ -644,6 +651,14 @@ export type SavedFilterRow = {
 	id: number,
 	name: string,
 	query_json: string,
+};
+
+/**  Outcome of a scan. Counts are `i32` on the wire (specta refuses 64-bit). */
+export type ScanSummary = {
+	/**  Repos with at least one clone under the stored roots. */
+	matched: number,
+	/**  Repos with none. */
+	unmatched: number,
 };
 
 /**  One scope's sync status. */
