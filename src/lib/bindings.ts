@@ -66,6 +66,10 @@ export const commands = {
 	scanClones: (options?: InvokeOptions) => __TAURI_INVOKE<ScanSummary>("scan_clones", undefined, options),
 	setRepoLocalPath: (repoId: number, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_local_path", { repoId, path }, options),
 	trayPopoverView: (options?: InvokeOptions) => __TAURI_INVOKE<TrayPopoverView_Serialize>("tray_popover_view", undefined, options),
+	listWorkspaces: (options?: InvokeOptions) => __TAURI_INVOKE<Workspace[]>("list_workspaces", undefined, options),
+	createWorkspace: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("create_workspace", { name }, options),
+	renameWorkspace: (id: number, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("rename_workspace", { id, name }, options),
+	deleteWorkspace: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_workspace", { id }, options),
 	setRepoMuted: (repoId: number, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_muted", { repoId, muted }, options),
 	listWorkspaceRepos: (workspaceId: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceRepo[]>("list_workspace_repos", { workspaceId }, options),
 	/**
@@ -1020,6 +1024,20 @@ export type UndoToken_Serialize = {
 	snoozed_until: string | null,
 	handled_until: string | null,
 };
+
+/**
+ *  One workspace as the UI lists it. Ids are `i32` on the wire: specta
+ *  refuses 64-bit integers in bindings.
+ */
+export type Workspace = {
+	id: number,
+	name: string,
+};
+
+/**  Why a workspace command failed; never includes a supplied name. */
+export type WorkspaceError = 
+/**  The name is empty, too long or already used. */
+"InvalidName" | "UnknownWorkspace" | "Database";
 
 /**
  *  One repo of a workspace with its stored mute. Ids are `i32` on the wire:
