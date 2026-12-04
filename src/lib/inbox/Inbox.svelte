@@ -162,6 +162,16 @@
     onopen(id);
   }
 
+  /** A stack link opens the related PR and selects its row, like a row select. */
+  function onselectpr(id: string) {
+    const r = [...rowByKey.values()].find((n) => n.node_id === id);
+    if (!r) return;
+    selectedId = id;
+    openedId = id;
+    openedSnapshot = r;
+    onopen(id);
+  }
+
   /** A session landing on a PR opens it in the detail pane like a row select. */
   function onsessionselect(id: string) {
     const r = needsMe.find((n) => n.node_id === id);
@@ -269,6 +279,8 @@
     {actionsApi}
     {refreshInbox}
     {now}
+    siblings={[...rowByKey.values()]}
+    {onselectpr}
   />
 </div>
 
