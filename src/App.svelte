@@ -8,6 +8,7 @@
   import Settings from "./lib/shell/Settings.svelte";
   import OrgPicker from "./lib/orgs/OrgPicker.svelte";
   import Inbox from "./lib/inbox/Inbox.svelte";
+  import KeymapHelp from "./lib/keyboard/KeymapHelp.svelte";
   import Palette, { type PaletteAction } from "./lib/palette/Palette.svelte";
   import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
   import { firstRunDone, markFirstRunDone } from "./lib/onboarding/firstRun";
@@ -16,7 +17,9 @@
   import type { InboxRow } from "./lib/bindings";
   import { inboxWithoutMuted } from "./lib/workspaces/Mute.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
-  import { createKeymap } from "./lib/keyboard/keymap";
+  import { createKeymap, type Keymap } from "./lib/keyboard/keymap";
+  import { APP_KEYMAP, stepTab } from "./lib/keyboard/rowKeys";
+  import type { UndoToken_Serialize } from "./lib/bindings";
   import { createQueryStore } from "./lib/stores/query";
   import { createSearchChips } from "./lib/stores/chips";
   import { anyOrgEnabled, firstRunSteps, orgListView } from "./lib/orgs/picker";
@@ -93,7 +96,44 @@
 
   // The central keymap (U5), attached to window on mount; screens register
   // their bindings on it. The inbox store loads through the Api wrapper only.
-  const keymap = createKeymap();
+  const keymap = createKeymap({ table: APP_KEYMAP });
+  let helpOpen = $state(false);
+  /** U24: the token of the last disposition (done, snooze, pin, unpin); Cmd/Ctrl+Z undoes it. */
+  let lastUndo: UndoToken_Serialize | null = null;
+  function remember<A extends unknown[]>(f: (...a: A) => ReturnType<Api["markDone"]>) {
+    return async (...a: A) => {
+      const r = await f(...a);
+      if ("ok" in r) lastUndo = r.ok;
+      return r;
+    };
+  }
+  const dispositionApi = {
+    markDone: remember((id: string) => api.markDone(id)),
+    snooze: remember((id: string, until: string) => api.snooze(id, until)),
+    pin: remember((id: string) => api.pin(id)),
+    unpin: remember((id: string) => api.unpin(id)),
+    undo: (t: UndoToken_Serialize) => api.undo(t),
+    setPrReminder: (id: string, due: string) => api.setPrReminder(id, due),
+    clearPrReminder: (id: string) => api.clearPrReminder(id),
+    getPrReminder: (id: string) => api.getPrReminder(id),
+  };
+  async function undoLast() {
+    const t = lastUndo;
+    if (!t) return;
+    lastUndo = null;
+    const r = await api.undo(t);
+    if ("ok" in r) await inbox.refresh();
+  }
+  /** Registers the navigation keys (U24) and the inbox, help and palette keys on `km`. */
+  function registerNav(km: Keymap) {
+    const offs = [
+      km.register("go.waiting", () => (view = "Waiting")),
+      km.register("tab.prev", () => (view = stepTab(view, -1) ?? view)),
+      km.register("tab.next", () => (view = stepTab(view, 1) ?? view)),
+      km.register("disposition.undo", () => void undoLast()),
+    ];
+    return () => offs.forEach((off) => off());
+  }
   const inbox = createInboxScreen({
     inboxList: (bucket, repoId) => api.inboxList(bucket, repoId),
     inboxCounts: () => api.inboxCounts(),
@@ -139,14 +179,14 @@
   }
   /** U30: the palette's ">" mode runs the inbox's local actions on the chosen PR. */
   const paletteActions: PaletteAction[] = [
-    { id: "done", label: "Mark done", run: (r) => void paletteRun(api.markDone(r.node_id)) },
+    { id: "done", label: "Mark done", run: (r) => void paletteRun(dispositionApi.markDone(r.node_id)) },
     {
       id: "snooze",
       label: "Snooze for 1 day",
-      run: (r) => void paletteRun(api.snooze(r.node_id, new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z"))),
+      run: (r) => void paletteRun(dispositionApi.snooze(r.node_id, new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z"))),
     },
-    { id: "pin", label: "Pin", run: (r) => void paletteRun(api.pin(r.node_id)) },
-    { id: "unpin", label: "Unpin", run: (r) => void paletteRun(api.unpin(r.node_id)) },
+    { id: "pin", label: "Pin", run: (r) => void paletteRun(dispositionApi.pin(r.node_id)) },
+    { id: "unpin", label: "Unpin", run: (r) => void paletteRun(dispositionApi.unpin(r.node_id)) },
   ];
   async function paletteRun(p: Promise<unknown>) {
     try {
@@ -306,6 +346,8 @@
     inbox.refresh().catch(() => {});
     const detachKeys = keymap.attach(window);
     const offGoInbox = keymap.register("go.inbox", () => (view = "inbox"));
+    const offNav = registerNav(keymap);
+    const offHelp = keymap.register("help.open", () => (helpOpen = true));
     const offSearch = search.registerKey(keymap);
     loadOrgs();
 
@@ -322,6 +364,8 @@
       alive = false;
       unlisten.forEach((u) => u());
       offGoInbox();
+      offNav();
+      offHelp();
       offSearch();
       search.dispose();
       detachKeys();
@@ -391,7 +435,7 @@
       saveNote={(id, body) => api.setPrNote(id, body)}
       loadChecklist={(id) => api.getPrChecklist(id)}
       saveChecklist={(id, items) => api.setPrChecklist(id, items)}
-      actionsApi={api}
+      actionsApi={dispositionApi}
       refreshInbox={() => inbox.refresh()}
       {search}
       {queryStore}
@@ -399,3 +443,4 @@
   {/if}
 </Shell>
 <Palette rows={paletteRows} {keymap} actions={paletteActions} onopen={paletteOpen} />
+<KeymapHelp rows={keymap.helpRows()} open={helpOpen} onclose={() => (helpOpen = false)} />
