@@ -9,6 +9,9 @@
   import OrgPicker from "./lib/orgs/OrgPicker.svelte";
   import Inbox from "./lib/inbox/Inbox.svelte";
   import Palette, { type PaletteAction } from "./lib/palette/Palette.svelte";
+  import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
+  import { firstRunDone, markFirstRunDone } from "./lib/onboarding/firstRun";
+  import { commands } from "./lib/bindings";
   import Mute from "./lib/workspaces/Mute.svelte";
   import type { InboxRow } from "./lib/bindings";
   import { inboxWithoutMuted } from "./lib/workspaces/Mute.svelte";
@@ -36,6 +39,7 @@
     clock = () => Date.now(),
     staleMs = DEFAULT_STALE_MS,
     tickMs = 30_000,
+    scanClones = () => commands.scanClones(),
   }: {
     api?: Api;
     formatTime?: (ms: number) => string;
@@ -43,9 +47,31 @@
     clock?: () => number;
     staleMs?: number;
     tickMs?: number;
+    /** scan_clones (U7 clone step); tests pass a double. */
+    scanClones?: () => Promise<{ matched: number; unmatched: number }>;
   } = $props();
 
   const MAX_EVENTS = 20;
+
+  // U7: the wizard shows on a clean launch (no enabled org, not completed before).
+  let wizardDone = $state(firstRunDone());
+  /** Latched on a clean launch so enabling an org mid-wizard does not close it. */
+  let wizardActive = $state(false);
+  let wizardFolders = $state<CloneFolder[]>([]);
+  const showWizard = $derived(wizardActive && !wizardDone);
+  function finishWizard() {
+    markFirstRunDone();
+    wizardDone = true;
+    view = "inbox";
+  }
+  async function scanForWizard() {
+    try {
+      const r = await scanClones();
+      wizardFolders = [{ path: "Configured clone folders", matched: r.matched }];
+    } catch {
+      wizardFolders = [];
+    }
+  }
 
   let gh = $state<GhResultIn | null>(null);
   let scopes = $state<ScopeRowIn[]>([]);
@@ -155,7 +181,8 @@
       const r = await api.listOrgs();
       if (!("ok" in r) || !Array.isArray(r.ok)) return;
       orgs = r.ok;
-      if (anyOrgEnabled(r.ok) === false && view === "inbox") view = "orgs";
+      if (!wizardDone && anyOrgEnabled(r.ok) === false) wizardActive = true;
+      if (anyOrgEnabled(r.ok) === false && view === "inbox" && wizardDone) view = "orgs";
     } catch {
       // unknown: leave the current view
     }
@@ -313,7 +340,21 @@
     if (queryStore.loadJSON(json) && (view === "status" || view === "settings" || view === "orgs" || view === "workspaces")) view = "inbox";
   }}
 >
-  {#if view === "status"}
+  {#if showWizard}
+    <Wizard
+      ghOk={ghPanel({ phase: ghPhase, result: gh, formatTime }).state === "ok"}
+      ghDetail={ghPanel({ phase: ghPhase, result: gh, formatTime }).title}
+      orgs={(orgs ?? []).map((o) => ({ login: o.login, enabled: o.enabled }))}
+      folders={wizardFolders}
+      syncDone={lastFinished !== null}
+      syncDetail={syncRunView(run, formatTime).headline}
+      onrecheck={() => loadStatus().catch(() => {})}
+      ontoggleorg={toggleOrg}
+      onscan={scanForWizard}
+      onsync={() => void api.refresh().catch(() => {})}
+      onfinish={finishWizard}
+    />
+  {:else if view === "status"}
     <StatusScreen
       {api}
       {gh}
