@@ -168,3 +168,30 @@ fn the_tray_icon_click_is_wired_to_the_popover_and_the_window_may_invoke() {
     let lib = include_str!("../lib.rs");
     assert!(lib.contains("commands::tray_popover::tray_popover_view,"));
 }
+
+// --- #256: the tray window may show and focus the main window ---
+
+/// The permission identifiers of `capabilities/default.json`, if it applies
+/// to the tray window.
+fn tray_capability_permissions() -> Vec<String> {
+    let caps: serde_json::Value =
+        serde_json::from_str(include_str!("../../capabilities/default.json")).unwrap();
+    let windows = caps["windows"].as_array().unwrap();
+    assert!(windows.iter().any(|w| w == POPOVER_LABEL), "tray window");
+    caps["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p.as_str().map(str::to_string))
+        .collect()
+}
+
+#[test]
+fn tray_capability_grants_window_show() {
+    assert!(tray_capability_permissions().contains(&"core:window:allow-show".to_string()));
+}
+
+#[test]
+fn tray_capability_grants_window_set_focus() {
+    assert!(tray_capability_permissions().contains(&"core:window:allow-set-focus".to_string()));
+}
