@@ -45,6 +45,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::notify_quiet::set_notify_reasons,
             commands::notify_quiet::get_quiet_hours,
             commands::notify_quiet::set_quiet_hours,
+            commands::clones::scan_clones,
+            commands::clones::set_repo_local_path,
             commands::repo_mute::set_repo_muted,
             commands::repo_mute::list_workspace_repos,
             commands::editor_test::test_configured_command,
