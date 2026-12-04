@@ -56,13 +56,13 @@ describe("U26: search and chips", () => {
   });
 
   it("removing a pill removes only that chip and notifies subscribers", () => {
-    const { search, store } = setup("repo:acme/api author:tomh fix login");
+    const { search, store } = setup("repo:acme/api author:tosca fix login");
     const seen: SearchState[] = [];
     search.subscribe((s) => seen.push(s));
     expect(search.remove("repo:acme/api")).toBe(true);
-    expect(pillsOf(store).map((p) => p.id)).toEqual(["author:tomh"]);
+    expect(pillsOf(store).map((p) => p.id)).toEqual(["author:tosca"]);
     expect(store.get().filters.text).toBe("fix login");
-    expect(seen[seen.length - 1].pills.map((p) => p.id)).toEqual(["author:tomh"]);
+    expect(seen[seen.length - 1].pills.map((p) => p.id)).toEqual(["author:tosca"]);
     expect(search.remove("repo:acme/api")).toBe(false);
   });
 
@@ -74,18 +74,18 @@ describe("U26: search and chips", () => {
   });
 
   it("the Inbox renders each active chip as a removable pill above the list; removing one updates the query", async () => {
-    const { search, store } = setup("repo:acme/api author:tomh fix login");
+    const { search, store } = setup("repo:acme/api author:tosca fix login");
     const st: InboxScreenState = { status: "error", data: null, error: "Database" };
     render(Inbox, { inbox: st, now: 0, viewportHeight: 600, search, queryStore: store });
     const pills = screen.getAllByTestId("filter-pill");
-    expect(pills.map((p) => p.dataset.id)).toEqual(["repo:acme/api", "author:tomh"]);
+    expect(pills.map((p) => p.dataset.id)).toEqual(["repo:acme/api", "author:tosca"]);
     const heading = screen.getByRole("heading", { name: "Inbox" });
     const banner = screen.getByTestId("inbox-error");
     expect(heading.compareDocumentPosition(pills[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(pills[0].compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Remove filter repo: acme/api" }));
-    expect(screen.getAllByTestId("filter-pill").map((p) => p.dataset.id)).toEqual(["author:tomh"]);
-    expect(store.get().text).toBe("author:tomh fix login");
+    expect(screen.getAllByTestId("filter-pill").map((p) => p.dataset.id)).toEqual(["author:tosca"]);
+    expect(store.get().text).toBe("author:tosca fix login");
   });
 
   it("/ opens a search box in the Inbox", async () => {
