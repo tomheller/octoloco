@@ -323,6 +323,11 @@ export type InboxRow_Deserialize = {
 	 *  state row or was never viewed (U11).
 	 */
 	last_viewed_sha?: string | null,
+	/**
+	 *  Count of `pr_event` rows after `pr_local_state.last_viewed_at`;
+	 *  null when the PR was never viewed, 0 when viewed and nothing new.
+	 */
+	new_events_since_viewed?: number | null,
 };
 
 /**  One listed PR as the UI shows it (output only). */
@@ -363,6 +368,11 @@ export type InboxRow_Serialize = {
 	 *  state row or was never viewed (U11).
 	 */
 	last_viewed_sha: string | null,
+	/**
+	 *  Count of `pr_event` rows after `pr_local_state.last_viewed_at`;
+	 *  null when the PR was never viewed, 0 when viewed and nothing new.
+	 */
+	new_events_since_viewed?: number | null,
 };
 
 /**  How many PRs each list holds (output only). */
