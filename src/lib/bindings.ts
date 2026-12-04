@@ -65,6 +65,7 @@ export const commands = {
 	setQuietHours: (quietHours: QuietHours | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_quiet_hours", { quietHours }, options),
 	scanClones: (options?: InvokeOptions) => __TAURI_INVOKE<ScanSummary>("scan_clones", undefined, options),
 	setRepoLocalPath: (repoId: number, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_local_path", { repoId, path }, options),
+	trayPopoverView: (options?: InvokeOptions) => __TAURI_INVOKE<TrayPopoverView_Serialize>("tray_popover_view", undefined, options),
 	setRepoMuted: (repoId: number, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_muted", { repoId, muted }, options),
 	listWorkspaceRepos: (workspaceId: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceRepo[]>("list_workspace_repos", { workspaceId }, options),
 	/**
@@ -962,6 +963,21 @@ export type Thread_Serialize = {
 	is_resolved: boolean,
 	is_outdated: boolean,
 	comments: Comment_Serialize[],
+};
+
+/**  What the tray view shows. */
+export type TrayPopoverView = TrayPopoverView_Serialize | TrayPopoverView_Deserialize;
+
+/**  What the tray view shows. */
+export type TrayPopoverView_Deserialize = {
+	needs_me: number,
+	rows: InboxRow_Deserialize[],
+};
+
+/**  What the tray view shows. */
+export type TrayPopoverView_Serialize = {
+	needs_me: number,
+	rows: InboxRow_Serialize[],
 };
 
 /**  What a trigger did. Being refused is an outcome, not an error. */
