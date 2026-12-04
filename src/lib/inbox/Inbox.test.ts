@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../App.svelte";
 import type { Bucket, InboxError, InboxRow_Serialize, InboxTally } from "../bindings";
 import { createKeymap } from "../keyboard/keymap";
-import { mockApi, type MockApi } from "../shell/mockApi";
+import { GH_OK, mockApi, type MockApi } from "../shell/mockApi";
 import { inboxRow } from "./fixtures";
 import Inbox from "./Inbox.svelte";
 import { createInboxScreen, type InboxScreenState } from "./screen";
@@ -457,5 +457,27 @@ describe("U41: plain error sentences", () => {
     render(Inbox, { inbox: errState("Unknown"), now: Date.now(), online: true });
     expect(shown().textContent).toMatch(/Something went wrong/);
     expect(shown().textContent).not.toMatch(/Code:/);
+  });
+
+  async function appWithLoadError(api: MockApi) {
+    api.inboxListImpl = async () => ({ error: "Unknown" as InboxError });
+    render(App, { api });
+    return await screen.findByTestId("inbox-error");
+  }
+
+  it("plain error: in the app, remaining 0 in the gh status shows the rate-limit sentence", async () => {
+    const api = seeded();
+    const ok = { ...GH_OK, rate_limits: [{ resource: "graphql", remaining: 0, limit: 5000, reset: 4_102_444_800 }] };
+    api.gh = { ok };
+    const banner = await appWithLoadError(api);
+    await waitFor(() => expect(banner.textContent).toMatch(/rate limit/i));
+    expect(banner.textContent).not.toMatch(/Code:/);
+  });
+
+  it("plain error: in the app, offline shows the offline sentence", async () => {
+    const spy = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    const banner = await appWithLoadError(seeded());
+    expect(banner.textContent).toMatch(/offline/i);
+    spy.mockRestore();
   });
 });

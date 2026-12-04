@@ -88,6 +88,12 @@
    *  a later run in flight never undoes a finished first sync. */
   let lastFinished = $state<SyncRunState | null>(null);
   let view = $state<View>("inbox");
+  /** U41: GitHub is rate limiting when a stored sample has nothing remaining before its reset. */
+  const rateLimited = $derived.by(() => {
+    const samples = gh && "ok" in gh && Array.isArray(gh.ok.rate_limits) ? gh.ok.rate_limits : [];
+    return samples.some((r: { remaining?: unknown; reset?: unknown }) =>
+      r?.remaining === 0 && (typeof r.reset !== "number" || r.reset * 1000 > now));
+  });
   const inboxBucketView = $derived<InboxBucketView | null>(
     view === "Pinned" || view === "Waiting" || view === "Done" ? view : null,
   );
@@ -426,6 +432,8 @@
     <Inbox
       bind:this={inboxScreen}
       muted={mutedRepos}
+      {online}
+      {rateLimited}
       inbox={$inbox}
       {keymap}
       {now}
