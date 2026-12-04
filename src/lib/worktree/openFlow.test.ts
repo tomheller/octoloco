@@ -1,0 +1,100 @@
+// G3, W8, W9: w on a focused row confirms, then shows progress, then ready;
+// Esc during progress cancels.
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { describe, expect, it } from "vitest";
+import App from "../../App.svelte";
+import { inboxRow } from "../inbox/fixtures";
+import { mockApi } from "../shell/mockApi";
+import { planFor, stepFor } from "./openFlow";
+
+const A = inboxRow({ node_id: "PR_A", number: 11, title: "Fix login redirect", repo_full_name: "acme/web" });
+const SETTINGS = { worktree_root: "/home/me/worktrees", worktree_layout: "{root}/{repo}/pr-{number}" };
+
+async function ready() {
+  const api = mockApi();
+  api.settings = { ...api.settings, ...SETTINGS };
+  api.inbox = { rows: { NeedsMe: [A], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+  render(App, { api });
+  await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));
+  await fireEvent.keyDown(window, { key: "j" });
+  return api;
+}
+
+const w = () => fireEvent.keyDown(window, { key: "w" });
+const dialog = () => screen.findByRole("dialog", { name: "Open worktree" });
+
+describe("W8, W9, G3: open-in-worktree flow", () => {
+  it("clause 1: w on a focused row shows the confirmation with the target path", async () => {
+    await ready();
+    await w();
+    const d = await dialog();
+    expect(within(d).getByTestId("open-path").textContent).toContain("/home/me/worktrees/web/pr-11");
+    expect(within(d).getByTestId("open-fetch").textContent).toContain("origin");
+  });
+
+  it("clause 2: confirming shows progress fed by the worktree events, then ready", async () => {
+    const api = await ready();
+    let finish!: () => void;
+    api.openWorktreeImpl = (prId) =>
+      new Promise((res) => {
+        finish = () => res({ ok: { id: 1, pr_id: prId, path: "/home/me/worktrees/web/pr-11", branch: "b", head_sha: "h", created_at: "t" } });
+      });
+    await w();
+    await fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await waitFor(() => expect(api.openWorktreeCalls).toEqual(["PR_A"]));
+    const path = "/home/me/worktrees/web/pr-11";
+    api.emitWorktreeProgress({ pr_id: "PR_A", step: "Started", path, line: null });
+    api.emitWorktreeProgress({ pr_id: "OTHER", step: "Line", path: null, line: "not mine" });
+    api.emitWorktreeProgress({ pr_id: "PR_A", step: "Line", path: null, line: "Receiving objects: 50%" });
+    await waitFor(() => expect(screen.getAllByRole("listitem").map((li) => li.getAttribute("data-kind"))).toEqual(["started", "line"]));
+    expect(screen.queryByText(/not mine/)).toBeNull();
+    api.emitWorktreeProgress({ pr_id: "PR_A", step: "Done", path, line: null });
+    finish();
+    expect(await screen.findByText("Worktree ready")).toBeTruthy();
+  });
+
+  it("clause 3: Esc during progress calls cancel", async () => {
+    const api = await ready();
+    api.openWorktreeImpl = () => new Promise(() => {});
+    await w();
+    await fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await waitFor(() => expect(api.openWorktreeCalls).toEqual(["PR_A"]));
+    api.emitWorktreeProgress({ pr_id: "PR_A", step: "Started", path: "/p", line: null });
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(api.cancelOpenWorktreeCalls).toEqual(["PR_A"]));
+  });
+
+  it.each([
+    ["Editor", "Editor"],
+    ["Terminal", "Terminal"],
+  ] as const)("choosing %s launches the new worktree there", async (label, target) => {
+    const api = await ready();
+    await w();
+    await dialog();
+    await fireEvent.click(screen.getByRole("radio", { name: label }));
+    await fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(api.launchWorktreeCalls).toEqual([["/wt/PR_A", target]]));
+  });
+
+  it("Esc on the confirmation closes it without opening", async () => {
+    const api = await ready();
+    await w();
+    await dialog();
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Open worktree" })).toBeNull());
+    expect(api.openWorktreeCalls).toEqual([]);
+  });
+
+  it("planFor mirrors the backend layout and refuses an unusable one", () => {
+    expect(planFor("acme/web", 7, SETTINGS)?.path).toBe("/home/me/worktrees/web/pr-7");
+    expect(planFor("acme/web", 7, SETTINGS)?.fetch.refspec).toBe("+refs/pull/7/head:refs/heads/octoloco/pr-7");
+    expect(planFor("acme/web", 7, { ...SETTINGS, worktree_layout: "{repo}/{branch}" })).toBeNull();
+    expect(planFor("acme/web", 7, { ...SETTINGS, worktree_layout: "{root}/../x" })).toBeNull();
+  });
+
+  it("stepFor maps each event step", () => {
+    expect(stepFor({ pr_id: "p", step: "Fetching" })).toEqual({ kind: "line", text: "Fetching from origin" });
+    expect(stepFor({ pr_id: "p", step: "Done", path: "/x" })).toEqual({ kind: "done", path: "/x" });
+    expect(stepFor({ pr_id: "p", step: "Line", line: null })).toBeNull();
+  });
+});
