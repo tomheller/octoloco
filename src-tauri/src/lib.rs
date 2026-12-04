@@ -52,6 +52,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::workspace::create_workspace,
             commands::workspace::rename_workspace,
             commands::workspace::delete_workspace,
+            commands::repo_ignore::set_repo_ignored,
             commands::repo_mute::set_repo_muted,
             commands::repo_mute::list_workspace_repos,
             commands::editor_test::test_configured_command,
