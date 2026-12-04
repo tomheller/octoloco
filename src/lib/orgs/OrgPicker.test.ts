@@ -1,6 +1,10 @@
 // U7 / S5 (#42): the org picker in jsdom, through App and the mock api.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { FIRST_RUN_KEY } from "../onboarding/firstRun";
+
+// These tests cover the picker itself; the first-run wizard is covered in onboarding/.
+beforeEach(() => localStorage.setItem(FIRST_RUN_KEY, "1"));
 import App from "../../App.svelte";
 import { mockApi, type MockApi } from "../shell/mockApi";
 import type { Org } from "../bindings";

@@ -68,3 +68,23 @@ export function registerRowKeys(km: Keymap, a: RowKeyActions): () => void {
 export function createRowKeymap(opts: KeymapOptions = {}): Keymap {
   return createKeymap({ ...opts, table: opts.table ?? ROW_KEYMAP });
 }
+
+/**
+ * The bindings the app has a destination for today: the central keys plus the
+ * U24 navigation keys, plus row.wait (w: open in worktree, G3). The other row
+ * action keys (U23) and go.workspace.N have no destination yet, so they are
+ * left out rather than advertised in the help.
+ */
+export const APP_KEYMAP: readonly Binding[] = ROW_KEYMAP.filter(
+  (b) => b.id === "row.wait" || (!b.id.startsWith("row.") && !b.id.startsWith("go.workspace.")),
+);
+
+/** The inbox tabs `[` and `]` cycle through, in sidebar order. */
+export const TAB_ORDER = ["inbox", "Pinned", "Waiting", "Done"] as const;
+
+/** The tab `delta` steps from `current`, wrapping; null when `current` is not a tab. */
+export function stepTab<T extends string>(current: string, delta: 1 | -1, order: readonly T[] = TAB_ORDER as unknown as readonly T[]): T | null {
+  const i = order.indexOf(current as T);
+  if (i < 0) return null;
+  return order[(i + delta + order.length) % order.length];
+}

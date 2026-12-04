@@ -45,6 +45,13 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::notify_quiet::set_notify_reasons,
             commands::notify_quiet::get_quiet_hours,
             commands::notify_quiet::set_quiet_hours,
+            commands::clones::scan_clones,
+            commands::clones::set_repo_local_path,
+            commands::tray_popover::tray_popover_view,
+            commands::workspace::list_workspaces,
+            commands::workspace::create_workspace,
+            commands::workspace::rename_workspace,
+            commands::workspace::delete_workspace,
             commands::repo_mute::set_repo_muted,
             commands::repo_mute::list_workspace_repos,
             commands::editor_test::test_configured_command,
@@ -65,7 +72,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::worktree::list_worktrees,
             commands::worktree::open_worktree,
             commands::worktree::cancel_open_worktree,
-            commands::worktree::remove_worktree
+            commands::worktree::remove_worktree,
+            commands::worktree::launch_worktree
         ])
         .events(events::app_events())
 }

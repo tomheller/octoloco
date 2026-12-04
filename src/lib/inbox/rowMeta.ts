@@ -59,3 +59,8 @@ export function diffParts(additions: number | null | undefined, deletions: numbe
   const ok = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
   return { add: ok(additions) ? `+${additions}` : null, del: ok(deletions) ? `−${deletions}` : null };
 }
+
+/** "3 new" for a positive count of events since the PR was last viewed; null for 0, null, undefined or anything else (U37). */
+export function newEventsLabel(n: number | null | undefined): string | null {
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? `${n} new` : null;
+}
