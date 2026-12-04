@@ -48,3 +48,31 @@ describe("U38: reason explanation beside the chip", () => {
     expect(screen.queryAllByTestId("reason-explanation")).toHaveLength(0);
   });
 });
+
+describe("U37: new events since last viewed", () => {
+  async function renderWith(n: number | null | undefined) {
+    const row = inboxRow({ node_id: "PR_N", title: "Has events", new_events_since_viewed: n });
+    const api = mockApi();
+    api.inbox = { rows: { NeedsMe: [row] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+    const store = createInboxScreen(api);
+    await store.refresh();
+    render(Inbox, { inbox: store.state, now: NOW, viewportHeight: 900 });
+    return screen.getByTestId("inbox-row");
+  }
+
+  it("clause 1: new_events_since_viewed 3 shows the text '3 new'", async () => {
+    const el = await renderWith(3);
+    expect(within(el).getByTestId("row-new-events").textContent).toBe("3 new");
+  });
+
+  it("clause 2: new_events_since_viewed null shows no count", async () => {
+    const el = await renderWith(null);
+    expect(within(el).queryByTestId("row-new-events")).toBeNull();
+    expect(el.textContent ?? "").not.toMatch(/\bnew\b/i);
+  });
+
+  it("clause 3: new_events_since_viewed 0 shows no count", async () => {
+    const el = await renderWith(0);
+    expect(within(el).queryByTestId("row-new-events")).toBeNull();
+  });
+});
