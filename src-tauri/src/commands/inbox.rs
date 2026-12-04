@@ -78,6 +78,8 @@ pub struct InboxRow {
     /// null when the PR was never viewed, 0 when viewed and nothing new.
     #[specta(optional)]
     pub new_events_since_viewed: Option<u32>,
+    /// The PR's label names, sorted; empty when it has none.
+    pub labels: Vec<String>,
 }
 
 /// How many PRs each list holds (output only).
@@ -147,6 +149,7 @@ impl TryFrom<inbox::InboxItem> for InboxRow {
             head_sha: None,
             last_viewed_sha: None,
             new_events_since_viewed: None,
+            labels: Vec::new(),
         })
     }
 }
@@ -182,7 +185,7 @@ pub fn inbox_list_with(
         bucket: bucket.into(),
         repo_id: repo_id.map(i64::from),
     };
-    let (items, shas, new_events) = db
+    let (items, shas, new_events, mut labels) = db
         .write(|c| {
             let items = inbox::inbox_list(c, &me, &filter)?;
             let shas = items
@@ -190,7 +193,8 @@ pub fn inbox_list_with(
                 .map(|i| shas_of(c, &i.node_id))
                 .collect::<Result<Vec<_>, _>>()?;
             let new_events = new_events_since_viewed(c)?;
-            Ok((items, shas, new_events))
+            let labels = labels_by_pr(c)?;
+            Ok((items, shas, new_events, labels))
         })
         .map_err(db_err)?;
     items
@@ -201,9 +205,28 @@ pub fn inbox_list_with(
             row.head_sha = head;
             row.last_viewed_sha = viewed;
             row.new_events_since_viewed = new_events.get(&row.node_id).copied();
+            row.labels = labels.remove(&row.node_id).unwrap_or_default();
             Ok(row)
         })
         .collect()
+}
+
+/// Every labelled PR's label names, sorted, in one query. PRs with no
+/// labels are absent.
+fn labels_by_pr(
+    c: &rusqlite::Connection,
+) -> Result<std::collections::HashMap<String, Vec<String>>, DbError> {
+    let mut stmt = c.prepare(
+        "SELECT pl.pr_id, l.name FROM pr_label pl JOIN label l ON l.id = pl.label_id
+         ORDER BY pl.pr_id, l.name",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    for row in rows {
+        let (id, name) = row?;
+        out.entry(id).or_default().push(name);
+    }
+    Ok(out)
 }
 
 /// For every PR that has been viewed, the count of its events after

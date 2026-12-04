@@ -149,6 +149,7 @@ fn row(n: u32) -> InboxRow {
         head_sha: None,
         last_viewed_sha: None,
         new_events_since_viewed: None,
+        labels: vec![],
     }
 }
 
