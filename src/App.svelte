@@ -2,13 +2,16 @@
   // Wires the shell to the backend through the Api wrapper. Everything it
   // shows is derived by the pure functions in lib/status; this file only
   // collects inputs.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import Shell from "./lib/shell/Shell.svelte";
   import StatusScreen from "./lib/status/StatusScreen.svelte";
   import Settings from "./lib/shell/Settings.svelte";
   import OrgPicker from "./lib/orgs/OrgPicker.svelte";
   import Inbox from "./lib/inbox/Inbox.svelte";
+  import Palette from "./lib/palette/Palette.svelte";
   import Mute from "./lib/workspaces/Mute.svelte";
+  import type { InboxRow } from "./lib/bindings";
+  import { inboxWithoutMuted } from "./lib/workspaces/Mute.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
   import { createKeymap } from "./lib/keyboard/keymap";
   import { createQueryStore } from "./lib/stores/query";
@@ -82,6 +85,22 @@
     const changed = names.length !== mutedRepos.length || names.some((n) => !mutedRepos.includes(n));
     mutedRepos = names;
     if (changed) inbox.refresh();
+  }
+  let inboxScreen: { openPr(id: string): boolean } | undefined = $state();
+  /** U30: every PR the inbox has loaded (a PR in two buckets once), minus muted repos. */
+  const paletteRows = $derived.by((): InboxRow[] => {
+    const seen = new Set<string>();
+    const all: InboxRow[] = [];
+    for (const rs of Object.values($inbox.data?.rows ?? {})) {
+      for (const r of rs) if (!seen.has(r.node_id)) (seen.add(r.node_id), all.push(r));
+    }
+    return inboxWithoutMuted(all, mutedRepos, (r) => r.repo_full_name);
+  });
+  /** Enter on a PR in the palette: show the inbox and select that PR in it. */
+  async function paletteOpen(row: InboxRow) {
+    view = "inbox";
+    await tick();
+    inboxScreen?.openPr(row.node_id);
   }
   async function toggleOrg(login: string, on: boolean) {
     const r = await api.setOrgEnabled(login, on);
@@ -290,6 +309,7 @@
       onmuted={setMutedRepos}
     />
     <Inbox
+      bind:this={inboxScreen}
       muted={mutedRepos}
       inbox={$inbox}
       {keymap}
@@ -307,3 +327,4 @@
     />
   {/if}
 </Shell>
+<Palette rows={paletteRows} {keymap} onopen={paletteOpen} />

@@ -162,6 +162,22 @@
     onopen(id);
   }
 
+  /**
+   * Opens a PR by node id in the detail pane and selects its row, as a row
+   * select does (the command palette's Enter, U30). False when the PR is in no
+   * loaded bucket.
+   */
+  export function openPr(id: string): boolean {
+    const all = Object.values(inbox.data?.rows ?? {}).flat();
+    const r = [...rowByKey.values()].find((n) => n.node_id === id) ?? all.find((n) => n.node_id === id);
+    if (!r) return false;
+    selectedId = id;
+    openedId = id;
+    openedSnapshot = r;
+    onopen(id);
+    return true;
+  }
+
   /** A session landing on a PR opens it in the detail pane like a row select. */
   function onsessionselect(id: string) {
     const r = needsMe.find((n) => n.node_id === id);
