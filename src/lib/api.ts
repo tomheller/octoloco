@@ -37,6 +37,11 @@ import {
   type TriggerOutcome,
   type TrayPopoverView_Serialize,
   type UndoToken_Serialize,
+  type ConfiguredCommand,
+  type LaunchError,
+  type WorktreeCommandError,
+  type WorktreeInfo_Serialize,
+  type WorktreeProgress_Deserialize,
   type Workspace,
   type WorkspaceError,
 } from "./bindings";
@@ -125,6 +130,14 @@ export interface Api {
   saveSavedFilter(name: string, queryJson: string): Promise<Result<number, SavedFilterError>>;
   /** Deletes the saved filter with this id from `saved_filter`. */
   removeSavedFilter(id: number): Promise<Result<null, SavedFilterError>>;
+  /** Opens (or reuses) PR `prId`'s worktree; progress arrives on onWorktreeProgress (W4, W9). */
+  openWorktree(prId: string): Promise<Result<WorktreeInfo_Serialize, WorktreeCommandError>>;
+  /** Cancels the open in flight for `prId`; the partial directory is removed (W9). */
+  cancelOpenWorktree(prId: string): Promise<Result<null, never>>;
+  /** Launches the configured editor or terminal in the worktree at `path` (G3). */
+  launchWorktree(path: string, target: ConfiguredCommand): Promise<Result<null, LaunchError>>;
+  /** worktree://progress: one step of an open_worktree. */
+  onWorktreeProgress(cb: (p: WorktreeProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncDone(cb: (d: SyncDone_Deserialize) => void): Promise<Unlisten>;
 }
@@ -159,6 +172,20 @@ const SYNC_STATUS_CODES: readonly SyncStatusError[] = ["Database"];
 const GH_STATUS_CODES: readonly GhStatusReadError[] = ["Database"];
 const LOCAL_REVIEW_CODES: readonly LocalReviewError[] = ["BadPrId", "InvalidNote", "InvalidChecklist", "Database"];
 const DISPOSITION_CODES: readonly DispositionError[] = ["BadPrId", "BadTime", "BadSnapshot", "Database"];
+const LAUNCH_CODES: readonly LaunchError[] = ["EmptyCommand", "InvalidCommand", "SpawnFailed", "Database"];
+const WORKTREE_CODES: readonly WorktreeCommandError[] = [
+  "UnknownPr",
+  "NotCloned",
+  "Layout",
+  "PathTaken",
+  "NotFound",
+  "NotConfirmed",
+  "Dirty",
+  "NotLinked",
+  "Cancelled",
+  "Git",
+  "Database",
+];
 const SETTINGS_CODES: readonly SettingsError[] = ["InvalidEditor", "InvalidTerminal", "Database"];
 export type NotificationsError = "Database";
 const NOTIFICATIONS_CODES: readonly NotificationsError[] = ["Database"];
@@ -216,6 +243,10 @@ export const tauriApi: Api = {
   listSavedFilters: () => call(() => commands.listSavedFilters(), SAVED_FILTER_CODES),
   saveSavedFilter: (name, queryJson) => call(() => commands.saveSavedFilter(name, queryJson), SAVED_FILTER_CODES),
   removeSavedFilter: (id) => call(async () => (await commands.removeSavedFilter(id), null), SAVED_FILTER_CODES),
+  openWorktree: (prId) => call(() => commands.openWorktree(prId), WORKTREE_CODES),
+  cancelOpenWorktree: (prId) => call(async () => (await commands.cancelOpenWorktree(prId), null), []),
+  launchWorktree: (path, target) => call(() => commands.launchWorktree(path, target), LAUNCH_CODES),
+  onWorktreeProgress: (cb) => events.worktreeProgress.listen((e) => cb(e.payload)),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),
   onGhStatus: (cb) => events.ghStatus.listen((e) => cb(e.payload.status)),
