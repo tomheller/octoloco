@@ -1064,6 +1064,8 @@ export type WorkspaceRepo = {
 	repo_id: number,
 	full_name: string,
 	muted: boolean,
+	/**  Whether the repo is ignored (`repo.is_ignored`). */
+	ignored?: boolean,
 };
 
 /**  Why a worktree command failed. Codes only. */

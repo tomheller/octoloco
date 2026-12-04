@@ -74,11 +74,13 @@ fn u32_c2_list_workspace_repos_reports_muted_state() {
                 repo_id: 1,
                 full_name: "acme/api".into(),
                 muted: true,
+                ignored: false,
             },
             WorkspaceRepo {
                 repo_id: 2,
                 full_name: "acme/web".into(),
                 muted: false,
+                ignored: false,
             },
         ]
     );
@@ -105,4 +107,32 @@ fn u32_c3_both_commands_are_exported_in_bindings() {
         assert!(bindings.contains("export type RepoMuteError ="));
     }
     assert_eq!(fresh, committed, "run UPDATE_BINDINGS=1 cargo test");
+}
+
+// --- #260: list_workspace_repos reports each repo's ignored flag ---
+
+fn ignored_of(db: &Db, repo_id: i32) -> bool {
+    list_workspace_repos_with(db, 1)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.repo_id == repo_id)
+        .unwrap()
+        .ignored
+}
+
+#[test]
+fn workspace_repos_ignored_is_true_for_an_ignored_repo() {
+    let t = temp_db("ignored_true");
+    t.db.set_repo_ignored(2, true).unwrap();
+    assert!(ignored_of(&t.db, 2));
+    assert!(!ignored_of(&t.db, 1));
+}
+
+#[test]
+fn workspace_repos_ignored_is_false_for_a_repo_that_is_not_ignored() {
+    let t = temp_db("ignored_false");
+    assert!(!ignored_of(&t.db, 1));
+    t.db.set_repo_ignored(1, true).unwrap();
+    t.db.set_repo_ignored(1, false).unwrap();
+    assert!(!ignored_of(&t.db, 1));
 }

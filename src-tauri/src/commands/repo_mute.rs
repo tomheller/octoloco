@@ -37,6 +37,9 @@ pub struct WorkspaceRepo {
     pub repo_id: i32,
     pub full_name: String,
     pub muted: bool,
+    /// Whether the repo is ignored (`repo.is_ignored`).
+    #[specta(optional)]
+    pub ignored: bool,
 }
 
 pub fn set_repo_muted_with(db: &Db, repo_id: i32, muted: bool) -> Result<(), RepoMuteError> {
@@ -48,12 +51,17 @@ pub fn list_workspace_repos_with(
     workspace_id: i32,
 ) -> Result<Vec<WorkspaceRepo>, RepoMuteError> {
     let rows = map_db(db.workspace_repos(i64::from(workspace_id)))?;
+    let ignored: std::collections::HashSet<i64> = map_db(db.list_ignored_repos())?
+        .into_iter()
+        .map(|r| r.repo_id)
+        .collect();
     rows.into_iter()
         .map(|row| {
             Ok(WorkspaceRepo {
                 repo_id: i32::try_from(row.repo_id).map_err(|_| RepoMuteError::Database)?,
                 full_name: row.full_name,
                 muted: row.is_muted,
+                ignored: ignored.contains(&row.repo_id),
             })
         })
         .collect()
