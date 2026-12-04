@@ -804,15 +804,12 @@ fn u11_bindings_expose_head_sha_and_last_viewed_sha() {
 
 // --- #245: rows carry new_events_since_viewed ---
 
-#[test]
-fn new_events_since_viewed_is_none_unviewed_count_when_viewed_zero_when_quiet() {
-    let t = temp_db("new_events");
+fn seed_viewed_with_events(t: &TempDb, viewed_at: &str) {
     seed(&t.db);
     t.db.write(|c| {
-        // PR 3: viewed at T=10, three later events and one earlier.
         c.execute(
-            "UPDATE pr_local_state SET last_viewed_at = '2026-01-01T10:00:00Z' WHERE pr_id = ?1",
-            [pr_id(3)],
+            "UPDATE pr_local_state SET last_viewed_at = ?2 WHERE pr_id = ?1",
+            rusqlite::params![pr_id(3), viewed_at],
         )?;
         for (i, ts) in [
             "2026-01-01T09:00:00Z",
@@ -831,22 +828,35 @@ fn new_events_since_viewed_is_none_unviewed_count_when_viewed_zero_when_quiet() 
         Ok(())
     })
     .unwrap();
+}
+
+fn new_events_of(t: &TempDb, n: i64) -> Option<u32> {
     let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
-    let three = needs.iter().find(|r| r.node_id == pr_id(3)).unwrap();
-    assert_eq!(three.new_events_since_viewed, Some(3));
+    needs
+        .iter()
+        .find(|r| r.node_id == pr_id(n))
+        .unwrap()
+        .new_events_since_viewed
+}
+
+#[test]
+fn new_events_since_viewed_is_none_for_never_viewed() {
+    let t = temp_db("new_events_none");
+    seed_viewed_with_events(&t, "2026-01-01T10:00:00Z");
     // PR 1 has no local state row: never viewed.
-    let one = needs.iter().find(|r| r.node_id == pr_id(1)).unwrap();
-    assert_eq!(one.new_events_since_viewed, None);
-    // Viewed with nothing newer.
-    t.db.write(|c| {
-        c.execute(
-            "UPDATE pr_local_state SET last_viewed_at = '2026-01-02T00:00:00Z' WHERE pr_id = ?1",
-            [pr_id(3)],
-        )?;
-        Ok(())
-    })
-    .unwrap();
-    let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
-    let three = needs.iter().find(|r| r.node_id == pr_id(3)).unwrap();
-    assert_eq!(three.new_events_since_viewed, Some(0));
+    assert_eq!(new_events_of(&t, 1), None);
+}
+
+#[test]
+fn new_events_since_viewed_counts_three_later_events() {
+    let t = temp_db("new_events_three");
+    seed_viewed_with_events(&t, "2026-01-01T10:00:00Z");
+    assert_eq!(new_events_of(&t, 3), Some(3));
+}
+
+#[test]
+fn new_events_since_viewed_is_zero_when_nothing_newer() {
+    let t = temp_db("new_events_zero");
+    seed_viewed_with_events(&t, "2026-01-02T00:00:00Z");
+    assert_eq!(new_events_of(&t, 3), Some(0));
 }
