@@ -30,7 +30,7 @@ describe("U14 clause 1 (#90): query.ts parses filter tokens", () => {
     ["org with @", "org:@Acme", f({ org: ["acme"] })],
     ["label", "label:bug", f({ label: ["bug"] })],
     ["quoted label with spaces", 'label:"needs review"', f({ label: ["needs review"] })],
-    ["author", "author:TomH", f({ author: ["tomh"] })],
+    ["author", "author:Tosca", f({ author: ["tosca"] })],
     ["reason kebab", "reason:ci-failing", f({ reason: ["CI_FAILING"] })],
     ["reason code", "reason:REVIEW_REQUESTED", f({ reason: ["REVIEW_REQUESTED"] })],
     ["reason snake lower", "reason:merge_conflict", f({ reason: ["MERGE_CONFLICT"] })],
@@ -49,12 +49,12 @@ describe("U14 clause 1 (#90): query.ts parses filter tokens", () => {
   });
 
   it("a mixed query splits into chips and free text, keeping word order", () => {
-    expect(parseQuery('fix repo:acme/api  org:acme label:"needs review" author:tomh reason:ci-failing age:>3d login is:stale')).toEqual({
+    expect(parseQuery('fix repo:acme/api  org:acme label:"needs review" author:tosca reason:ci-failing age:>3d login is:stale')).toEqual({
       text: "fix login",
       repo: ["acme/api"],
       org: ["acme"],
       label: ["needs review"],
-      author: ["tomh"],
+      author: ["tosca"],
       reason: ["CI_FAILING"],
       age: { op: ">", hours: 72 },
       stale: true,
@@ -121,11 +121,11 @@ describe("U14 clause 1 (#90): query.ts parses filter tokens", () => {
   });
 
   it("chips give one labelled chip per filter, in a fixed order", () => {
-    expect(chips(parseQuery("is:stale age:>3d reason:ci-failing author:tomh label:bug org:acme repo:acme/api"))).toEqual([
+    expect(chips(parseQuery("is:stale age:>3d reason:ci-failing author:tosca label:bug org:acme repo:acme/api"))).toEqual([
       { key: "repo", value: "acme/api", label: "repo: acme/api" },
       { key: "org", value: "acme", label: "org: acme" },
       { key: "label", value: "bug", label: "label: bug" },
-      { key: "author", value: "tomh", label: "author: tomh" },
+      { key: "author", value: "tosca", label: "author: tosca" },
       { key: "reason", value: "ci-failing", label: "reason: ci failing" },
       { key: "age", value: ">3d", label: "age >3d" },
       { key: "stale", value: "true", label: "stale only" },
@@ -134,7 +134,7 @@ describe("U14 clause 1 (#90): query.ts parses filter tokens", () => {
 
   it("toQueryText writes text that parses back to the same filters", () => {
     for (const q of [
-      'fix repo:acme/api org:acme label:"needs review" author:tomh reason:ci-failing age:>3d is:stale login',
+      'fix repo:acme/api org:acme label:"needs review" author:tosca reason:ci-failing age:>3d is:stale login',
       "age:<=36h stale:false",
       "age:<2w reason:draft reason:mentioned",
       "",
@@ -147,7 +147,7 @@ describe("U14 clause 1 (#90): query.ts parses filter tokens", () => {
 
 // --- #90 clause 2: filter state serializes to JSON for saved filters ---
 describe("U14 clause 2 (#90): filter state serializes to JSON for saved filters", () => {
-  const q = 'fix repo:acme/api org:acme label:"needs review" author:tomh reason:ci-failing age:>3d is:stale';
+  const q = 'fix repo:acme/api org:acme label:"needs review" author:tosca reason:ci-failing age:>3d is:stale';
 
   it("serializes to versioned JSON with a name and every filter", () => {
     const json = serializeFilters(parseQuery(q), "My CI fires");
@@ -159,7 +159,7 @@ describe("U14 clause 2 (#90): filter state serializes to JSON for saved filters"
         repo: ["acme/api"],
         org: ["acme"],
         label: ["needs review"],
-        author: ["tomh"],
+        author: ["tosca"],
         reason: ["CI_FAILING"],
         age: { op: ">", hours: 72 },
         stale: true,
@@ -195,7 +195,7 @@ describe("U14 clause 2 (#90): filter state serializes to JSON for saved filters"
         repo: ["acme/api", "a/b/c", 5],
         org: ["<script>"],
         label: ['say "hi"', "ok"],
-        author: ["tomh", "TOMH"],
+        author: ["tosca", "TOSCA"],
         reason: ["CI_FAILING", "NOPE"],
         age: { op: "!", hours: 3 },
         stale: "yes",
@@ -204,7 +204,7 @@ describe("U14 clause 2 (#90): filter state serializes to JSON for saved filters"
     });
     expect(deserializeFilters(json)).toEqual({
       name: "",
-      filters: f({ text: "hi", repo: ["acme/api"], label: ["ok"], author: ["tomh"], reason: ["CI_FAILING"] }),
+      filters: f({ text: "hi", repo: ["acme/api"], label: ["ok"], author: ["tosca"], reason: ["CI_FAILING"] }),
     });
   });
 });
