@@ -6,11 +6,18 @@
     selected = null,
     onchange = () => {},
     onselect = () => {},
+    oncreate,
+    onrename,
+    ondelete,
   }: {
     workspaces?: string[];
     selected?: string | null;
     onchange?: (names: string[]) => void;
     onselect?: (name: string | null) => void;
+    /** Stores the change first; resolves to a plain-text error, or null when it was saved. */
+    oncreate?: (name: string) => Promise<string | null>;
+    onrename?: (from: string, to: string) => Promise<string | null>;
+    ondelete?: (name: string) => Promise<string | null>;
   } = $props();
 
   const MAX_NAME = 50;
@@ -35,10 +42,28 @@
     onchange([...next]);
   }
 
-  function create() {
+  let confirming = $state<string | null>(null);
+  let busy = $state(false);
+
+  /** Runs the storing hook (when given); true when the change may be shown. */
+  async function stored(save: (() => Promise<string | null>) | null): Promise<boolean> {
+    if (!save) return true;
+    busy = true;
+    try {
+      const err = await save();
+      if (err) error = err;
+      return err === null;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function create() {
+    if (busy) return;
     const name = clean(draft);
     if (name === "") return (error = "Name the workspace.");
     if (taken(name)) return (error = `"${name}" already exists.`);
+    if (!(await stored(oncreate ? () => oncreate(name) : null))) return;
     commit([...list, name]);
     draft = "";
     error = null;
@@ -50,17 +75,23 @@
     error = null;
   }
 
-  function rename(from: string) {
+  async function rename(from: string) {
+    if (busy) return;
     const name = clean(renameTo);
     if (name === "") return (error = "Name the workspace.");
     if (taken(name, from)) return (error = `"${name}" already exists.`);
+    if (!(await stored(onrename ? () => onrename(from, name) : null))) return;
     commit(list.map((n) => (n === from ? name : n)));
     if (selected === from) onselect(name);
     editing = null;
     error = null;
   }
 
-  function remove(name: string) {
+  async function remove(name: string) {
+    if (busy) return;
+    error = null;
+    if (!(await stored(ondelete ? () => ondelete(name) : null))) return;
+    confirming = null;
     commit(list.filter((n) => n !== name));
     if (selected === name) onselect(null);
   }
@@ -92,7 +123,13 @@
             {name}
           </button>
           <button type="button" onclick={() => startRename(name)}>Rename</button>
-          <button type="button" onclick={() => remove(name)}>Delete</button>
+          {#if confirming === name}
+            <span role="group" aria-label="Confirm delete {name}">Delete {name}?</span>
+            <button type="button" onclick={() => remove(name)}>Confirm delete</button>
+            <button type="button" onclick={() => (confirming = null)}>Keep</button>
+          {:else}
+            <button type="button" onclick={() => (confirming = name)}>Delete</button>
+          {/if}
         {/if}
       </li>
     {/each}

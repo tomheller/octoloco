@@ -70,6 +70,7 @@ export const commands = {
 	createWorkspace: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("create_workspace", { name }, options),
 	renameWorkspace: (id: number, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("rename_workspace", { id, name }, options),
 	deleteWorkspace: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_workspace", { id }, options),
+	setRepoIgnored: (repoId: number, ignored: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_ignored", { repoId, ignored }, options),
 	setRepoMuted: (repoId: number, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_muted", { repoId, muted }, options),
 	listWorkspaceRepos: (workspaceId: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceRepo[]>("list_workspace_repos", { workspaceId }, options),
 	/**
@@ -642,6 +643,9 @@ export type RateSample = {
 
 /**  Why a reminder command failed; never includes a supplied value. */
 export type ReminderError = "BadPrId" | "BadTime" | "Database";
+
+/**  Why the command failed; never includes a supplied value. */
+export type RepoIgnoreError = "UnknownRepo" | "Database";
 
 /**  Why a repo mute command failed; never includes a supplied value. */
 export type RepoMuteError = "UnknownRepo" | "Database";
