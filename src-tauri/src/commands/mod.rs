@@ -1,5 +1,6 @@
 //! `#[tauri::command]` handlers, grouped by area.
 
+pub mod clones;
 pub mod detail;
 pub mod disposition;
 pub mod editor_test;
