@@ -314,6 +314,9 @@
         {#if r.head_sha && r.last_viewed_sha && r.head_sha !== r.last_viewed_sha}
           <span class="activity-marker" data-testid="new-activity-marker">back: new activity</span>
         {/if}
+        {#if item.bucket === "NeedsMe"}
+          <span class="why" data-testid="reason-explanation">{chip.explanation}</span>
+        {/if}
         <span class="sub">
           <span data-testid="row-ref">{r.repo_full_name}#{r.number}</span>
           ·
@@ -497,6 +500,13 @@
     color: var(--attn-fg);
     font: var(--t-chip);
   }
+  .why {
+    font: var(--t-chip);
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .sub {
     font: var(--t-mono);
     color: var(--muted);
@@ -519,6 +529,34 @@
   .tone-neutral { color: var(--muted); }
   .add { color: var(--ok-fg); }
   .del { color: var(--fail-fg); }
+  /* U40: usable down to a 900 px window. Below 1000 px the row sheds its widest
+     parts (the diff size, a long chip label) so the list never scrolls sideways
+     and the detail column keeps its width. */
+  @media (max-width: 1000px) {
+    .inbox {
+      grid-template-columns: minmax(0, 1fr) minmax(260px, 34%);
+    }
+    .pane {
+      padding: 22px var(--s-4) 0;
+      overflow-x: hidden;
+    }
+    .row {
+      grid-template-columns: 112px minmax(0, 1fr) auto;
+      gap: var(--s-2);
+    }
+    .chip {
+      max-width: 112px;
+      overflow: hidden;
+    }
+    .chip span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .add,
+    .del {
+      display: none;
+    }
+  }
   .sr {
     position: absolute;
     width: 1px;

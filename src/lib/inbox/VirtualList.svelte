@@ -187,6 +187,7 @@
   .viewport {
     position: relative;
     overflow-y: auto;
+    overflow-x: hidden;
     background: var(--bg);
     color: var(--text);
     font: var(--t-row);

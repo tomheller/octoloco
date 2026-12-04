@@ -61,7 +61,11 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::disposition::snooze,
             commands::disposition::pin,
             commands::disposition::unpin,
-            commands::disposition::undo
+            commands::disposition::undo,
+            commands::worktree::list_worktrees,
+            commands::worktree::open_worktree,
+            commands::worktree::cancel_open_worktree,
+            commands::worktree::remove_worktree
         ])
         .events(events::app_events())
 }
@@ -170,6 +174,7 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         TokioSleeper,
     ));
     app.manage(Arc::clone(&db));
+    app.manage(commands::worktree::OpenCancels::default());
     app.manage(Arc::clone(&sched));
     tauri::async_runtime::spawn(run_interval(
         sched,
