@@ -10,6 +10,8 @@
   import Inbox from "./lib/inbox/Inbox.svelte";
   import KeymapHelp from "./lib/keyboard/KeymapHelp.svelte";
   import Palette, { type PaletteAction } from "./lib/palette/Palette.svelte";
+  import OpenFlow from "./lib/worktree/OpenFlow.svelte";
+  import { planFor, type OpenPlan } from "./lib/worktree/openFlow";
   import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
   import { firstRunDone, markFirstRunDone } from "./lib/onboarding/firstRun";
   import { commands } from "./lib/bindings";
@@ -190,6 +192,17 @@
     mutedRepos = names;
     if (changed) inbox.refresh();
   }
+
+  /** G3, W8: the worktree flow for the focused row (the w key); null when closed. */
+  let openFlow = $state<{ prId: string; plan: OpenPlan } | null>(null);
+  async function startOpenFlow() {
+    const row = inboxScreen?.focusedPr();
+    if (!row || openFlow) return;
+    const r = await api.getSettings();
+    if (!("ok" in r)) return;
+    const plan = planFor(row.repo_full_name, row.number, r.ok);
+    if (plan) openFlow = { prId: row.node_id, plan };
+  }
   /** The inbox no longer hosts the mute panel (U42), so the stored mutes are read here. */
   async function loadMutedRepos() {
     try {
@@ -199,7 +212,7 @@
       // unknown: the backend inbox view still leaves muted repos out
     }
   }
-  let inboxScreen: { openPr(id: string): boolean } | undefined = $state();
+  let inboxScreen: { openPr(id: string): boolean; focusedPr(): InboxRow | undefined } | undefined = $state();
   /** U30: every PR the inbox has loaded (a PR in two buckets once), minus muted repos. */
   const paletteRows = $derived.by((): InboxRow[] => {
     const seen = new Set<string>();
@@ -384,6 +397,7 @@
     inbox.refresh().catch(() => {});
     const detachKeys = keymap.attach(window);
     const offGoInbox = keymap.register("go.inbox", () => (view = "inbox"));
+    const offOpenWorktree = keymap.register("row.wait", () => void startOpenFlow());
     const offNav = registerNav(keymap);
     const offHelp = keymap.register("help.open", () => (helpOpen = true));
     const offSearch = search.registerKey(keymap);
@@ -402,6 +416,7 @@
       alive = false;
       unlisten.forEach((u) => u());
       offGoInbox();
+      offOpenWorktree();
       offNav();
       offHelp();
       offSearch();
@@ -496,5 +511,14 @@
     />
   {/if}
 </Shell>
+{#if openFlow}
+  <OpenFlow
+    {api}
+    prId={openFlow.prId}
+    plan={openFlow.plan}
+    onready={(info, launch) => void api.launchWorktree(info.path, launch === "terminal" ? "Terminal" : "Editor").catch(() => {})}
+    onclose={() => (openFlow = null)}
+  />
+{/if}
 <Palette rows={paletteRows} {keymap} actions={paletteActions} onopen={paletteOpen} />
 <KeymapHelp rows={keymap.helpRows()} open={helpOpen} onclose={() => (helpOpen = false)} />
