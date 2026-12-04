@@ -94,6 +94,14 @@ export const commands = {
 	unpin: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("unpin", { prId }, options),
 	/**  Undoes an action from its token (database only; never starts gh). */
 	undo: (token: UndoToken_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("undo", { token }, options),
+	/**  Every recorded worktree that still exists. */
+	listWorktrees: (options?: InvokeOptions) => __TAURI_INVOKE<WorktreeInfo_Serialize[]>("list_worktrees", undefined, options),
+	/**  Opens PR `pr_id`'s worktree, emitting `worktree://progress`. */
+	openWorktree: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorktreeInfo_Serialize>("open_worktree", { prId }, options),
+	/**  Cancels the open in flight for `pr_id` (Esc, W9); no-op when none. */
+	cancelOpenWorktree: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_open_worktree", { prId }, options),
+	/**  Removes recorded worktree `id`; `confirmed` must be true (W2). */
+	removeWorktree: (id: number, confirmed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_worktree", { id, confirmed }, options),
 };
 
 /** Events */
@@ -102,6 +110,7 @@ export const events = {
 	orgsRefreshed: makeEvent<OrgsRefreshed_Serialize, OrgsRefreshed_Deserialize>("orgs://refreshed"),
 	syncDone: makeEvent<SyncDone_Serialize, SyncDone_Deserialize>("sync://done"),
 	syncProgress: makeEvent<SyncProgress_Serialize, SyncProgress_Deserialize>("sync://progress"),
+	worktreeProgress: makeEvent<WorktreeProgress_Serialize, WorktreeProgress_Deserialize>("worktree://progress"),
 };
 
 /* Types */
@@ -990,6 +999,84 @@ export type WorkspaceRepo = {
 	full_name: string,
 	muted: boolean,
 };
+
+/**  Why a worktree command failed. Codes only. */
+export type WorktreeCommandError = 
+/**  No pull request with that id is stored. */
+"UnknownPr" | 
+/**  The PR's repo has no local clone mapped. */
+"NotCloned" | 
+/**  The configured root or layout is unusable. */
+"Layout" | 
+/**  Something else already sits at the worktree path. */
+"PathTaken" | 
+/**  No recorded worktree has that id. */
+"NotFound" | 
+/**  Removal was asked for without confirmation (W2). */
+"NotConfirmed" | 
+/**  The worktree has uncommitted or untracked files (W2). */
+"Dirty" | 
+/**  The path is not a linked worktree of its clone under the root. */
+"NotLinked" | 
+/**  The open was cancelled; partial directories are cleaned up (W9). */
+"Cancelled" | 
+/**  git failed or is missing. */
+"Git" | 
+/**  Reading or writing the local database failed. */
+"Database";
+
+/**  One recorded worktree as the UI shows it. */
+export type WorktreeInfo = WorktreeInfo_Serialize | WorktreeInfo_Deserialize;
+
+/**  One recorded worktree as the UI shows it. */
+export type WorktreeInfo_Deserialize = {
+	id: number,
+	pr_id?: string | null,
+	path: string,
+	branch: string,
+	head_sha: string,
+	created_at: string,
+};
+
+/**  One recorded worktree as the UI shows it. */
+export type WorktreeInfo_Serialize = {
+	id: number,
+	pr_id: string | null,
+	path: string,
+	branch: string,
+	head_sha: string,
+	created_at: string,
+};
+
+/**  `worktree://progress`: real-time progress of one `open_worktree`. */
+export type WorktreeProgress = WorktreeProgress_Serialize | WorktreeProgress_Deserialize;
+
+/**  `worktree://progress`: real-time progress of one `open_worktree`. */
+export type WorktreeProgress_Deserialize = {
+	pr_id: string,
+	step: WorktreeStep,
+	path?: string | null,
+	line?: string | null,
+};
+
+/**  `worktree://progress`: real-time progress of one `open_worktree`. */
+export type WorktreeProgress_Serialize = {
+	pr_id: string,
+	step: WorktreeStep,
+	path: string | null,
+	line: string | null,
+};
+
+/**  Which step of opening a worktree a progress event reports. */
+export type WorktreeStep = 
+/**  Fetching `pull/<n>/head` from origin. */
+"Fetching" | 
+/**  `git worktree add` started; `path` is the target. */
+"Started" | 
+/**  A progress line from git; `line` carries it. */
+"Line" | 
+/**  The worktree exists; `path` is where. */
+"Done";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
