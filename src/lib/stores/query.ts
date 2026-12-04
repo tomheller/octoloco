@@ -1,7 +1,7 @@
 // Search query store (U14; #90): the search box text parsed into filter
 // chips for repo, org, label, author, reason, age and stale, plus free text.
 //
-//   repo:acme/api  org:acme  label:"needs review"  author:tomh
+//   repo:acme/api  org:acme  label:"needs review"  author:tosca
 //   reason:ci-failing  age:>3d  age:<12h  is:stale  stale:false  fix login
 //
 // Values may be quoted. A token with an unknown key is free text; a known

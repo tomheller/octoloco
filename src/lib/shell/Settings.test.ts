@@ -93,7 +93,7 @@ describe("U17 settings screen", () => {
 
   it("shows gh authentication and rate limits", async () => {
     await loaded();
-    expect(screen.getByTestId("settings-gh-auth").textContent).toContain("Authenticated as tomh");
+    expect(screen.getByTestId("settings-gh-auth").textContent).toContain("Authenticated as tosca");
     const t = screen.getByTestId("settings-rate-limits");
     expect(t.textContent).toContain("core");
     expect(t.textContent).toContain("4,999");

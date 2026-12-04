@@ -42,11 +42,11 @@ describe("U17 clause 1 (#41): gh panel on screen", () => {
       },
     });
     await openStatus(api);
-    await waitFor(() => expect(screen.getByTestId("gh-title").textContent).toBe("Authenticated as tomh"));
+    await waitFor(() => expect(screen.getByTestId("gh-title").textContent).toBe("Authenticated as tosca"));
     expect(screen.getByTestId("gh-panel").dataset.state).toBe("ok");
     expect(screen.getByTestId("gh-installed").textContent).toBe("yes");
     expect(screen.getByTestId("gh-authenticated").textContent).toBe("yes");
-    expect(screen.getByTestId("gh-user").textContent).toBe("tomh");
+    expect(screen.getByTestId("gh-user").textContent).toBe("tosca");
     expect(within(screen.getByTestId("gh-scopes")).getAllByText(/./).map((e) => e.textContent)).toEqual(["repo", "read:org"]);
 
     const rows = within(screen.getByTestId("rate-limits")).getAllByRole("row").slice(1);
