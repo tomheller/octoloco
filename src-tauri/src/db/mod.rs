@@ -40,6 +40,9 @@ mod repo_mute_tests;
 mod saved_filter_tests;
 pub mod sync_state;
 pub mod viewed;
+pub mod workspace_crud;
+#[cfg(test)]
+mod workspace_crud_tests;
 #[cfg(test)]
 mod write_panic_tests;
 pub mod writers;
@@ -111,6 +114,15 @@ pub enum DbError {
         field: &'static str,
         why: &'static str,
     },
+    /// A workspace field failed its check. Names the field and the rule
+    /// only, never the refused value.
+    #[error("workspace {field} refused: {why}")]
+    InvalidWorkspace {
+        field: &'static str,
+        why: &'static str,
+    },
+    #[error("no workspace with id {0} is stored")]
+    UnknownWorkspace(i64),
     #[error("detail names pull request {0}, which is not stored")]
     UnknownPr(String),
     /// A gh status field failed its check. Names the field and the rule
