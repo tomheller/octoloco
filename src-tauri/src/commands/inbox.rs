@@ -76,6 +76,7 @@ pub struct InboxRow {
     pub last_viewed_sha: Option<String>,
     /// Count of `pr_event` rows after `pr_local_state.last_viewed_at`;
     /// null when the PR was never viewed, 0 when viewed and nothing new.
+    #[specta(optional)]
     pub new_events_since_viewed: Option<u32>,
 }
 
