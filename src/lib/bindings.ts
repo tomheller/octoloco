@@ -109,6 +109,8 @@ export const commands = {
 	cancelOpenWorktree: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_open_worktree", { prId }, options),
 	/**  Removes recorded worktree `id`; `confirmed` must be true (W2). */
 	removeWorktree: (id: number, confirmed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_worktree", { id, confirmed }, options),
+	/**  Opens worktree `path` in the configured editor or terminal. */
+	launchWorktree: (path: string, target: ConfiguredCommand, options?: InvokeOptions) => __TAURI_INVOKE<null>("launch_worktree", { path, target }, options),
 };
 
 /** Events */
@@ -386,6 +388,17 @@ export type InboxTally = {
 	waiting: number,
 	done: number,
 };
+
+/**  Why `launch_worktree` failed. Codes only: never the command or path. */
+export type LaunchError = 
+/**  The configured editor or terminal command is empty; nothing ran. */
+"EmptyCommand" | 
+/**  The command or path holds control characters; nothing ran. */
+"InvalidCommand" | 
+/**  The program could not be started. */
+"SpawnFailed" | 
+/**  Reading the saved settings failed. */
+"Database";
 
 /**
  *  Why a local review command failed. Values supplied by the user are never
