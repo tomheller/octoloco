@@ -86,6 +86,15 @@
     mutedRepos = names;
     if (changed) inbox.refresh();
   }
+  /** The inbox no longer hosts the mute panel (U42), so the stored mutes are read here. */
+  async function loadMutedRepos() {
+    try {
+      const r = await api.listWorkspaceRepos(MUTE_WORKSPACE_ID);
+      if ("ok" in r) setMutedRepos(r.ok.filter((x) => x.muted).map((x) => x.full_name));
+    } catch {
+      // unknown: the backend inbox view still leaves muted repos out
+    }
+  }
   let inboxScreen: { openPr(id: string): boolean } | undefined = $state();
   /** U30: every PR the inbox has loaded (a PR in two buckets once), minus muted repos. */
   const paletteRows = $derived.by((): InboxRow[] => {
@@ -244,6 +253,7 @@
 
   onMount(() => {
     applyTheme(theme);
+    void loadMutedRepos();
     const unlisten: Array<() => void> = [];
     let alive = true;
     const keep = (p: Promise<() => void>) =>
@@ -300,7 +310,7 @@
   savedApi={api}
   query={queryStore}
   applySavedFilter={(json) => {
-    if (queryStore.loadJSON(json) && (view === "status" || view === "settings" || view === "orgs")) view = "inbox";
+    if (queryStore.loadJSON(json) && (view === "status" || view === "settings" || view === "orgs" || view === "workspaces")) view = "inbox";
   }}
 >
   {#if view === "status"}
@@ -318,7 +328,7 @@
     <Settings {api} {gh} {ghPhase} {formatTime} />
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
-  {:else}
+  {:else if view === "workspaces"}
     <Mute
       {api}
       workspaceId={MUTE_WORKSPACE_ID}
@@ -327,6 +337,7 @@
       ontoggle={toggleOrg}
       onmuted={setMutedRepos}
     />
+  {:else}
     <Inbox
       bind:this={inboxScreen}
       muted={mutedRepos}
