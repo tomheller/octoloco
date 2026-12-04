@@ -120,7 +120,9 @@ describe("keymap help wiring: navigation keys in the app", () => {
     const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
     const ids = within(dialog).getAllByRole("listitem").map((li) => li.getAttribute("data-binding"));
     expect(ids).toEqual(expect.arrayContaining(["go.waiting", "tab.next", "tab.prev", "disposition.undo"]));
-    expect(ids.some((id) => id?.startsWith("row.") || id?.startsWith("go.workspace."))).toBe(false);
+    // row.wait (w: open in worktree) is wired deliberately; the other row keys are not.
+    expect(ids).toContain("row.wait");
+    expect(ids.some((id) => (id?.startsWith("row.") && id !== "row.wait") || id?.startsWith("go.workspace."))).toBe(false);
   });
 });
 
