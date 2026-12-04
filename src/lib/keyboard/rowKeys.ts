@@ -10,7 +10,7 @@ export const ROW_BINDINGS: readonly Binding[] = [
   { id: "row.snooze", keys: [{ key: "s" }], description: "Snooze" },
   { id: "row.pin", keys: [{ key: "p" }], description: "Pin" },
   { id: "row.open", keys: [{ key: "o" }], description: "Open in browser" },
-  { id: "row.wait", keys: [{ key: "w" }], description: "Move to Waiting" },
+  { id: "row.wait", keys: [{ key: "w" }], description: "Open in worktree" },
   { id: "row.select", keys: [{ key: "x" }], description: "Toggle selection" },
   { id: "go.waiting", keys: [{ key: "g" }, { key: "w" }], description: "Go to Waiting" },
   { id: "tab.prev", keys: [{ key: "[" }], description: "Previous tab" },

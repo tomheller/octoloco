@@ -178,6 +178,12 @@
     return true;
   }
 
+  /** The PR the list's focus is on (selection follows focus), for row keys; undefined when none. */
+  export function focusedPr(): InboxRow | undefined {
+    if (selectedId === null) return undefined;
+    return Object.values(inbox.data?.rows ?? {}).flat().find((n) => n.node_id === selectedId);
+  }
+
   /** A session landing on a PR opens it in the detail pane like a row select. */
   function onsessionselect(id: string) {
     const r = needsMe.find((n) => n.node_id === id);

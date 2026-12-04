@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize } from "../bindings";
+import type { Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -92,6 +92,11 @@ export interface MockApi extends Api {
   saveSavedFilterImpl: (name: string, queryJson: string) => Promise<{ ok: number } | { error: SavedFilterError | "Unknown" }>;
   /** Override to fail remove_saved_filter; the default deletes from savedFilters. */
   removeSavedFilterImpl: (id: number) => Promise<{ ok: null } | { error: SavedFilterError | "Unknown" }>;
+  /** Override to control open_worktree; the default resolves with a worktree at path "/wt/<pr id>". */
+  openWorktreeImpl: (prId: string) => Promise<{ ok: WorktreeInfo_Serialize } | { error: WorktreeCommandError | "Unknown" }>;
+  openWorktreeCalls: string[];
+  cancelOpenWorktreeCalls: string[];
+  emitWorktreeProgress(p: WorktreeProgress_Deserialize): void;
   gh: GhR;
   status: SsR;
   /** What refresh() resolves to; replace with a function to control timing. */
@@ -180,6 +185,7 @@ export function mockApi(
   const progressCbs: Array<(p: SyncProgress_Deserialize) => void> = [];
   const doneCbs: Array<(d: SyncDone_Deserialize) => void> = [];
   const ghCbs: Array<(s: StoredGhStatus_Deserialize) => void> = [];
+  const worktreeCbs: Array<(p: WorktreeProgress_Deserialize) => void> = [];
   const orgsCbs: Array<(r: OrgsRefreshed_Deserialize) => void> = [];
   const m: MockApi = {
     gh,
@@ -416,6 +422,24 @@ export function mockApi(
       m.calls.refresh++;
       return m.refreshImpl();
     },
+    openWorktreeCalls: [],
+    cancelOpenWorktreeCalls: [],
+    openWorktreeImpl: async (prId) => ({
+      ok: { id: 1, pr_id: prId, path: `/wt/${prId}`, branch: "octoloco/pr-1", head_sha: "abc", created_at: CHECKED_AT },
+    }),
+    async openWorktree(prId) {
+      m.openWorktreeCalls.push(prId);
+      return m.openWorktreeImpl(prId);
+    },
+    async cancelOpenWorktree(prId) {
+      m.cancelOpenWorktreeCalls.push(prId);
+      return { ok: null };
+    },
+    async onWorktreeProgress(cb) {
+      worktreeCbs.push(cb);
+      return () => worktreeCbs.splice(worktreeCbs.indexOf(cb), 1);
+    },
+    emitWorktreeProgress: (p) => worktreeCbs.forEach((cb) => cb(p)),
     async onSyncProgress(cb) {
       progressCbs.push(cb);
       return () => progressCbs.splice(progressCbs.indexOf(cb), 1);
