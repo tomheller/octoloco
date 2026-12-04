@@ -125,3 +125,50 @@ describe("keymap help wiring: navigation keys in the app", () => {
     expect(ids.some((id) => (id?.startsWith("row.") && id !== "row.wait") || id?.startsWith("go.workspace."))).toBe(false);
   });
 });
+
+describe("workspaces crud wiring: the Workspaces view in the app", () => {
+  async function openWorkspaces(seed: { id: number; name: string }[] = []) {
+    await ready();
+    apiRef.workspaces = seed;
+    await fireEvent.keyDown(window, { key: "g" });
+    await fireEvent.keyDown(window, { key: "i" });
+    await fireEvent.click(screen.getByRole("button", { name: /Workspaces/ }));
+    await screen.findByRole("heading", { name: "Workspaces" });
+  }
+
+  it("creating a workspace calls create_workspace and lists it", async () => {
+    await openWorkspaces();
+    await fireEvent.input(screen.getByLabelText("New workspace"), { target: { value: "Api" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(apiRef.createWorkspaceCalls).toEqual(["Api"]));
+    expect(await screen.findByRole("button", { name: "Api" })).toBeTruthy();
+    expect(apiRef.workspaces.map((w) => w.name)).toEqual(["Api"]);
+  });
+
+  it("renaming a workspace calls rename_workspace", async () => {
+    await openWorkspaces([{ id: 7, name: "Api" }]);
+    await fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    await fireEvent.input(screen.getByLabelText("Rename Api"), { target: { value: "Core" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() => expect(apiRef.renameWorkspaceCalls).toEqual([[7, "Core"]]));
+    expect(await screen.findByRole("button", { name: "Core" })).toBeTruthy();
+  });
+
+  it("deleting a workspace asks to confirm, then calls delete_workspace", async () => {
+    await openWorkspaces([{ id: 7, name: "Api" }]);
+    await fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(apiRef.deleteWorkspaceCalls).toEqual([]);
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    await waitFor(() => expect(apiRef.deleteWorkspaceCalls).toEqual([7]));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Api" })).toBeNull());
+  });
+
+  it("a refused name shows plain text and lists nothing", async () => {
+    await openWorkspaces();
+    apiRef.createWorkspace = async () => ({ error: "InvalidName" });
+    await fireEvent.input(screen.getByLabelText("New workspace"), { target: { value: "Api" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("already used");
+    expect(screen.queryByRole("button", { name: "Api" })).toBeNull();
+  });
+});

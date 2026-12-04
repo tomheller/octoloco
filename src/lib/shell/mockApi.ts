@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand } from "../bindings";
+import type { Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -99,6 +99,11 @@ export interface MockApi extends Api {
   launchWorktreeCalls: Array<[string, ConfiguredCommand]>;
   cancelOpenWorktreeCalls: string[];
   emitWorktreeProgress(p: WorktreeProgress_Deserialize): void;
+  /** Workspaces stored by this mock; create, rename and delete change it. */
+  workspaces: Workspace[];
+  createWorkspaceCalls: string[];
+  renameWorkspaceCalls: Array<[number, string]>;
+  deleteWorkspaceCalls: number[];
   gh: GhR;
   status: SsR;
   /** What refresh() resolves to; replace with a function to control timing. */
@@ -447,6 +452,33 @@ export function mockApi(
       return () => worktreeCbs.splice(worktreeCbs.indexOf(cb), 1);
     },
     emitWorktreeProgress: (p) => worktreeCbs.forEach((cb) => cb(p)),
+    workspaces: [],
+    createWorkspaceCalls: [],
+    renameWorkspaceCalls: [],
+    deleteWorkspaceCalls: [],
+    async listWorkspaces() {
+      return { ok: m.workspaces.map((w) => ({ ...w })) };
+    },
+    async createWorkspace(name) {
+      m.createWorkspaceCalls.push(name);
+      if (m.workspaces.some((w) => w.name.toLowerCase() === name.toLowerCase())) return { error: "InvalidName" as WorkspaceError };
+      const id = Math.max(0, ...m.workspaces.map((w) => w.id)) + 1;
+      m.workspaces.push({ id, name });
+      return { ok: id };
+    },
+    async renameWorkspace(id, name) {
+      m.renameWorkspaceCalls.push([id, name]);
+      const w = m.workspaces.find((x) => x.id === id);
+      if (!w) return { error: "UnknownWorkspace" as WorkspaceError };
+      w.name = name;
+      return { ok: null };
+    },
+    async deleteWorkspace(id) {
+      m.deleteWorkspaceCalls.push(id);
+      if (!m.workspaces.some((x) => x.id === id)) return { error: "UnknownWorkspace" as WorkspaceError };
+      m.workspaces = m.workspaces.filter((x) => x.id !== id);
+      return { ok: null };
+    },
     async onSyncProgress(cb) {
       progressCbs.push(cb);
       return () => progressCbs.splice(progressCbs.indexOf(cb), 1);

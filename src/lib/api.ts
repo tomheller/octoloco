@@ -41,6 +41,8 @@ import {
   type WorktreeCommandError,
   type WorktreeInfo_Serialize,
   type WorktreeProgress_Deserialize,
+  type Workspace,
+  type WorkspaceError,
 } from "./bindings";
 
 export type Result<T, E> = { ok: T } | { error: E | "Unknown" };
@@ -70,6 +72,12 @@ export interface Api {
   /** Enables or disables syncing of one stored org. */
   setOrgEnabled(login: string, enabled: boolean): Promise<Result<null, OrgsError>>;
   /** A workspace's repos with their stored mute (never starts gh). */
+  /** Every workspace, from the local database. */
+  listWorkspaces(): Promise<Result<Workspace[], WorkspaceError>>;
+  /** Creates a workspace; returns its id. */
+  createWorkspace(name: string): Promise<Result<number, WorkspaceError>>;
+  renameWorkspace(id: number, name: string): Promise<Result<null, WorkspaceError>>;
+  deleteWorkspace(id: number): Promise<Result<null, WorkspaceError>>;
   listWorkspaceRepos(workspaceId: number): Promise<Result<WorkspaceRepo[], RepoMuteError>>;
   /** Stores a repo's mute flag (repo.is_muted); the inbox view then leaves its rows out. */
   setRepoMuted(repoId: number, muted: boolean): Promise<Result<null, RepoMuteError>>;
@@ -153,6 +161,7 @@ const ORGS_CODES: readonly OrgsError[] = [
   "AmbiguousOrg",
   "Database",
 ];
+const WORKSPACE_CODES: readonly WorkspaceError[] = ["InvalidName", "UnknownWorkspace", "Database"];
 const REPO_MUTE_CODES: readonly RepoMuteError[] = ["UnknownRepo", "Database"];
 export const INBOX_CODES: readonly InboxError[] = ["MissingMe", "Database"];
 export const DETAIL_CODES: readonly DetailError[] = ["NotFound", "Database"];
@@ -201,6 +210,10 @@ export const tauriApi: Api = {
   listOrgs: () => call(() => commands.listOrgs(), ORGS_CODES),
   refreshOrgs: () => call(() => commands.refreshOrgs(), ORGS_CODES),
   setOrgEnabled: (login, enabled) => call(() => commands.setOrgEnabled(login, enabled), ORGS_CODES),
+  listWorkspaces: () => call(() => commands.listWorkspaces(), WORKSPACE_CODES),
+  createWorkspace: (name) => call(() => commands.createWorkspace(name), WORKSPACE_CODES),
+  renameWorkspace: (id, name) => call(() => commands.renameWorkspace(id, name), WORKSPACE_CODES),
+  deleteWorkspace: (id) => call(() => commands.deleteWorkspace(id), WORKSPACE_CODES),
   listWorkspaceRepos: (workspaceId) => call(() => commands.listWorkspaceRepos(workspaceId), REPO_MUTE_CODES),
   setRepoMuted: (repoId, muted) => call(async () => (await commands.setRepoMuted(repoId, muted), null), REPO_MUTE_CODES),
   inboxList: (bucket, repoId) => call(() => commands.inboxList(bucket, repoId), INBOX_CODES),

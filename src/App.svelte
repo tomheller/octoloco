@@ -15,6 +15,8 @@
   import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
   import { firstRunDone, markFirstRunDone } from "./lib/onboarding/firstRun";
   import { commands } from "./lib/bindings";
+  import Workspaces from "./lib/workspaces/Workspaces.svelte";
+  import type { Workspace, WorkspaceError } from "./lib/bindings";
   import Mute from "./lib/workspaces/Mute.svelte";
   import type { InboxRow } from "./lib/bindings";
   import { inboxWithoutMuted } from "./lib/workspaces/Mute.svelte";
@@ -151,6 +153,36 @@
   const search = createSearchChips(queryStore);
 
   const orgView = $derived(orgListView(orgs));
+  /** U15: stored workspaces; the Workspaces view creates, renames and deletes them. */
+  let workspaceList = $state<Workspace[]>([]);
+  async function loadWorkspaces() {
+    const r = await api.listWorkspaces();
+    if ("ok" in r) {
+      workspaceList = r.ok;
+      workspacesLoaded = true;
+    }
+  }
+  let workspacesLoaded = $state(false);
+  // Read the stored list each time the view opens; the view takes it as its start.
+  $effect(() => {
+    if (view === "workspaces") {
+      workspacesLoaded = false;
+      void loadWorkspaces();
+    }
+  });
+  const WORKSPACE_ERRORS: Record<WorkspaceError | "Unknown", string> = {
+    InvalidName: "That name is empty, too long or already used.",
+    UnknownWorkspace: "That workspace no longer exists.",
+    Database: "The workspace could not be saved. Try again.",
+    Unknown: "The workspace could not be saved. Try again.",
+  };
+  async function saveWorkspace(run: () => Promise<{ ok: unknown } | { error: WorkspaceError | "Unknown" }>): Promise<string | null> {
+    const r = await run();
+    if ("error" in r) return WORKSPACE_ERRORS[r.error];
+    await loadWorkspaces();
+    return null;
+  }
+  const workspaceId = (name: string) => workspaceList.find((w) => w.name === name)?.id;
   /** U32: the workspace the Mute panel mutes in (the one list_workspace_repos reads). */
   const MUTE_WORKSPACE_ID = 1;
   /** U32: muted repo names as the backend stores them; the inbox leaves their rows out. */
@@ -435,6 +467,20 @@
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else if view === "workspaces"}
+    {#if workspacesLoaded}
+    <Workspaces
+      workspaces={workspaceList.map((w) => w.name)}
+      oncreate={(name) => saveWorkspace(() => api.createWorkspace(name))}
+      onrename={(from, to) => {
+        const id = workspaceId(from);
+        return id === undefined ? Promise.resolve(WORKSPACE_ERRORS.UnknownWorkspace) : saveWorkspace(() => api.renameWorkspace(id, to));
+      }}
+      ondelete={(name) => {
+        const id = workspaceId(name);
+        return id === undefined ? Promise.resolve(WORKSPACE_ERRORS.UnknownWorkspace) : saveWorkspace(() => api.deleteWorkspace(id));
+      }}
+    />
+    {/if}
     <Mute
       {api}
       workspaceId={MUTE_WORKSPACE_ID}
