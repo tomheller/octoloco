@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../App.svelte";
 import type { Bucket, InboxError, InboxRow_Serialize, InboxTally } from "../bindings";
 import { createKeymap } from "../keyboard/keymap";
-import { mockApi, type MockApi } from "../shell/mockApi";
+import { GH_OK, mockApi, type MockApi } from "../shell/mockApi";
 import { inboxRow } from "./fixtures";
 import Inbox from "./Inbox.svelte";
 import { createInboxScreen, type InboxScreenState } from "./screen";
@@ -323,7 +323,7 @@ describe("U1 clause 3 (#73): InboxError codes as code-based messages; loading an
     const banner = await screen.findByTestId("inbox-error");
     expect(banner.dataset.code).toBe("Database");
     expect(banner.textContent).toMatch(/Couldn't read the local database/);
-    expect(banner.textContent).toMatch(/Code: Database/);
+    expect(banner.textContent).not.toMatch(/Code:/);
     // Last good data still on screen.
     expect(optionKeys()).toEqual([rowKey("NeedsMe", "PR_A"), rowKey("NeedsMe", "PR_P"), rowKey("Pinned", "PR_P")]);
     expect(screen.getByTestId("inbox-headline").textContent?.replace(/\s+/g, " ").trim()).toBe("5 left");
@@ -411,5 +411,73 @@ describe("U3 (#73): inbox mounted in the shell", () => {
     render(Inbox, { inbox: store.state, now: NOW, viewportHeight: 600 });
     const a = options().find((o) => o.dataset.key === rowKey("NeedsMe", "PR_A"))!;
     expect(within(a).getByTestId("row-age").textContent).toBe("3h");
+  });
+});
+
+describe("U42: muting lives in the Workspaces view", () => {
+  it("clause 1: the inbox renders no mute panel on load", async () => {
+    const api = seeded();
+    api.workspaceRepos = [{ repo_id: 1, full_name: "acme/app", muted: false }];
+    await renderApp(api);
+    expect(screen.queryByLabelText("Mute acme/app")).toBeNull();
+    expect(document.querySelector(".workspace-mute")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Repos and orgs" })).toBeNull();
+    // the panel is one click away in the Workspaces view
+    await fireEvent.click(screen.getByRole("button", { name: /Workspaces/ }));
+    expect(await screen.findByLabelText("Mute acme/app")).toBeTruthy();
+  });
+
+  it("clause 2: the inbox shows no mute error on load, even when reading mutes fails", async () => {
+    const api = seeded();
+    api.listWorkspaceRepos = async () => ({ error: "Database" });
+    await renderApp(api);
+    expect(screen.queryByText(/Couldn't save the repo mute/)).toBeNull();
+    expect(document.querySelector('[role="alert"].workspace-mute, .workspace-mute [role="alert"]')).toBeNull();
+  });
+});
+
+// --- U41, U19: plain-language load errors ---
+describe("U41: plain error sentences", () => {
+  const errState = (error: "Unknown" | "Database" | "MissingMe"): InboxScreenState => ({ status: "error", data: null, error });
+  const shown = () => screen.getByTestId("inbox-error");
+
+  it("plain error: offline shows an offline sentence with no code", () => {
+    render(Inbox, { inbox: errState("Unknown"), now: Date.now(), online: false });
+    expect(shown().textContent).toMatch(/offline/i);
+    expect(shown().textContent).not.toMatch(/Code:|Unknown/);
+  });
+
+  it("plain error: rate limited shows a rate-limit sentence with no code", () => {
+    render(Inbox, { inbox: errState("Unknown"), now: Date.now(), online: true, rateLimited: true });
+    expect(shown().textContent).toMatch(/rate limit/i);
+    expect(shown().textContent).not.toMatch(/Code:|Unknown/);
+  });
+
+  it("plain error: unknown shows a generic sentence with no 'Code:' text", () => {
+    render(Inbox, { inbox: errState("Unknown"), now: Date.now(), online: true });
+    expect(shown().textContent).toMatch(/Something went wrong/);
+    expect(shown().textContent).not.toMatch(/Code:/);
+  });
+
+  async function appWithLoadError(api: MockApi) {
+    api.inboxListImpl = async () => ({ error: "Unknown" as InboxError });
+    render(App, { api });
+    return await screen.findByTestId("inbox-error");
+  }
+
+  it("plain error: in the app, remaining 0 in the gh status shows the rate-limit sentence", async () => {
+    const api = seeded();
+    const ok = { ...GH_OK, rate_limits: [{ resource: "graphql", remaining: 0, limit: 5000, reset: 4_102_444_800 }] };
+    api.gh = { ok };
+    const banner = await appWithLoadError(api);
+    await waitFor(() => expect(banner.textContent).toMatch(/rate limit/i));
+    expect(banner.textContent).not.toMatch(/Code:/);
+  });
+
+  it("plain error: in the app, offline shows the offline sentence", async () => {
+    const spy = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+    const banner = await appWithLoadError(seeded());
+    expect(banner.textContent).toMatch(/offline/i);
+    spy.mockRestore();
   });
 });

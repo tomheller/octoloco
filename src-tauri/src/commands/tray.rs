@@ -99,6 +99,18 @@ fn label(r: &InboxRow) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// The Needs-me `rows`, most urgent first (then most recently updated).
+pub fn top_needs_me(rows: &[InboxRow]) -> Vec<&InboxRow> {
+    let mut top: Vec<&InboxRow> = rows.iter().filter(|r| r.bucket == "NEEDS_ME").collect();
+    top.sort_by(|a, b| {
+        b.urgency
+            .cmp(&a.urgency)
+            .then_with(|| b.remote_updated_at.cmp(&a.remote_updated_at))
+            .then_with(|| a.node_id.cmp(&b.node_id))
+    });
+    top
+}
+
 /// The tray for `counts` and the Needs-me `rows`: the count in the tooltip
 /// and at most [`MAX_ENTRIES`] entries, most urgent first (then most
 /// recently updated). Zero Needs-me is the idle icon with no entries.
@@ -107,13 +119,7 @@ pub fn tray_model(counts: &InboxTally, rows: &[InboxRow]) -> TrayModel {
     if n == 0 {
         return idle_model();
     }
-    let mut top: Vec<&InboxRow> = rows.iter().filter(|r| r.bucket == "NEEDS_ME").collect();
-    top.sort_by(|a, b| {
-        b.urgency
-            .cmp(&a.urgency)
-            .then_with(|| b.remote_updated_at.cmp(&a.remote_updated_at))
-            .then_with(|| a.node_id.cmp(&b.node_id))
-    });
+    let top = top_needs_me(rows);
     TrayModel {
         icon: TrayIconKind::Attention,
         tooltip: if n == 1 {
@@ -269,7 +275,20 @@ pub fn start_tray(app: &tauri::App, db: &Db) -> tauri::Result<Arc<dyn TrayPort>>
     let tray = tauri::tray::TrayIconBuilder::with_id("main")
         .icon(tauri::image::Image::from_bytes(IDLE_ICON)?)
         .tooltip(idle_model().tooltip)
-        .show_menu_on_left_click(true)
+        // N9: a left click opens the popover window; the menu stays on right click.
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
+                super::tray_popover::on_tray_click(&super::tray_popover::TauriPopover {
+                    app: tray.app_handle().clone(),
+                });
+            }
+        })
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .build(app)?;
     let port: Arc<dyn TrayPort> = Arc::new(TauriTray {

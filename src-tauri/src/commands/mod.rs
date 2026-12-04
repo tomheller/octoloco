@@ -18,6 +18,7 @@ mod notify_sound_tests;
 pub mod orgs;
 pub mod ping;
 pub mod reminders;
+pub mod repo_ignore;
 pub mod repo_mute;
 pub mod retention;
 pub mod retention_schedule;
@@ -30,8 +31,10 @@ pub mod settings;
 pub mod sync;
 pub mod sync_status;
 pub mod tray;
+pub mod tray_popover;
 pub mod triggers;
 pub mod viewed;
+pub mod workspace;
 pub mod worktree;
 
 #[cfg(test)]
