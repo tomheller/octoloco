@@ -212,6 +212,13 @@
       aria-current={view === "orgs" ? "page" : undefined}
       onclick={() => onNavigate("orgs")}
     ><Icon name="users" />Choose orgs…</button>
+    <button
+      type="button"
+      class="item choose"
+      class:current={view === "workspaces"}
+      aria-current={view === "workspaces" ? "page" : undefined}
+      onclick={() => onNavigate("workspaces")}
+    ><Icon name="users" />Workspaces</button>
   </div>
   <div class="group bottom">
     <a
