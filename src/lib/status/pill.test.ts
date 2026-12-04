@@ -11,7 +11,7 @@ const okGh = (over: Record<string, unknown> = {}) => ({
   ok: {
     installed: true,
     authenticated: true,
-    user: "tomh",
+    user: "tosca",
     scopes: ["repo", "read:org"],
     has_read_org: true,
     rate_limits: [
