@@ -2,8 +2,8 @@
 import "../design/tokens.css";
 import "./app.css";
 import { mount } from "svelte";
-import App from "./App.svelte";
+import Root from "./Root.svelte";
 
-const app = mount(App, { target: document.getElementById("app")! });
+const app = mount(Root, { target: document.getElementById("app")! });
 
 export default app;
