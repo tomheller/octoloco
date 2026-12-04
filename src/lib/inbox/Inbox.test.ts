@@ -323,7 +323,7 @@ describe("U1 clause 3 (#73): InboxError codes as code-based messages; loading an
     const banner = await screen.findByTestId("inbox-error");
     expect(banner.dataset.code).toBe("Database");
     expect(banner.textContent).toMatch(/Couldn't read the local database/);
-    expect(banner.textContent).toMatch(/Code: Database/);
+    expect(banner.textContent).not.toMatch(/Code:/);
     // Last good data still on screen.
     expect(optionKeys()).toEqual([rowKey("NeedsMe", "PR_A"), rowKey("NeedsMe", "PR_P"), rowKey("Pinned", "PR_P")]);
     expect(screen.getByTestId("inbox-headline").textContent?.replace(/\s+/g, " ").trim()).toBe("5 left");
@@ -433,5 +433,29 @@ describe("U42: muting lives in the Workspaces view", () => {
     await renderApp(api);
     expect(screen.queryByText(/Couldn't save the repo mute/)).toBeNull();
     expect(document.querySelector('[role="alert"].workspace-mute, .workspace-mute [role="alert"]')).toBeNull();
+  });
+});
+
+// --- U41, U19: plain-language load errors ---
+describe("U41: plain error sentences", () => {
+  const errState = (error: "Unknown" | "Database" | "MissingMe"): InboxScreenState => ({ status: "error", data: null, error });
+  const shown = () => screen.getByTestId("inbox-error");
+
+  it("plain error: offline shows an offline sentence with no code", () => {
+    render(Inbox, { inbox: errState("Unknown"), now: Date.now(), online: false });
+    expect(shown().textContent).toMatch(/offline/i);
+    expect(shown().textContent).not.toMatch(/Code:|Unknown/);
+  });
+
+  it("plain error: rate limited shows a rate-limit sentence with no code", () => {
+    render(Inbox, { inbox: errState("Unknown"), now: Date.now(), online: true, rateLimited: true });
+    expect(shown().textContent).toMatch(/rate limit/i);
+    expect(shown().textContent).not.toMatch(/Code:|Unknown/);
+  });
+
+  it("plain error: unknown shows a generic sentence with no 'Code:' text", () => {
+    render(Inbox, { inbox: errState("Unknown"), now: Date.now(), online: true });
+    expect(shown().textContent).toMatch(/Something went wrong/);
+    expect(shown().textContent).not.toMatch(/Code:/);
   });
 });
