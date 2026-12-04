@@ -28,7 +28,7 @@
   import InboxDetail from "./InboxDetail.svelte";
   import ReviewSession from "./ReviewSession.svelte";
   import VirtualList from "./VirtualList.svelte";
-  import { ciGlyph, diffParts, formatAge, reviewGlyph } from "./rowMeta";
+  import { ciGlyph, diffParts, formatAge, newEventsLabel, reviewGlyph } from "./rowMeta";
   import { inboxErrorMessage, type InboxScreenState } from "./screen";
   import { inboxViewModel } from "./viewModel";
   import { inboxItems, sectionKey, type InboxItem, type VirtualItem } from "./virtual";
@@ -312,6 +312,7 @@
     {@const ci = ciGlyph(r.ci_state)}
     {@const rv = reviewGlyph(r.review_decision)}
     {@const diff = diffParts(r.additions, r.deletions)}
+    {@const fresh = newEventsLabel(r.new_events_since_viewed)}
     <div class="row" data-testid="inbox-row" data-bucket={item.bucket} data-id={r.node_id}>
       <span
         class="chip"
@@ -348,6 +349,7 @@
             <Icon name={rv.icon} size={14} /><span class="sr">{rv.label}</span>
           </span>
         {/if}
+        {#if fresh}<span class="fresh" data-testid="row-new-events">{fresh}</span>{/if}
         {#if diff.add !== null}<span class="add" data-testid="row-add">{diff.add}</span>{/if}
         {#if diff.del !== null}<span class="del" data-testid="row-del">{diff.del}</span>{/if}
         <time datetime={r.remote_updated_at} data-testid="row-age">{formatAge(r.remote_updated_at, now)}</time>
@@ -357,6 +359,7 @@
 {/snippet}
 
 <style>
+  .fresh { font: var(--t-label); font-weight: 600; color: var(--text); }
   .inbox {
     height: 100%;
     display: grid;
