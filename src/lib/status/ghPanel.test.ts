@@ -9,7 +9,7 @@ const status = (over: Record<string, unknown> = {}) => ({
   ok: {
     installed: true,
     authenticated: true,
-    user: "tomh",
+    user: "tosca",
     scopes: ["repo", "read:org", "gist"],
     has_read_org: true,
     rate_limits: [
@@ -26,10 +26,10 @@ describe("U17 clause 1 (#41): the gh panel shows every gh fact", () => {
   it("ok status lists installed, authenticated, user, scopes and per-resource limits", () => {
     const p = run({ result: status() });
     expect(p.state).toBe("ok");
-    expect(p.title).toBe("Authenticated as tomh");
+    expect(p.title).toBe("Authenticated as tosca");
     expect(p.installed).toBe(true);
     expect(p.authenticated).toBe(true);
-    expect(p.user).toBe("tomh");
+    expect(p.user).toBe("tosca");
     expect(p.scopes).toEqual(["repo", "read:org", "gist"]);
     expect(p.missingScopes).toEqual([]);
     expect(p.limits).toEqual([
@@ -54,7 +54,7 @@ describe("U17 clause 1 (#41): distinct panel states", () => {
     ["failed: Network", { result: { error: "Network" } }, "failed", "Couldn't check gh"],
     ["failed: RateLimited", { result: { error: "RateLimited" } }, "failed", "Couldn't check gh"],
     ["failed: Unknown", { result: { error: "Unknown" } }, "failed", "Couldn't check gh"],
-    ["loading with an old result keeps the result", { phase: "loading", result: status() }, "ok", "Authenticated as tomh"],
+    ["loading with an old result keeps the result", { phase: "loading", result: status() }, "ok", "Authenticated as tosca"],
   ];
   it.each(table)("%s", (_n, input, state, title) => {
     const p = run(input);
