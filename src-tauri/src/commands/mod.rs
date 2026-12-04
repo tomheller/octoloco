@@ -33,6 +33,7 @@ pub mod tray;
 pub mod tray_popover;
 pub mod triggers;
 pub mod viewed;
+pub mod workspace;
 pub mod worktree;
 
 #[cfg(test)]

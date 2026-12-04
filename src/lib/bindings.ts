@@ -66,6 +66,10 @@ export const commands = {
 	scanClones: (options?: InvokeOptions) => __TAURI_INVOKE<ScanSummary>("scan_clones", undefined, options),
 	setRepoLocalPath: (repoId: number, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_local_path", { repoId, path }, options),
 	trayPopoverView: (options?: InvokeOptions) => __TAURI_INVOKE<TrayPopoverView_Serialize>("tray_popover_view", undefined, options),
+	listWorkspaces: (options?: InvokeOptions) => __TAURI_INVOKE<Workspace[]>("list_workspaces", undefined, options),
+	createWorkspace: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("create_workspace", { name }, options),
+	renameWorkspace: (id: number, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("rename_workspace", { id, name }, options),
+	deleteWorkspace: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_workspace", { id }, options),
 	setRepoMuted: (repoId: number, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_muted", { repoId, muted }, options),
 	listWorkspaceRepos: (workspaceId: number, options?: InvokeOptions) => __TAURI_INVOKE<WorkspaceRepo[]>("list_workspace_repos", { workspaceId }, options),
 	/**
@@ -105,6 +109,8 @@ export const commands = {
 	cancelOpenWorktree: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_open_worktree", { prId }, options),
 	/**  Removes recorded worktree `id`; `confirmed` must be true (W2). */
 	removeWorktree: (id: number, confirmed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_worktree", { id, confirmed }, options),
+	/**  Opens worktree `path` in the configured editor or terminal. */
+	launchWorktree: (path: string, target: ConfiguredCommand, options?: InvokeOptions) => __TAURI_INVOKE<null>("launch_worktree", { path, target }, options),
 };
 
 /** Events */
@@ -323,6 +329,11 @@ export type InboxRow_Deserialize = {
 	 *  state row or was never viewed (U11).
 	 */
 	last_viewed_sha?: string | null,
+	/**
+	 *  Count of `pr_event` rows after `pr_local_state.last_viewed_at`;
+	 *  null when the PR was never viewed, 0 when viewed and nothing new.
+	 */
+	new_events_since_viewed?: number | null,
 };
 
 /**  One listed PR as the UI shows it (output only). */
@@ -363,6 +374,11 @@ export type InboxRow_Serialize = {
 	 *  state row or was never viewed (U11).
 	 */
 	last_viewed_sha: string | null,
+	/**
+	 *  Count of `pr_event` rows after `pr_local_state.last_viewed_at`;
+	 *  null when the PR was never viewed, 0 when viewed and nothing new.
+	 */
+	new_events_since_viewed?: number | null,
 };
 
 /**  How many PRs each list holds (output only). */
@@ -372,6 +388,17 @@ export type InboxTally = {
 	waiting: number,
 	done: number,
 };
+
+/**  Why `launch_worktree` failed. Codes only: never the command or path. */
+export type LaunchError = 
+/**  The configured editor or terminal command is empty; nothing ran. */
+"EmptyCommand" | 
+/**  The command or path holds control characters; nothing ran. */
+"InvalidCommand" | 
+/**  The program could not be started. */
+"SpawnFailed" | 
+/**  Reading the saved settings failed. */
+"Database";
 
 /**
  *  Why a local review command failed. Values supplied by the user are never
@@ -1010,6 +1037,20 @@ export type UndoToken_Serialize = {
 	snoozed_until: string | null,
 	handled_until: string | null,
 };
+
+/**
+ *  One workspace as the UI lists it. Ids are `i32` on the wire: specta
+ *  refuses 64-bit integers in bindings.
+ */
+export type Workspace = {
+	id: number,
+	name: string,
+};
+
+/**  Why a workspace command failed; never includes a supplied name. */
+export type WorkspaceError = 
+/**  The name is empty, too long or already used. */
+"InvalidName" | "UnknownWorkspace" | "Database";
 
 /**
  *  One repo of a workspace with its stored mute. Ids are `i32` on the wire:

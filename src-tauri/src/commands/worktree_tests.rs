@@ -246,3 +246,82 @@ fn remove_worktree_refuses_a_dirty_worktree_and_removes_a_clean_one() {
         Err(WorktreeCommandError::NotFound)
     );
 }
+
+// --- #251: launch_worktree runs the configured editor or terminal on a path ---
+
+#[derive(Default)]
+struct FakeSpawner(Mutex<Vec<(String, Vec<String>)>>);
+
+impl Spawner for FakeSpawner {
+    fn spawn(&self, program: &str, args: &[String]) -> Result<(), LaunchError> {
+        self.0
+            .lock()
+            .unwrap()
+            .push((program.to_string(), args.to_vec()));
+        Ok(())
+    }
+}
+
+impl FakeSpawner {
+    fn runs(&self) -> Vec<(String, Vec<String>)> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+fn launch_db(tag: &str, editor: &str, terminal: &str) -> (Db, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("octoloco-launch-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = Db::open(&dir.join("t.db")).unwrap();
+    let mut s = get_settings_with(&db).unwrap();
+    s.editor = editor.into();
+    s.terminal = terminal.into();
+    crate::commands::settings::set_settings_with(&db, &s).unwrap();
+    (db, dir)
+}
+
+#[test]
+fn launch_worktree_editor_runs_the_editor_command_with_the_path() {
+    let (db, dir) = launch_db("editor", "code --reuse-window", "kitty");
+    let spawner = FakeSpawner::default();
+    launch_worktree_with(&db, "/w/pr-7", ConfiguredCommand::Editor, &spawner).unwrap();
+    assert_eq!(
+        spawner.runs(),
+        [(
+            "code".to_string(),
+            vec!["--reuse-window".to_string(), "/w/pr-7".to_string()]
+        )]
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn launch_worktree_terminal_runs_the_terminal_command_with_the_path() {
+    let (db, dir) = launch_db("terminal", "code", "kitty --directory");
+    let spawner = FakeSpawner::default();
+    launch_worktree_with(&db, "/w/pr-7", ConfiguredCommand::Terminal, &spawner).unwrap();
+    assert_eq!(
+        spawner.runs(),
+        [(
+            "kitty".to_string(),
+            vec!["--directory".to_string(), "/w/pr-7".to_string()]
+        )]
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn launch_worktree_with_an_empty_command_errors_and_runs_nothing() {
+    let (db, dir) = launch_db("empty", "", "kitty");
+    let spawner = FakeSpawner::default();
+    assert_eq!(
+        launch_worktree_with(&db, "/w/pr-7", ConfiguredCommand::Editor, &spawner),
+        Err(LaunchError::EmptyCommand)
+    );
+    assert_eq!(
+        launch_worktree_with(&db, "/w/\npr", ConfiguredCommand::Terminal, &spawner),
+        Err(LaunchError::InvalidCommand)
+    );
+    assert!(spawner.runs().is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
