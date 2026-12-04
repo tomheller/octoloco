@@ -43,6 +43,8 @@ describe("U31: Workspaces view", () => {
   it("deletes a workspace", async () => {
     const { saved } = setup(["Api", "Web"]);
     await fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[1]);
+    expect(saved).toEqual([]);
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
     expect(saved).toEqual([["Api"]]);
   });
 
