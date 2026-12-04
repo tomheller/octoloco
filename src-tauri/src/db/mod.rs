@@ -40,11 +40,11 @@ mod repo_mute_tests;
 mod saved_filter_tests;
 pub mod sync_state;
 pub mod viewed;
-#[cfg(test)]
-mod write_panic_tests;
 pub mod workspace_crud;
 #[cfg(test)]
 mod workspace_crud_tests;
+#[cfg(test)]
+mod write_panic_tests;
 pub mod writers;
 
 /// Typed errors for the database layer.
