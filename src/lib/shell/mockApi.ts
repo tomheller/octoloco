@@ -48,7 +48,7 @@ export const EMPTY_TALLY: InboxTally = { needs_me: 0, pinned: 0, waiting: 0, don
 export const GH_OK: GhStatus_Serialize = {
   installed: true,
   authenticated: true,
-  user: "tomh",
+  user: "tosca",
   scopes: ["repo", "read:org"],
   has_read_org: true,
   rate_limits: [

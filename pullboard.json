@@ -112,6 +112,13 @@
       "owns": [
         "src/"
       ]
+    },
+    "docs": {
+      "owns": [
+        "README.md",
+        "docs/",
+        "DESIGN.md"
+      ]
     }
   },
   "shared": [],
