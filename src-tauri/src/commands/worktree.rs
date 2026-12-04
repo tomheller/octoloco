@@ -1,0 +1,434 @@
+//! Worktree commands (W2, W4, W9): `list_worktrees`, `open_worktree` and
+//! `remove_worktree` over the git lane's worktree functions and the
+//! `worktree` table. Opening streams `worktree://progress` events and can
+//! be cancelled with `cancel_open_worktree`; removal needs an explicit
+//! confirmation and git's clean-status check. Failures cross IPC as typed
+//! codes only, never git output or paths.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri::{AppHandle, State};
+use tauri_specta::Event;
+
+use crate::db::{Db, DbError};
+use crate::git::cmd::{GitError, git};
+use crate::git::open_worktree::{expand_root, pr_branch, render_layout};
+use crate::git::progress::{Progress, ProgressError, create_worktree_streaming};
+use crate::git::worktree::{Git, WorktreeError, remove_worktree as git_remove_worktree};
+use crate::settings;
+
+/// Why a worktree command failed. Codes only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum WorktreeCommandError {
+    /// No pull request with that id is stored.
+    UnknownPr,
+    /// The PR's repo has no local clone mapped.
+    NotCloned,
+    /// The configured root or layout is unusable.
+    Layout,
+    /// Something else already sits at the worktree path.
+    PathTaken,
+    /// No recorded worktree has that id.
+    NotFound,
+    /// Removal was asked for without confirmation (W2).
+    NotConfirmed,
+    /// The worktree has uncommitted or untracked files (W2).
+    Dirty,
+    /// The path is not a linked worktree of its clone under the root.
+    NotLinked,
+    /// The open was cancelled; partial directories are cleaned up (W9).
+    Cancelled,
+    /// git failed or is missing.
+    Git,
+    /// Reading or writing the local database failed.
+    Database,
+}
+
+impl From<GitError> for WorktreeCommandError {
+    fn from(e: GitError) -> Self {
+        match e {
+            GitError::UnknownPr(_) => Self::UnknownPr,
+            GitError::NotCloned(_) => Self::NotCloned,
+            GitError::Layout(_) => Self::Layout,
+            GitError::PathTaken(_) => Self::PathTaken,
+            GitError::Db(_) => Self::Database,
+            GitError::GitMissing | GitError::NoOrigin(_) | GitError::Failed { .. } => Self::Git,
+        }
+    }
+}
+
+impl From<DbError> for WorktreeCommandError {
+    fn from(_: DbError) -> Self {
+        Self::Database
+    }
+}
+
+impl From<rusqlite::Error> for WorktreeCommandError {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Database
+    }
+}
+
+impl From<ProgressError> for WorktreeCommandError {
+    fn from(e: ProgressError) -> Self {
+        match e {
+            ProgressError::Cancelled => Self::Cancelled,
+            ProgressError::Worktree(w) => w.into(),
+        }
+    }
+}
+
+impl From<WorktreeError> for WorktreeCommandError {
+    fn from(e: WorktreeError) -> Self {
+        match e {
+            WorktreeError::Dirty { .. } => Self::Dirty,
+            WorktreeError::InvalidRoot
+            | WorktreeError::InvalidPath
+            | WorktreeError::OutsideRoot
+            | WorktreeError::InsideMainTree => Self::Layout,
+            WorktreeError::Exists => Self::PathTaken,
+            WorktreeError::NotAWorktree => Self::NotLinked,
+            WorktreeError::InvalidRef
+            | WorktreeError::Spawn
+            | WorktreeError::Io
+            | WorktreeError::Git { .. } => Self::Git,
+        }
+    }
+}
+
+/// One recorded worktree as the UI shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct WorktreeInfo {
+    pub id: i32,
+    pub pr_id: Option<String>,
+    pub path: String,
+    pub branch: String,
+    pub head_sha: String,
+    pub created_at: String,
+}
+
+/// Which step of opening a worktree a progress event reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum WorktreeStep {
+    /// Fetching `pull/<n>/head` from origin.
+    Fetching,
+    /// `git worktree add` started; `path` is the target.
+    Started,
+    /// A progress line from git; `line` carries it.
+    Line,
+    /// The worktree exists; `path` is where.
+    Done,
+}
+
+/// `worktree://progress`: real-time progress of one `open_worktree`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
+#[tauri_specta(event_name = "worktree://progress")]
+pub struct WorktreeProgress {
+    pub pr_id: String,
+    pub step: WorktreeStep,
+    pub path: Option<String>,
+    pub line: Option<String>,
+}
+
+/// Cancel flags of the opens in flight, by PR id.
+#[derive(Default)]
+pub struct OpenCancels(Mutex<HashMap<String, Arc<AtomicBool>>>);
+
+fn info(
+    id: i64,
+    pr_id: Option<String>,
+    path: String,
+    row: (String, String, String),
+) -> WorktreeInfo {
+    WorktreeInfo {
+        id: i32::try_from(id).unwrap_or(i32::MAX),
+        pr_id,
+        path,
+        branch: row.0,
+        head_sha: row.1,
+        created_at: row.2,
+    }
+}
+
+/// Every live recorded worktree, oldest first.
+pub fn list_worktrees_with(db: &Db) -> Result<Vec<WorktreeInfo>, WorktreeCommandError> {
+    Ok(db.read(|c| {
+        let mut st = c.prepare(
+            "SELECT id, pr_id, path, COALESCE(branch, ''), COALESCE(head_sha, ''), created_at
+               FROM worktree WHERE removed_at IS NULL ORDER BY id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(info(
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                (r.get(3)?, r.get(4)?, r.get(5)?),
+            ))
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    })?)
+}
+
+struct PrInfo {
+    repo_id: i64,
+    number: i64,
+    org: String,
+    repo: String,
+    local_path: Option<String>,
+}
+
+fn load_pr(conn: &Connection, pr_id: &str) -> Result<PrInfo, WorktreeCommandError> {
+    conn.query_row(
+        "SELECT p.repo_id, p.number, o.login, r.name, r.local_path
+           FROM pull_request p JOIN repo r ON r.id = p.repo_id JOIN org o ON o.id = r.org_id
+          WHERE p.node_id = ?1",
+        [pr_id],
+        |r| {
+            Ok(PrInfo {
+                repo_id: r.get(0)?,
+                number: r.get(1)?,
+                org: r.get(2)?,
+                repo: r.get(3)?,
+                local_path: r.get(4)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or(WorktreeCommandError::UnknownPr)
+}
+
+fn existing(db: &Db, pr_id: &str) -> Result<Option<WorktreeInfo>, WorktreeCommandError> {
+    let found = db.read(|c| {
+        Ok(c.query_row(
+            "SELECT id, path, COALESCE(branch, ''), COALESCE(head_sha, ''), created_at
+               FROM worktree WHERE pr_id = ?1 AND removed_at IS NULL ORDER BY id DESC LIMIT 1",
+            [pr_id],
+            |r| {
+                Ok(info(
+                    r.get(0)?,
+                    Some(pr_id.to_string()),
+                    r.get(1)?,
+                    (r.get(2)?, r.get(3)?, r.get(4)?),
+                ))
+            },
+        )
+        .optional()?)
+    })?;
+    Ok(found.filter(|w| Path::new(&w.path).is_dir()))
+}
+
+fn event(
+    pr_id: &str,
+    step: WorktreeStep,
+    path: Option<&Path>,
+    line: Option<String>,
+) -> WorktreeProgress {
+    WorktreeProgress {
+        pr_id: pr_id.to_string(),
+        step,
+        path: path.map(|p| p.display().to_string()),
+        line,
+    }
+}
+
+/// Opens (or reuses) the worktree of PR `pr_id`: fetches `pull/<n>/head`,
+/// adds the worktree under the configured root and layout, records it, and
+/// returns it. `on_event` sees each step; when `cancel` is set the partial
+/// directory is removed and `Cancelled` is returned.
+pub fn open_worktree_with(
+    db: &Db,
+    pr_id: &str,
+    now: &str,
+    cancel: &AtomicBool,
+    mut on_event: impl FnMut(WorktreeProgress),
+) -> Result<WorktreeInfo, WorktreeCommandError> {
+    if let Some(w) = existing(db, pr_id)? {
+        on_event(event(
+            pr_id,
+            WorktreeStep::Done,
+            Some(Path::new(&w.path)),
+            None,
+        ));
+        return Ok(w);
+    }
+    let (pr, s) = db.read(|c| Ok((load_pr(c, pr_id), settings::load(c)?)))?;
+    let pr = pr?;
+    let clone = pr
+        .local_path
+        .as_deref()
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .ok_or(WorktreeCommandError::NotCloned)?;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let root = expand_root(&s.worktree_root, home.as_deref())?;
+    let path = render_layout(&s.worktree_layout, &root, &pr.org, &pr.repo, pr.number)?;
+    if path.exists() {
+        return Err(WorktreeCommandError::PathTaken);
+    }
+    let rel = path
+        .strip_prefix(&root)
+        .map_err(|_| WorktreeCommandError::Layout)?;
+
+    let branch = pr_branch(pr.number);
+    let refspec = format!("+refs/pull/{}/head:refs/heads/{branch}", pr.number);
+    on_event(event(pr_id, WorktreeStep::Fetching, None, None));
+    git(&clone, &["worktree", "prune"])?;
+    git(&clone, &["fetch", "--no-tags", "origin", &refspec])?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(WorktreeCommandError::Cancelled);
+    }
+    let made =
+        create_worktree_streaming(&Git::system(), &clone, &root, rel, &branch, cancel, |p| {
+            on_event(match p {
+                Progress::Started { path } => {
+                    event(pr_id, WorktreeStep::Started, Some(&path), None)
+                }
+                Progress::Line(l) => event(pr_id, WorktreeStep::Line, None, Some(l)),
+                // `Done` is sent below, once the worktree is on its branch and recorded.
+                Progress::Done { .. } => return,
+            });
+        })?;
+    // The streamed add is detached; put it on the PR branch, like open_in_worktree.
+    let made_s = made.to_string_lossy().into_owned();
+    if let Err(e) = git(&made, &["checkout", "-q", &branch]) {
+        let _ = git(&clone, &["worktree", "remove", "--force", &made_s]);
+        return Err(e.into());
+    }
+    let head = git(&made, &["rev-parse", "HEAD"])?.trim().to_string();
+    let made = std::fs::canonicalize(&made).unwrap_or(made);
+    let path_s = made.to_string_lossy().into_owned();
+    let id: i64 = db.write(|c| {
+        Ok(c.query_row(
+            "INSERT INTO worktree (repo_id, pr_id, path, branch, head_sha, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(path) DO UPDATE SET
+               repo_id = excluded.repo_id, pr_id = excluded.pr_id, branch = excluded.branch,
+               head_sha = excluded.head_sha, created_at = excluded.created_at, removed_at = NULL
+             RETURNING id",
+            params![pr.repo_id, pr_id, path_s, branch, head, now],
+            |r| r.get(0),
+        )?)
+    })?;
+    on_event(event(pr_id, WorktreeStep::Done, Some(&made), None));
+    Ok(info(
+        id,
+        Some(pr_id.to_string()),
+        path_s,
+        (branch, head, now.to_string()),
+    ))
+}
+
+/// Removes recorded worktree `id`. Refused with `NotConfirmed` unless
+/// `confirmed`, and with `Dirty` when git finds uncommitted or untracked
+/// files; either way nothing changes. A clean one is removed and its row
+/// soft-deleted at `now`.
+pub fn remove_worktree_with(
+    db: &Db,
+    id: i32,
+    confirmed: bool,
+    now: &str,
+) -> Result<(), WorktreeCommandError> {
+    if !confirmed {
+        return Err(WorktreeCommandError::NotConfirmed);
+    }
+    let (row, root) = db.read(|c| {
+        let row: Option<(String, Option<String>)> = c
+            .query_row(
+                "SELECT w.path, r.local_path FROM worktree w JOIN repo r ON r.id = w.repo_id
+                  WHERE w.id = ?1 AND w.removed_at IS NULL",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok((row, settings::load(c)?.worktree_root))
+    })?;
+    let (path, clone) = row.ok_or(WorktreeCommandError::NotFound)?;
+    let clone = clone
+        .filter(|p| !p.is_empty())
+        .ok_or(WorktreeCommandError::NotCloned)?;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let root = expand_root(&root, home.as_deref())?;
+    git_remove_worktree(&Git::system(), Path::new(&clone), &root, Path::new(&path))?;
+    db.write(|c| {
+        c.execute(
+            "UPDATE worktree SET removed_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// Every recorded worktree that still exists.
+#[tauri::command]
+#[specta::specta]
+pub fn list_worktrees(db: State<'_, Arc<Db>>) -> Result<Vec<WorktreeInfo>, WorktreeCommandError> {
+    list_worktrees_with(&db)
+}
+
+/// Opens PR `pr_id`'s worktree, emitting `worktree://progress`.
+#[tauri::command]
+#[specta::specta]
+pub async fn open_worktree(
+    app: AppHandle,
+    db: State<'_, Arc<Db>>,
+    cancels: State<'_, OpenCancels>,
+    pr_id: String,
+) -> Result<WorktreeInfo, WorktreeCommandError> {
+    let flag = Arc::new(AtomicBool::new(false));
+    cancels
+        .0
+        .lock()
+        .map_err(|_| WorktreeCommandError::Git)?
+        .insert(pr_id.clone(), Arc::clone(&flag));
+    let db = Arc::clone(&db);
+    let id = pr_id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        open_worktree_with(&db, &id, &crate::db::writers::now_iso(), &flag, |e| {
+            let _ = e.emit(&app);
+        })
+    })
+    .await
+    .map_err(|_| WorktreeCommandError::Git)?;
+    if let Ok(mut m) = cancels.0.lock() {
+        m.remove(&pr_id);
+    }
+    result
+}
+
+/// Cancels the open in flight for `pr_id` (Esc, W9); no-op when none.
+#[tauri::command]
+#[specta::specta]
+pub fn cancel_open_worktree(cancels: State<'_, OpenCancels>, pr_id: String) {
+    if let Ok(m) = cancels.0.lock()
+        && let Some(flag) = m.get(&pr_id)
+    {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Removes recorded worktree `id`; `confirmed` must be true (W2).
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_worktree(
+    db: State<'_, Arc<Db>>,
+    id: i32,
+    confirmed: bool,
+) -> Result<(), WorktreeCommandError> {
+    let db = Arc::clone(&db);
+    tauri::async_runtime::spawn_blocking(move || {
+        remove_worktree_with(&db, id, confirmed, &crate::db::writers::now_iso())
+    })
+    .await
+    .map_err(|_| WorktreeCommandError::Git)?
+}
+
+#[cfg(test)]
+#[path = "worktree_tests.rs"]
+mod worktree_tests;
