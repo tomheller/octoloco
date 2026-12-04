@@ -28,7 +28,7 @@
   import InboxDetail from "./InboxDetail.svelte";
   import ReviewSession from "./ReviewSession.svelte";
   import VirtualList from "./VirtualList.svelte";
-  import { ciGlyph, diffParts, formatAge, reviewGlyph } from "./rowMeta";
+  import { ciGlyph, diffParts, formatAge, newEventsLabel, reviewGlyph } from "./rowMeta";
   import { inboxErrorMessage, type InboxScreenState } from "./screen";
   import { inboxViewModel } from "./viewModel";
   import { inboxItems, sectionKey, type InboxItem, type VirtualItem } from "./virtual";
@@ -58,10 +58,16 @@
     actionsApi,
     refreshInbox = async () => {},
     muted = [],
+    online = typeof navigator === "undefined" ? true : navigator.onLine !== false,
+    rateLimited = false,
   }: {
     inbox: InboxScreenState;
     /** Repos muted in the active workspace; their rows are left out of the list. */
     muted?: string[];
+    /** False while the machine is offline; a load error then reads as an offline sentence. */
+    online?: boolean;
+    /** True when GitHub is rate-limiting; a load error then reads as a rate-limit sentence. */
+    rateLimited?: boolean;
     /** A single sidebar bucket, or null for the full multi-section inbox. */
     bucketView?: InboxBucketView | null;
     /** The app's central keymap; null leaves the list mouse/arrow-only. */
@@ -147,7 +153,19 @@
   });
   /** Needs-me rows the screen already loaded; the only input to a session. */
   const needsMe = $derived(inbox.data?.rows.NeedsMe ?? []);
-  const error = $derived(inbox.status === "error" ? inboxErrorMessage(inbox.error) : null);
+  /** U41: a load error as plain sentences; the code stays in data-code only. */
+  const error = $derived.by(() => {
+    if (inbox.status !== "error") return null;
+    const m = inboxErrorMessage(inbox.error);
+    if (m.code === "MissingMe" || m.code === "Database") return m;
+    if (!online) {
+      return { ...m, title: "You're offline", body: "The inbox can't refresh without a connection. It will try again when you're back online." };
+    }
+    if (rateLimited) {
+      return { ...m, title: "GitHub is rate limiting", body: "GitHub asked for a pause. The inbox will try again on the next sync." };
+    }
+    return m;
+  });
   const vh = $derived(viewportHeight ?? (measured > 0 ? measured : FALLBACK_VIEWPORT));
 
   function onfocuschange(key: string | null) {
@@ -176,6 +194,12 @@
     openedSnapshot = r;
     onopen(id);
     return true;
+  }
+
+  /** The PR the list's focus is on (selection follows focus), for row keys; undefined when none. */
+  export function focusedPr(): InboxRow | undefined {
+    if (selectedId === null) return undefined;
+    return Object.values(inbox.data?.rows ?? {}).flat().find((n) => n.node_id === selectedId);
   }
 
   /** A session landing on a PR opens it in the detail pane like a row select. */
@@ -244,7 +268,6 @@
         <span>
           <strong>{error.title}</strong>
           <span class="body">{error.body}</span>
-          <span class="code">Code: {error.code}</span>
         </span>
       </div>
     {/if}
@@ -312,6 +335,7 @@
     {@const ci = ciGlyph(r.ci_state)}
     {@const rv = reviewGlyph(r.review_decision)}
     {@const diff = diffParts(r.additions, r.deletions)}
+    {@const fresh = newEventsLabel(r.new_events_since_viewed)}
     <div class="row" data-testid="inbox-row" data-bucket={item.bucket} data-id={r.node_id}>
       <span
         class="chip"
@@ -348,6 +372,7 @@
             <Icon name={rv.icon} size={14} /><span class="sr">{rv.label}</span>
           </span>
         {/if}
+        {#if fresh}<span class="fresh" data-testid="row-new-events">{fresh}</span>{/if}
         {#if diff.add !== null}<span class="add" data-testid="row-add">{diff.add}</span>{/if}
         {#if diff.del !== null}<span class="del" data-testid="row-del">{diff.del}</span>{/if}
         <time datetime={r.remote_updated_at} data-testid="row-age">{formatAge(r.remote_updated_at, now)}</time>
@@ -357,6 +382,7 @@
 {/snippet}
 
 <style>
+  .fresh { font: var(--t-label); font-weight: 600; color: var(--text); }
   .inbox {
     height: 100%;
     display: grid;
@@ -421,10 +447,6 @@
   .zero-state .body {
     display: block;
     font: var(--t-body);
-  }
-  .banner .code {
-    display: block;
-    font: var(--t-mono);
   }
   .loading {
     margin: 0;

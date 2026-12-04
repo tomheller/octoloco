@@ -16,6 +16,8 @@ use specta::Type;
 use tauri::{AppHandle, State};
 use tauri_specta::Event;
 
+use crate::commands::editor_test::ConfiguredCommand;
+use crate::commands::settings::get_settings_with;
 use crate::db::{Db, DbError};
 use crate::git::cmd::{GitError, git};
 use crate::git::open_worktree::{expand_root, pr_branch, render_layout};
@@ -427,6 +429,79 @@ pub async fn remove_worktree(
     })
     .await
     .map_err(|_| WorktreeCommandError::Git)?
+}
+
+/// Why `launch_worktree` failed. Codes only: never the command or path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum LaunchError {
+    /// The configured editor or terminal command is empty; nothing ran.
+    EmptyCommand,
+    /// The command or path holds control characters; nothing ran.
+    InvalidCommand,
+    /// The program could not be started.
+    SpawnFailed,
+    /// Reading the saved settings failed.
+    Database,
+}
+
+/// Starts a program without waiting for it; the seam tests fake.
+pub trait Spawner {
+    fn spawn(&self, program: &str, args: &[String]) -> Result<(), LaunchError>;
+}
+
+/// The app's spawner: a detached child process with no stdio.
+pub struct SystemSpawner;
+
+impl Spawner for SystemSpawner {
+    fn spawn(&self, program: &str, args: &[String]) -> Result<(), LaunchError> {
+        let mut child = std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| LaunchError::SpawnFailed)?;
+        // Reap it when it exits, without blocking the command.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+}
+
+/// Runs the saved editor or terminal command with `path` as its last
+/// argument. The command text comes from settings, never from the caller;
+/// an empty one returns `EmptyCommand` and runs nothing.
+pub fn launch_worktree_with(
+    db: &Db,
+    path: &str,
+    target: ConfiguredCommand,
+    spawner: &dyn Spawner,
+) -> Result<(), LaunchError> {
+    let saved = get_settings_with(db).map_err(|_| LaunchError::Database)?;
+    let command = match target {
+        ConfiguredCommand::Editor => saved.editor,
+        ConfiguredCommand::Terminal => saved.terminal,
+    };
+    let mut words = command.split_whitespace();
+    let program = words.next().ok_or(LaunchError::EmptyCommand)?;
+    if path.is_empty() || path.chars().any(char::is_control) {
+        return Err(LaunchError::InvalidCommand);
+    }
+    let mut args: Vec<String> = words.map(str::to_string).collect();
+    args.push(path.to_string());
+    spawner.spawn(program, &args)
+}
+
+/// Opens worktree `path` in the configured editor or terminal.
+#[tauri::command]
+#[specta::specta]
+pub fn launch_worktree(
+    db: State<'_, Arc<Db>>,
+    path: String,
+    target: ConfiguredCommand,
+) -> Result<(), LaunchError> {
+    launch_worktree_with(&db, &path, target, &SystemSpawner)
 }
 
 #[cfg(test)]
