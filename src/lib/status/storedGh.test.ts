@@ -118,7 +118,7 @@ describe("R4 clause 2 (item 115): gh://status updates the status; a failed refre
     await openStatus(api);
     await waitFor(() => expect(api.calls.refreshGhStatus).toBe(1));
     await waitFor(() => expect(panel().dataset.state).toBe("ok"));
-    expect(screen.getByTestId("gh-title").textContent).toBe("Authenticated as tomh");
+    expect(screen.getByTestId("gh-title").textContent).toBe("Authenticated as tosca");
   });
 
   it("a refresh that throws leaves the stored status showing, and its text never shows", async () => {
