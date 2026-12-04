@@ -9,8 +9,11 @@ const A = inboxRow({ node_id: "PR_A", number: 11, title: "Fix login redirect", r
 const B = inboxRow({ node_id: "PR_B", number: 12, title: "Add billing page", repo_full_name: "acme/api" });
 const W = inboxRow({ node_id: "PR_W", number: 13, title: "Waiting on reviewers", bucket: "WAITING", repo_full_name: "acme/web" });
 
+let apiRef: ReturnType<typeof mockApi>;
+
 async function ready() {
   const api = mockApi();
+  apiRef = api;
   api.inbox = { rows: { NeedsMe: [A, B], Pinned: [], Waiting: [W], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 1, done: 0 } };
   render(App, { api });
   await waitFor(() => expect(screen.queryByTestId("inbox-loading")).toBeNull());
@@ -48,5 +51,15 @@ describe("U30: command palette in the app", () => {
     await fireEvent.keyDown(input, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull());
     expect(screen.getByTestId("detail-slot").dataset.id).toBe("");
+  });
+
+  it("action mode: '>' + Enter runs an inbox action on the selected PR", async () => {
+    await ready();
+    await ctrlK();
+    const input = await screen.findByTestId("palette-input");
+    await fireEvent.input(input, { target: { value: "billing" } });
+    await fireEvent.input(input, { target: { value: ">done" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(apiRef.calls.markDone).toEqual(["PR_B"]));
   });
 });

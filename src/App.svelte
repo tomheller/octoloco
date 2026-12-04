@@ -8,7 +8,7 @@
   import Settings from "./lib/shell/Settings.svelte";
   import OrgPicker from "./lib/orgs/OrgPicker.svelte";
   import Inbox from "./lib/inbox/Inbox.svelte";
-  import Palette from "./lib/palette/Palette.svelte";
+  import Palette, { type PaletteAction } from "./lib/palette/Palette.svelte";
   import Mute from "./lib/workspaces/Mute.svelte";
   import type { InboxRow } from "./lib/bindings";
   import { inboxWithoutMuted } from "./lib/workspaces/Mute.svelte";
@@ -101,6 +101,25 @@
     view = "inbox";
     await tick();
     inboxScreen?.openPr(row.node_id);
+  }
+  /** U30: the palette's ">" mode runs the inbox's local actions on the chosen PR. */
+  const paletteActions: PaletteAction[] = [
+    { id: "done", label: "Mark done", run: (r) => void paletteRun(api.markDone(r.node_id)) },
+    {
+      id: "snooze",
+      label: "Snooze for 1 day",
+      run: (r) => void paletteRun(api.snooze(r.node_id, new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z"))),
+    },
+    { id: "pin", label: "Pin", run: (r) => void paletteRun(api.pin(r.node_id)) },
+    { id: "unpin", label: "Unpin", run: (r) => void paletteRun(api.unpin(r.node_id)) },
+  ];
+  async function paletteRun(p: Promise<unknown>) {
+    try {
+      await p;
+      await inbox.refresh();
+    } catch {
+      // the inbox keeps its last list; the action can be retried
+    }
   }
   async function toggleOrg(login: string, on: boolean) {
     const r = await api.setOrgEnabled(login, on);
@@ -327,4 +346,4 @@
     />
   {/if}
 </Shell>
-<Palette rows={paletteRows} {keymap} onopen={paletteOpen} />
+<Palette rows={paletteRows} {keymap} actions={paletteActions} onopen={paletteOpen} />
