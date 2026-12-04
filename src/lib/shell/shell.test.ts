@@ -44,7 +44,7 @@ describe("U3 clause 1 (#40): shell anatomy", () => {
     expect(t.getByRole("searchbox", { name: "Search pull requests" }).getAttribute("placeholder")).toMatch(/Search/);
     expect(t.getByTestId("sync-pill")).toBeTruthy();
     expect(t.getByRole("group", { name: "Theme" })).toBeTruthy();
-    await waitFor(() => expect(t.getByLabelText("Signed in as tomh").textContent).toBe("TO"));
+    await waitFor(() => expect(t.getByLabelText("Signed in as tosca").textContent).toBe("TO"));
   });
 
   it("sidebar has the DESIGN.md entries and a live gh status entry", async () => {
@@ -55,7 +55,7 @@ describe("U3 clause 1 (#40): shell anatomy", () => {
     }
     expect(nav.getByText("Orgs")).toBeTruthy();
     expect(nav.getByTestId("gh-status").textContent).toBe("gh · checking…");
-    await waitFor(() => expect(nav.getByTestId("gh-status").textContent).toBe("gh · tomh · authenticated"));
+    await waitFor(() => expect(nav.getByTestId("gh-status").textContent).toBe("gh · tosca · authenticated"));
   });
 
   it("the main slot renders whatever content is passed in", () => {
@@ -74,7 +74,7 @@ describe("U3 clause 1 (#40): shell anatomy", () => {
   it("status bar shows last synced, rate limit and typed errors only", async () => {
     const api = mockApi({ ok: GH_OK }, [
       { scope: "sync", last_started: "2026-11-18T14:02:00Z", last_success: "2026-11-18T14:02:00Z", last_error: null },
-      { scope: "discovery:tomh", last_started: null, last_success: "2026-11-18T13:00:00Z", last_error: { Code: "Forbidden" } },
+      { scope: "discovery:tosca", last_started: null, last_success: "2026-11-18T13:00:00Z", last_error: { Code: "Forbidden" } },
       { scope: "detail", last_started: null, last_success: null, last_error: "Unknown" },
     ]);
     render(App, { api, formatTime: utc });
