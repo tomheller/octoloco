@@ -314,6 +314,9 @@
         {#if r.head_sha && r.last_viewed_sha && r.head_sha !== r.last_viewed_sha}
           <span class="activity-marker" data-testid="new-activity-marker">back: new activity</span>
         {/if}
+        {#if item.bucket === "NeedsMe"}
+          <span class="why" data-testid="reason-explanation">{chip.explanation}</span>
+        {/if}
         <span class="sub">
           <span data-testid="row-ref">{r.repo_full_name}#{r.number}</span>
           ·
@@ -496,6 +499,13 @@
     align-self: flex-start;
     color: var(--attn-fg);
     font: var(--t-chip);
+  }
+  .why {
+    font: var(--t-chip);
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .sub {
     font: var(--t-mono);
