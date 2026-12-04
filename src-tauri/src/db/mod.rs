@@ -33,6 +33,9 @@ pub mod pr_files;
 #[cfg(test)]
 mod queries_tests;
 pub mod reminders;
+pub mod repo_ignore;
+#[cfg(test)]
+mod repo_ignore_tests;
 pub mod repo_mute;
 #[cfg(test)]
 mod repo_mute_tests;

@@ -413,3 +413,25 @@ describe("U3 (#73): inbox mounted in the shell", () => {
     expect(within(a).getByTestId("row-age").textContent).toBe("3h");
   });
 });
+
+describe("U42: muting lives in the Workspaces view", () => {
+  it("clause 1: the inbox renders no mute panel on load", async () => {
+    const api = seeded();
+    api.workspaceRepos = [{ repo_id: 1, full_name: "acme/app", muted: false }];
+    await renderApp(api);
+    expect(screen.queryByLabelText("Mute acme/app")).toBeNull();
+    expect(document.querySelector(".workspace-mute")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Repos and orgs" })).toBeNull();
+    // the panel is one click away in the Workspaces view
+    await fireEvent.click(screen.getByRole("button", { name: /Workspaces/ }));
+    expect(await screen.findByLabelText("Mute acme/app")).toBeTruthy();
+  });
+
+  it("clause 2: the inbox shows no mute error on load, even when reading mutes fails", async () => {
+    const api = seeded();
+    api.listWorkspaceRepos = async () => ({ error: "Database" });
+    await renderApp(api);
+    expect(screen.queryByText(/Couldn't save the repo mute/)).toBeNull();
+    expect(document.querySelector('[role="alert"].workspace-mute, .workspace-mute [role="alert"]')).toBeNull();
+  });
+});

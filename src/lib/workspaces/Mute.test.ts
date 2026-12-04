@@ -93,18 +93,20 @@ describe("U32: mute repos and toggle orgs", () => {
     expect(document.querySelector(`[data-key="${rowKey("NeedsMe", "PR_KEEP")}"]`)).not.toBeNull();
   });
 
-  it("the Mute panel is mounted in the app, and muting a repo takes its rows off the inbox", async () => {
+  it("the Mute panel is in the Workspaces view of the app, and muting a repo takes its rows off the inbox", async () => {
     const api = workspace(mockApi());
     const kept = inboxRow({ node_id: "PR_KEEP", number: 1, title: "Kept", repo_full_name: "acme/web" });
     const muted = inboxRow({ node_id: "PR_MUTED", number: 2, title: "Muted", repo_full_name: "acme/api" });
     api.inbox = { rows: { NeedsMe: [kept, muted], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 } };
     render(App, { api });
 
-    const box = (await screen.findByLabelText("Mute acme/api")) as HTMLInputElement;
     await waitFor(() => expect(document.querySelector(`[data-key="${rowKey("NeedsMe", "PR_MUTED")}"]`)).not.toBeNull());
+    await fireEvent.click(screen.getByRole("button", { name: /Workspaces/ }));
+    const box = (await screen.findByLabelText("Mute acme/api")) as HTMLInputElement;
     await fireEvent.click(box);
 
     await waitFor(() => expect(api.calls.setRepoMuted).toEqual([[1, true]]));
+    await fireEvent.click(screen.getByRole("link", { name: "Inbox" }));
     await waitFor(() => expect(document.querySelector(`[data-key="${rowKey("NeedsMe", "PR_MUTED")}"]`)).toBeNull());
     expect(document.querySelector(`[data-key="${rowKey("NeedsMe", "PR_KEEP")}"]`)).not.toBeNull();
   });
