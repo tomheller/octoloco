@@ -42,15 +42,14 @@
 
   // Filter tokens (U39): repo:, org:, label: and author: narrow by that field;
   // every other word matches the title, repo, number or author as before.
-  // The row binding carries no labels yet, so label: reads an optional
-  // `labels` array and matches nothing when a row has none.
+  // label: reads the row's own labels (a row without any matches nothing).
   const FILTER = /^(repo|org|label|author):(.*)$/;
   function field(r: InboxRow, key: string): string[] {
     switch (key) {
       case "repo": return [r.repo_full_name];
       case "org": return [r.repo_full_name.split("/")[0]];
       case "author": return [r.author_login ?? ""];
-      default: return (r as InboxRow & { labels?: string[] }).labels ?? [];
+      default: return r.labels ?? [];
     }
   }
   function matchesRow(r: InboxRow, text: string): boolean {

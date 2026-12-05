@@ -104,7 +104,7 @@ describe("U39: palette filters", () => {
   const prs = [
     inboxRow({ node_id: "PR_1", number: 1, title: "One", repo_full_name: "acme/api", author_login: "jordan-dev" }),
     inboxRow({ node_id: "PR_2", number: 2, title: "Two", repo_full_name: "acme/web", author_login: "sam" }),
-    { ...inboxRow({ node_id: "PR_3", number: 3, title: "Three", repo_full_name: "globex/api", author_login: "sam" }), labels: ["bug"] },
+    inboxRow({ node_id: "PR_3", number: 3, title: "Three", repo_full_name: "globex/api", author_login: "sam", labels: ["bug"] }),
   ];
   async function type(value: string) {
     const k = createKeymap({ platform: "other" });
