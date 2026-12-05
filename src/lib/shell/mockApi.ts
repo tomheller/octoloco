@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError } from "../bindings";
+import type { ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -99,6 +99,9 @@ export interface MockApi extends Api {
   openWorktreeCalls: string[];
   /** Every launchWorktree(path, target) call. */
   launchWorktreeCalls: Array<[string, ConfiguredCommand]>;
+  /** Every setRepoLocalPath(repoId, path) call; setRepoLocalPathImpl can fail it. */
+  setRepoLocalPathCalls: Array<[number, string]>;
+  setRepoLocalPathImpl: (repoId: number, path: string) => Promise<{ ok: null } | { error: ClonesError | "Unknown" }>;
   cancelOpenWorktreeCalls: string[];
   emitWorktreeProgress(p: WorktreeProgress_Deserialize): void;
   /** Workspaces stored by this mock; create, rename and delete change it. */
@@ -437,6 +440,12 @@ export function mockApi(
     },
     openWorktreeCalls: [],
     launchWorktreeCalls: [],
+    setRepoLocalPathCalls: [],
+    setRepoLocalPathImpl: async () => ({ ok: null }),
+    async setRepoLocalPath(repoId, path) {
+      m.setRepoLocalPathCalls.push([repoId, path]);
+      return m.setRepoLocalPathImpl(repoId, path);
+    },
     cancelOpenWorktreeCalls: [],
     openWorktreeImpl: async (prId) => ({
       ok: { id: 1, pr_id: prId, path: `/wt/${prId}`, branch: "octoloco/pr-1", head_sha: "abc", created_at: CHECKED_AT },
