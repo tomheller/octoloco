@@ -22,7 +22,7 @@
   import { inboxWithoutMuted } from "./lib/workspaces/Mute.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
   import { createKeymap, type Keymap } from "./lib/keyboard/keymap";
-  import { APP_KEYMAP, stepTab } from "./lib/keyboard/rowKeys";
+  import { APP_KEYMAP, WORKSPACE_DIGITS, stepTab } from "./lib/keyboard/rowKeys";
   import type { UndoToken_Serialize } from "./lib/bindings";
   import { createQueryStore } from "./lib/stores/query";
   import { createSearchChips } from "./lib/stores/chips";
@@ -141,6 +141,13 @@
       km.register("tab.prev", () => (view = stepTab(view, -1) ?? view)),
       km.register("tab.next", () => (view = stepTab(view, 1) ?? view)),
       km.register("disposition.undo", () => void undoLast()),
+      // U24: g 1-9 selects the n-th stored workspace, the way the Workspaces view does (U31).
+      ...WORKSPACE_DIGITS.map((d) =>
+        km.register(`go.workspace.${d}`, () => {
+          const w = workspaceList[Number(d) - 1];
+          if (w) void selectWorkspace(w.name);
+        }),
+      ),
     ];
     return () => offs.forEach((off) => off());
   }
