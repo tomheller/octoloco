@@ -130,6 +130,7 @@
     { label: "Snoozed", icon: "snooze", view: null },
     { label: "Waiting", icon: "pend", view: "Waiting" },
     { label: "Done", icon: "check", view: "Done" },
+    { label: "Worktrees", icon: "pend", view: "worktrees" },
   ];
   const GH_ICON = { ok: "cc", fail: "key", wait: "warn" } as const;
 </script>

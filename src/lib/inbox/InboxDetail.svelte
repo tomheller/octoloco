@@ -22,6 +22,10 @@
   import LocalReviewNotes from "./detail/LocalReviewNotes.svelte";
   import DispositionActions from "./DispositionActions.svelte";
   import FollowUpReminder from "./FollowUpReminder.svelte";
+  import { getContext } from "svelte";
+  import CleanupSuggestion from "../worktree/CleanupSuggestion.svelte";
+  import { WORKTREES_KEY, removeMessage, type WorktreesApi } from "../worktree/wiring";
+  import type { WorktreeInfo_Serialize } from "../bindings";
   import { openExternal, type OpenUrl } from "../opener";
 
   let {
@@ -71,6 +75,27 @@
 
   const prId = $derived(row?.node_id ?? null);
 
+  // U29: a merged or closed PR with a recorded worktree offers a cleanup.
+  const worktreesApi = getContext<WorktreesApi | undefined>(WORKTREES_KEY);
+  let prWorktree = $state<WorktreeInfo_Serialize | null>(null);
+  let cleanupError = $state<string | null>(null);
+  $effect(() => {
+    const id = prId;
+    prWorktree = null;
+    cleanupError = null;
+    if (id === null || !worktreesApi) return;
+    let live = true;
+    worktreesApi
+      .list()
+      .then((all) => {
+        if (live) prWorktree = all.find((w) => w.pr_id === id) ?? null;
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  });
+
   /** Cached summaries of the inbox's other PRs in this PR's repo, read through `load`. */
   let cachedSiblings = $state<PrSummary[]>([]);
   const siblingKey = $derived(
@@ -98,6 +123,16 @@
       live = false;
     };
   });
+  async function cleanUp() {
+    const wt = prWorktree;
+    if (!wt || !worktreesApi) return;
+    try {
+      await worktreesApi.remove(wt.id);
+      prWorktree = null;
+    } catch (e) {
+      cleanupError = removeMessage(wt.path, e);
+    }
+  }
 
   $effect(() => {
     const id = prId;
@@ -207,6 +242,16 @@
     <DispositionActions row={row} api={actionsApi} refresh={refreshInbox} {now} />
     {#if actionsApi.setPrReminder && actionsApi.clearPrReminder && actionsApi.getPrReminder}
       <FollowUpReminder {row} api={{ setPrReminder: actionsApi.setPrReminder, clearPrReminder: actionsApi.clearPrReminder, getPrReminder: actionsApi.getPrReminder }} {now} />
+    {/if}
+    {#if detail && prWorktree}
+      <CleanupSuggestion
+        prState={detail.summary.state === "MERGED" || detail.summary.state === "CLOSED" ? detail.summary.state : "OPEN"}
+        hasWorktree={true}
+        onconfirm={cleanUp}
+      />
+    {/if}
+    {#if cleanupError}
+      <p class="note" role="status" data-testid="cleanup-error">{cleanupError}</p>
     {/if}
     {#if failure}
       <p class="note" data-testid="detail-error" data-code={failure}>

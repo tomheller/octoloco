@@ -2,7 +2,7 @@
   // Wires the shell to the backend through the Api wrapper. Everything it
   // shows is derived by the pure functions in lib/status; this file only
   // collects inputs.
-  import { onMount, tick } from "svelte";
+  import { onMount, setContext, tick } from "svelte";
   import Shell from "./lib/shell/Shell.svelte";
   import StatusScreen from "./lib/status/StatusScreen.svelte";
   import Settings from "./lib/shell/Settings.svelte";
@@ -10,6 +10,9 @@
   import Inbox from "./lib/inbox/Inbox.svelte";
   import KeymapHelp from "./lib/keyboard/KeymapHelp.svelte";
   import Palette, { type PaletteAction } from "./lib/palette/Palette.svelte";
+  import Manager from "./lib/worktree/Manager.svelte";
+  import { WORKTREES_KEY, removeMessage, tauriWorktrees, type WorktreesApi } from "./lib/worktree/wiring";
+  import type { WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
   import { planFor, type OpenPlan } from "./lib/worktree/openFlow";
   import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
@@ -46,6 +49,7 @@
     clock = () => Date.now(),
     staleMs = DEFAULT_STALE_MS,
     tickMs = 30_000,
+    worktreesApi = tauriWorktrees,
     scanClones = () => commands.scanClones(),
   }: {
     api?: Api;
@@ -54,9 +58,35 @@
     clock?: () => number;
     staleMs?: number;
     tickMs?: number;
+    /** list_worktrees and remove_worktree (U13); tests pass a double. */
+    worktreesApi?: WorktreesApi;
     /** scan_clones (U7 clone step); tests pass a double. */
     scanClones?: () => Promise<{ matched: number; unmatched: number }>;
   } = $props();
+
+  // The PR detail pane reads the same commands to offer a cleanup (U29).
+  setContext(WORKTREES_KEY, worktreesApi);
+  let worktrees = $state<WorktreeInfo_Serialize[]>([]);
+  async function loadWorktrees() {
+    try {
+      worktrees = await worktreesApi.list();
+    } catch {
+      worktrees = [];
+    }
+  }
+  $effect(() => {
+    if (view === "worktrees") void loadWorktrees();
+  });
+  async function removeWorktreeByPath(path: string) {
+    const wt = worktrees.find((w) => w.path === path);
+    if (!wt) throw new Error(removeMessage(path, "NotFound"));
+    try {
+      await worktreesApi.remove(wt.id);
+    } catch (e) {
+      throw new Error(removeMessage(path, e));
+    }
+    await loadWorktrees();
+  }
 
   const MAX_EVENTS = 20;
 
@@ -503,6 +533,8 @@
     />
   {:else if view === "settings"}
     <Settings {api} {gh} {ghPhase} {formatTime} />
+  {:else if view === "worktrees"}
+    <Manager {worktrees} isClean={async () => true} onremove={removeWorktreeByPath} />
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else if view === "workspaces"}
