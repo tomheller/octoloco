@@ -441,7 +441,13 @@ export function mockApi(
     setRepoIgnoredImpl: async () => ({ ok: null }),
     async setRepoIgnored(repoId, ignored) {
       m.setRepoIgnoredCalls.push([repoId, ignored]);
-      return m.setRepoIgnoredImpl(repoId, ignored);
+      const r = await m.setRepoIgnoredImpl(repoId, ignored);
+      if ("ok" in r) {
+        for (const list of [m.workspaceRepos, ...Object.values(m.workspaceReposById)]) {
+          for (const repo of list) if (repo.repo_id === repoId) repo.ignored = ignored;
+        }
+      }
+      return r;
     },
     trayView: { needs_me: 0, rows: [] },
     async trayPopoverView() {

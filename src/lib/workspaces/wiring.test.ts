@@ -72,4 +72,22 @@ describe("workspaces wiring: the Workspaces view in the app", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Couldn't save the repo ignore");
     expect(box.checked).toBe(false);
   });
+
+  it("stored ignored true renders the Ignore box checked on mount", async () => {
+    const api = mockApi();
+    api.workspaceRepos = [{ repo_id: 1, full_name: "acme/web", muted: false, ignored: true }];
+    render(App, { api });
+    await fireEvent.click(await screen.findByRole("button", { name: "Workspaces" }));
+    const box = (await screen.findByLabelText("Ignore acme/web")) as HTMLInputElement;
+    await waitFor(() => expect(box.checked).toBe(true));
+  });
+
+  it("stored ignored false renders the Ignore box unchecked on mount", async () => {
+    const api = mockApi();
+    api.workspaceRepos = [{ repo_id: 1, full_name: "acme/web", muted: false, ignored: false }];
+    render(App, { api });
+    await fireEvent.click(await screen.findByRole("button", { name: "Workspaces" }));
+    const box = (await screen.findByLabelText("Ignore acme/web")) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+  });
 });

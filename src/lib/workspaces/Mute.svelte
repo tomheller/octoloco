@@ -39,7 +39,7 @@
 
   let repos = $state<MuteRepo[]>([]);
   let failed = $state(false);
-  /** Repos the user ignored here (S16); the stored state is not in list_workspace_repos. */
+  /** Each repo's ignore flag: the stored one from list_workspace_repos, then what the user sets here (S16). */
   let ignored = $state<Record<number, boolean>>({});
   let ignoreFailed = $state(false);
 
@@ -51,6 +51,7 @@
     const r = await api.listWorkspaceRepos(workspaceId);
     if ("ok" in r) {
       repos = r.ok.map((x) => ({ repo_id: x.repo_id, full_name: x.full_name, muted: x.muted }));
+      ignored = Object.fromEntries(r.ok.map((x) => [x.repo_id, x.ignored ?? false]));
       failed = false;
       report();
     } else {
