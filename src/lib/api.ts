@@ -14,6 +14,7 @@ import {
   type InboxRow_Serialize,
   type InboxTally,
   type LocalReviewError,
+  type RepoIgnoreError,
   type RepoMuteError,
   type WorkspaceRepo,
   type GhStatus_Serialize,
@@ -79,6 +80,8 @@ export interface Api {
   createWorkspace(name: string): Promise<Result<number, WorkspaceError>>;
   renameWorkspace(id: number, name: string): Promise<Result<null, WorkspaceError>>;
   deleteWorkspace(id: number): Promise<Result<null, WorkspaceError>>;
+  /** Ignores or un-ignores a repo for sync discovery (S16). */
+  setRepoIgnored(repoId: number, ignored: boolean): Promise<Result<null, RepoIgnoreError>>;
   listWorkspaceRepos(workspaceId: number): Promise<Result<WorkspaceRepo[], RepoMuteError>>;
   /** Stores a repo's mute flag (repo.is_muted); the inbox view then leaves its rows out. */
   setRepoMuted(repoId: number, muted: boolean): Promise<Result<null, RepoMuteError>>;
@@ -165,6 +168,7 @@ const ORGS_CODES: readonly OrgsError[] = [
   "Database",
 ];
 const WORKSPACE_CODES: readonly WorkspaceError[] = ["InvalidName", "UnknownWorkspace", "Database"];
+const REPO_IGNORE_CODES: readonly RepoIgnoreError[] = ["UnknownRepo", "Database"];
 const REPO_MUTE_CODES: readonly RepoMuteError[] = ["UnknownRepo", "Database"];
 export const INBOX_CODES: readonly InboxError[] = ["MissingMe", "Database"];
 export const DETAIL_CODES: readonly DetailError[] = ["NotFound", "Database"];
@@ -217,6 +221,7 @@ export const tauriApi: Api = {
   createWorkspace: (name) => call(() => commands.createWorkspace(name), WORKSPACE_CODES),
   renameWorkspace: (id, name) => call(() => commands.renameWorkspace(id, name), WORKSPACE_CODES),
   deleteWorkspace: (id) => call(() => commands.deleteWorkspace(id), WORKSPACE_CODES),
+  setRepoIgnored: (repoId, ignored) => call(async () => (await commands.setRepoIgnored(repoId, ignored), null), REPO_IGNORE_CODES),
   listWorkspaceRepos: (workspaceId) => call(() => commands.listWorkspaceRepos(workspaceId), REPO_MUTE_CODES),
   setRepoMuted: (repoId, muted) => call(async () => (await commands.setRepoMuted(repoId, muted), null), REPO_MUTE_CODES),
   inboxList: (bucket, repoId) => call(() => commands.inboxList(bucket, repoId), INBOX_CODES),
