@@ -9,24 +9,31 @@
   import type { WorktreeInfo_Serialize } from "../bindings";
   import OpenConfirm from "./OpenConfirm.svelte";
   import Progress from "./Progress.svelte";
+  import LocateClone from "./LocateClone.svelte";
   import { stepFor, type LaunchChoice, type OpenPlan, type ProgressStep } from "./openFlow";
 
   let {
     api,
     prId,
     plan,
+    repoId,
+    repoFullName,
     onready = () => {},
     onclose = () => {},
   }: {
-    api: Pick<Api, "openWorktree" | "cancelOpenWorktree" | "onWorktreeProgress">;
+    api: Pick<Api, "openWorktree" | "cancelOpenWorktree" | "onWorktreeProgress" | "setRepoLocalPath">;
     prId: string;
     plan: OpenPlan;
+    /** The PR's repo, for Locate clone (W10) when it has no local clone. */
+    repoId: number;
+    repoFullName: string;
     onready?: (info: WorktreeInfo_Serialize, launch: LaunchChoice) => void;
     onclose?: () => void;
   } = $props();
 
-  let phase = $state<"confirm" | "progress" | "ready" | "failed">("confirm");
+  let phase = $state<"confirm" | "progress" | "ready" | "failed" | "uncloned">("confirm");
   let steps = $state<ProgressStep[]>([]);
+  let located = $state<OpenPlan>(plan);
   let failure = $state<string | null>(null);
   let unlisten: (() => void) | undefined;
 
@@ -52,6 +59,9 @@
       onready(r.ok, chosen.launch);
     } else if (r.error === "Cancelled") {
       onclose();
+    } else if (r.error === "NotCloned") {
+      located = chosen;
+      phase = "uncloned";
     } else {
       failure = r.error;
       phase = "failed";
@@ -74,6 +84,19 @@
 <div class="open-flow" role="dialog" aria-modal="true" aria-label="Open worktree" data-phase={phase}>
   {#if phase === "confirm"}
     <OpenConfirm {plan} onconfirm={confirm} oncancel={onclose} />
+  {:else if phase === "uncloned"}
+    <LocateClone
+      {repoId}
+      {repoFullName}
+      localPath={null}
+      setRepoLocalPath={async (id, path) => {
+        const r = await api.setRepoLocalPath(id, path);
+        if (!("ok" in r)) throw new Error(r.error);
+        return r.ok;
+      }}
+      onopen={() => void confirm(located)}
+    />
+    <button type="button" onclick={onclose}>Close</button>
   {:else if phase === "failed"}
     <p role="alert" data-testid="open-failed">The worktree could not be opened ({failure}).</p>
     <button type="button" onclick={onclose}>Close</button>
