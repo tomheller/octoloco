@@ -74,6 +74,13 @@ pub struct InboxRow {
     /// `pr_local_state.last_viewed_sha`; null when the PR has no local
     /// state row or was never viewed (U11).
     pub last_viewed_sha: Option<String>,
+    /// Count of `pr_event` rows after `pr_local_state.last_viewed_at`;
+    /// null when the PR was never viewed, 0 when viewed and nothing new.
+    #[specta(optional)]
+    pub new_events_since_viewed: Option<u32>,
+    /// The PR's label names, sorted; empty when it has none.
+    #[specta(optional)]
+    pub labels: Vec<String>,
 }
 
 /// How many PRs each list holds (output only).
@@ -142,6 +149,8 @@ impl TryFrom<inbox::InboxItem> for InboxRow {
             deletions: i.deletions.map(small).transpose()?,
             head_sha: None,
             last_viewed_sha: None,
+            new_events_since_viewed: None,
+            labels: Vec::new(),
         })
     }
 }
@@ -177,14 +186,16 @@ pub fn inbox_list_with(
         bucket: bucket.into(),
         repo_id: repo_id.map(i64::from),
     };
-    let (items, shas) = db
+    let (items, shas, new_events, mut labels) = db
         .write(|c| {
             let items = inbox::inbox_list(c, &me, &filter)?;
             let shas = items
                 .iter()
                 .map(|i| shas_of(c, &i.node_id))
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok((items, shas))
+            let new_events = new_events_since_viewed(c)?;
+            let labels = labels_by_pr(c)?;
+            Ok((items, shas, new_events, labels))
         })
         .map_err(db_err)?;
     items
@@ -194,9 +205,51 @@ pub fn inbox_list_with(
             let mut row = InboxRow::try_from(i)?;
             row.head_sha = head;
             row.last_viewed_sha = viewed;
+            row.new_events_since_viewed = new_events.get(&row.node_id).copied();
+            row.labels = labels.remove(&row.node_id).unwrap_or_default();
             Ok(row)
         })
         .collect()
+}
+
+/// Every labelled PR's label names, sorted, in one query. PRs with no
+/// labels are absent.
+fn labels_by_pr(
+    c: &rusqlite::Connection,
+) -> Result<std::collections::HashMap<String, Vec<String>>, DbError> {
+    let mut stmt = c.prepare(
+        "SELECT pl.pr_id, l.name FROM pr_label pl JOIN label l ON l.id = pl.label_id
+         ORDER BY pl.pr_id, l.name",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let mut out: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    for row in rows {
+        let (id, name) = row?;
+        out.entry(id).or_default().push(name);
+    }
+    Ok(out)
+}
+
+/// For every PR that has been viewed, the count of its events after
+/// `last_viewed_at`, in one query. PRs never viewed are absent.
+fn new_events_since_viewed(
+    c: &rusqlite::Connection,
+) -> Result<std::collections::HashMap<String, u32>, DbError> {
+    let mut stmt = c.prepare(
+        "SELECT l.pr_id, COUNT(e.id)
+         FROM pr_local_state l
+         LEFT JOIN pr_event e
+           ON e.pr_id = l.pr_id AND e.occurred_at > l.last_viewed_at
+         WHERE l.last_viewed_at IS NOT NULL
+         GROUP BY l.pr_id",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    let mut out = std::collections::HashMap::new();
+    for row in rows {
+        let (id, n) = row?;
+        out.insert(id, u32::try_from(n).unwrap_or(u32::MAX));
+    }
+    Ok(out)
 }
 
 /// The PR's `pull_request.head_sha` and `pr_local_state.last_viewed_sha`

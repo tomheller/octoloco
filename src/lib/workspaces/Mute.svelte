@@ -39,6 +39,9 @@
 
   let repos = $state<MuteRepo[]>([]);
   let failed = $state(false);
+  /** Repos the user ignored here (S16); the stored state is not in list_workspace_repos. */
+  let ignored = $state<Record<number, boolean>>({});
+  let ignoreFailed = $state(false);
 
   function report() {
     onmuted(repos.filter((r) => r.muted).map((r) => r.full_name));
@@ -66,6 +69,19 @@
     } else {
       box.checked = repo.muted;
       failed = true;
+    }
+  }
+
+  /** Saves one repo's ignore through set_repo_ignored; on failure the box goes back. */
+  async function setIgnored(repo: MuteRepo, box: HTMLInputElement) {
+    const on = box.checked;
+    const r = await api.setRepoIgnored(repo.repo_id, on);
+    if ("ok" in r) {
+      ignored = { ...ignored, [repo.repo_id]: on };
+      ignoreFailed = false;
+    } else {
+      box.checked = ignored[repo.repo_id] ?? false;
+      ignoreFailed = true;
     }
   }
 
@@ -102,9 +118,20 @@
         />
         Mute {repo.full_name}
       </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={ignored[repo.repo_id] ?? false}
+          onchange={(e) => setIgnored(repo, e.currentTarget as HTMLInputElement)}
+        />
+        Ignore {repo.full_name}
+      </label>
     {/each}
   </fieldset>
 
+  {#if ignoreFailed}
+    <p role="alert">Couldn't save the repo ignore. Try again.</p>
+  {/if}
   {#if failed}
     <p role="alert">Couldn't save the repo mute. Try again.</p>
   {/if}

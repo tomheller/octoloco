@@ -25,6 +25,9 @@
     savedApi = null,
     query = null,
     applySavedFilter,
+    workspaces = [],
+    selectedWorkspace = null,
+    onSelectWorkspace = () => {},
     children,
   }: {
     pill: Pill;
@@ -39,6 +42,9 @@
     savedApi?: SavedFilterApi | null;
     query?: QueryStore | null;
     applySavedFilter?: (queryJson: string) => void;
+    workspaces?: string[];
+    selectedWorkspace?: string | null;
+    onSelectWorkspace?: (name: string | null) => void;
     children?: Snippet;
   } = $props();
 </script>
@@ -46,7 +52,7 @@
 <div class="shell">
   <TitleBar {pill} {user} {theme} {onTheme} />
   <div class="body">
-    <Sidebar {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} />
+    <Sidebar {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
     <main class="main" data-testid="main-slot">
       {@render children?.()}
     </main>
