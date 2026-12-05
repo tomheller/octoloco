@@ -122,7 +122,8 @@ describe("keymap help wiring: navigation keys in the app", () => {
     expect(ids).toEqual(expect.arrayContaining(["go.waiting", "tab.next", "tab.prev", "disposition.undo"]));
     // row.wait (w: open in worktree) is wired deliberately; the other row keys are not.
     expect(ids).toContain("row.wait");
-    expect(ids.some((id) => (id?.startsWith("row.") && id !== "row.wait") || id?.startsWith("go.workspace."))).toBe(false);
+    expect(ids.some((id) => id?.startsWith("row.") && id !== "row.wait")).toBe(false);
+    expect(ids).toContain("go.workspace.1");
   });
 });
 
@@ -170,5 +171,56 @@ describe("workspaces crud wiring: the Workspaces view in the app", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Create" }));
     expect((await screen.findByRole("alert")).textContent).toContain("already used");
     expect(screen.queryByRole("button", { name: "Api" })).toBeNull();
+  });
+});
+
+describe("workspace keys wiring: g 1-9 in the app", () => {
+  async function withWorkspaces() {
+    A.repo_id = 1;
+    B.repo_id = 2;
+    await ready();
+    apiRef.workspaces = [{ id: 7, name: "Frontend" }, { id: 8, name: "Backend" }];
+    apiRef.workspaceReposById = {
+      7: [{ repo_id: 1, full_name: "acme/web", muted: false }],
+      8: [{ repo_id: 2, full_name: "acme/api", muted: false }],
+    };
+    await fireEvent.keyDown(window, { key: "g" });
+    await fireEvent.keyDown(window, { key: "i" });
+    await fireEvent.click(screen.getByRole("button", { name: /Workspaces/ }));
+    await screen.findByRole("heading", { name: "Workspaces" });
+    await waitFor(() => expect(screen.getAllByTestId("sidebar-workspace")).toHaveLength(2));
+    await fireEvent.keyDown(window, { key: "g" });
+    await fireEvent.keyDown(window, { key: "i" });
+    await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));
+  }
+  const keyG = async (d: string) => {
+    await fireEvent.keyDown(window, { key: "g" });
+    await fireEvent.keyDown(window, { key: d });
+  };
+  const rows = () => screen.queryAllByRole("option").map((o) => o.textContent ?? "");
+
+  it("g 1 selects the first workspace and scopes the inbox to its repos", async () => {
+    await withWorkspaces();
+    await keyG("1");
+    await waitFor(() => expect(apiRef.calls.listWorkspaceRepos).toContain(7));
+    await waitFor(() => expect(rows().join(" ")).toContain("Fix login redirect"));
+    expect(rows().join(" ")).not.toContain("Add billing page");
+  });
+
+  it("g 2 selects the second workspace", async () => {
+    await withWorkspaces();
+    await keyG("2");
+    await waitFor(() => expect(apiRef.calls.listWorkspaceRepos).toContain(8));
+    await waitFor(() => expect(rows().join(" ")).toContain("Add billing page"));
+    expect(rows().join(" ")).not.toContain("Fix login redirect");
+  });
+
+  it("g 9 with fewer than nine workspaces does nothing", async () => {
+    await withWorkspaces();
+    const before = apiRef.calls.listWorkspaceRepos.length;
+    await keyG("9");
+    expect(apiRef.calls.listWorkspaceRepos.length).toBe(before);
+    expect(rows().join(" ")).toContain("Add billing page");
+    expect(rows().join(" ")).toContain("Fix login redirect");
   });
 });
