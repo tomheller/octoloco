@@ -308,6 +308,8 @@
     {actionsApi}
     {refreshInbox}
     {now}
+    siblings={reviewing ? [] : [...rowByKey.values()]}
+    onselectpr={openPr}
   />
 </div>
 

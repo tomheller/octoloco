@@ -9,10 +9,11 @@
   // stored head_sha and last_viewed_sha are exposed so newCommitsSince can
   // count from the last view.
   import { tauriApi, type Api } from "../api";
-  import type { ChecklistEntry, InboxRow, PrDetailView } from "../bindings";
+  import type { ChecklistEntry, InboxRow, PrDetailView, PrSummary } from "../bindings";
   import { viewedStore, type ViewedStore } from "../stores/viewed";
   import ActivityTimeline from "./detail/ActivityTimeline.svelte";
   import Overview from "./detail/Overview.svelte";
+  import StackContext from "./detail/StackContext.svelte";
   import ChangedSince from "./detail/ChangedSince.svelte";
   import Reviewers from "./detail/Reviewers.svelte";
   import ReviewThreads from "./detail/ReviewThreads.svelte";
@@ -35,6 +36,8 @@
     refreshInbox = async () => {},
     now = Date.now(),
     open = openExternal,
+    siblings = [],
+    onselectpr = () => {},
   }: {
     row?: InboxRow | null;
     viewed?: ViewedStore;
@@ -50,6 +53,10 @@
     now?: number;
     /** Opens a URL in the default browser (the opener; tests pass a double). */
     open?: OpenUrl;
+    /** Other PRs the inbox lists; their cached summaries find this PR's stack parent and children (U22). */
+    siblings?: InboxRow[];
+    /** Called with a stack PR's node id; the inbox selects and opens it. */
+    onselectpr?: (id: string) => void;
   } = $props();
 
   let detail = $state<PrDetailView | null>(null);
@@ -63,6 +70,34 @@
   let checklistSaving = $state(false);
 
   const prId = $derived(row?.node_id ?? null);
+
+  /** Cached summaries of the inbox's other PRs in this PR's repo, read through `load`. */
+  let cachedSiblings = $state<PrSummary[]>([]);
+  const siblingKey = $derived(
+    row ? siblings.filter((s) => s.node_id !== row.node_id && s.repo_full_name === row.repo_full_name).map((s) => s.node_id).sort().join("|") : "",
+  );
+
+  $effect(() => {
+    const ids = siblingKey === "" ? [] : siblingKey.split("|");
+    cachedSiblings = [];
+    if (ids.length === 0) return;
+    let live = true;
+    (async () => {
+      const found: PrSummary[] = [];
+      for (const id of ids) {
+        try {
+          const r = await load(id);
+          if ("ok" in r && r.ok?.summary?.node_id === id) found.push(r.ok.summary);
+        } catch {
+          // a missing cache entry just leaves that PR out of the stack
+        }
+      }
+      if (live) cachedSiblings = found;
+    })();
+    return () => {
+      live = false;
+    };
+  });
 
   $effect(() => {
     const id = prId;
@@ -181,6 +216,7 @@
       </p>
     {/if}
     {#if detail}
+      <StackContext pr={detail.summary} cached={cachedSiblings} onopen={onselectpr} />
       {#key row.node_id}
         <ChangedSince events={detail.events} lastViewedSha={row.last_viewed_sha} onseen={() => viewed.markViewed(row.node_id, row.head_sha ?? null)} />
       {/key}
