@@ -25,7 +25,7 @@
   import { inboxWithoutMuted } from "./lib/workspaces/Mute.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
   import { createKeymap, type Keymap } from "./lib/keyboard/keymap";
-  import { APP_KEYMAP, stepTab } from "./lib/keyboard/rowKeys";
+  import { APP_KEYMAP, WORKSPACE_DIGITS, stepTab } from "./lib/keyboard/rowKeys";
   import type { UndoToken_Serialize } from "./lib/bindings";
   import { createQueryStore } from "./lib/stores/query";
   import { createSearchChips } from "./lib/stores/chips";
@@ -171,6 +171,13 @@
       km.register("tab.prev", () => (view = stepTab(view, -1) ?? view)),
       km.register("tab.next", () => (view = stepTab(view, 1) ?? view)),
       km.register("disposition.undo", () => void undoLast()),
+      // U24: g 1-9 selects the n-th stored workspace, the way the Workspaces view does (U31).
+      ...WORKSPACE_DIGITS.map((d) =>
+        km.register(`go.workspace.${d}`, () => {
+          const w = workspaceList[Number(d) - 1];
+          if (w) void selectWorkspace(w.name);
+        }),
+      ),
     ];
     return () => offs.forEach((off) => off());
   }
@@ -224,14 +231,14 @@
   }
 
   /** G3, W8: the worktree flow for the focused row (the w key); null when closed. */
-  let openFlow = $state<{ prId: string; plan: OpenPlan } | null>(null);
+  let openFlow = $state<{ prId: string; plan: OpenPlan; repoId: number; repoFullName: string } | null>(null);
   async function startOpenFlow() {
     const row = inboxScreen?.focusedPr();
     if (!row || openFlow) return;
     const r = await api.getSettings();
     if (!("ok" in r)) return;
     const plan = planFor(row.repo_full_name, row.number, r.ok);
-    if (plan) openFlow = { prId: row.node_id, plan };
+    if (plan) openFlow = { prId: row.node_id, plan, repoId: row.repo_id, repoFullName: row.repo_full_name };
   }
   /** The inbox no longer hosts the mute panel (U42), so the stored mutes are read here. */
   async function loadMutedRepos() {
@@ -585,6 +592,8 @@
     {api}
     prId={openFlow.prId}
     plan={openFlow.plan}
+    repoId={openFlow.repoId}
+    repoFullName={openFlow.repoFullName}
     onready={(info, launch) => void api.launchWorktree(info.path, launch === "terminal" ? "Terminal" : "Editor").catch(() => {})}
     onclose={() => (openFlow = null)}
   />

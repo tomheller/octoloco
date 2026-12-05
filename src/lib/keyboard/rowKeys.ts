@@ -3,7 +3,7 @@
 // registerRowKeys wires a handler set to a keymap built from ROW_KEYMAP.
 import { KEYMAP, createKeymap, type Binding, type Keymap, type KeymapOptions } from "./keymap";
 
-const WORKSPACE_DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
+export const WORKSPACE_DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 
 export const ROW_BINDINGS: readonly Binding[] = [
   { id: "row.done", keys: [{ key: "e" }], description: "Mark done (all selected when any)" },
@@ -72,11 +72,11 @@ export function createRowKeymap(opts: KeymapOptions = {}): Keymap {
 /**
  * The bindings the app has a destination for today: the central keys plus the
  * U24 navigation keys, plus row.wait (w: open in worktree, G3). The other row
- * action keys (U23) and go.workspace.N have no destination yet, so they are
- * left out rather than advertised in the help.
+ * action keys (U23) have no destination yet, so they are left out rather
+ * than advertised in the help. go.workspace.1-9 (U24) select the n-th workspace.
  */
 export const APP_KEYMAP: readonly Binding[] = ROW_KEYMAP.filter(
-  (b) => b.id === "row.wait" || (!b.id.startsWith("row.") && !b.id.startsWith("go.workspace.")),
+  (b) => b.id === "row.wait" || !b.id.startsWith("row."),
 );
 
 /** The inbox tabs `[` and `]` cycle through, in sidebar order. */
