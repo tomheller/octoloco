@@ -860,3 +860,49 @@ fn new_events_since_viewed_is_zero_when_nothing_newer() {
     seed_viewed_with_events(&t, "2026-01-02T00:00:00Z");
     assert_eq!(new_events_of(&t, 3), Some(0));
 }
+
+// --- #252: rows carry the PR's labels ---
+
+fn labels_of(t: &TempDb, n: i64) -> Vec<String> {
+    let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    needs
+        .iter()
+        .find(|r| r.node_id == pr_id(n))
+        .unwrap()
+        .labels
+        .clone()
+}
+
+#[test]
+fn inbox_row_labels_lists_the_labels_of_a_pr_with_two() {
+    let t = temp_db("row_labels_two");
+    seed(&t.db);
+    t.db.write(|c| {
+        let repo_id: i64 = c.query_row(
+            "SELECT repo_id FROM pull_request WHERE node_id = ?1",
+            [pr_id(1)],
+            |r| r.get(0),
+        )?;
+        for name in ["bug", "area/api"] {
+            c.execute(
+                "INSERT INTO label (repo_id, name, color) VALUES (?1, ?2, 'ff0000')",
+                rusqlite::params![repo_id, name],
+            )?;
+            c.execute(
+                "INSERT INTO pr_label (pr_id, label_id)
+                 SELECT ?1, id FROM label WHERE repo_id = ?2 AND name = ?3",
+                rusqlite::params![pr_id(1), repo_id, name],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(labels_of(&t, 1), ["area/api", "bug"]);
+}
+
+#[test]
+fn inbox_row_labels_is_empty_for_a_pr_with_none() {
+    let t = temp_db("row_labels_none");
+    seed(&t.db);
+    assert!(labels_of(&t, 1).is_empty());
+}

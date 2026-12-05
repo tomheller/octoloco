@@ -35,6 +35,7 @@ import {
   type SyncProgress_Deserialize,
   type SyncStatusError,
   type TriggerOutcome,
+  type TrayPopoverView_Serialize,
   type UndoToken_Serialize,
   type ConfiguredCommand,
   type LaunchError,
@@ -85,6 +86,8 @@ export interface Api {
   inboxList(bucket: Bucket, repoId: number | null): Promise<Result<InboxRow_Serialize[], InboxError>>;
   /** Every bucket's count from the local database (never starts gh). */
   inboxCounts(): Promise<Result<InboxTally, InboxError>>;
+  /** The tray popover's data: the Needs-me count and the top five Needs-me rows (N9). */
+  trayPopoverView(): Promise<Result<TrayPopoverView_Serialize, InboxError>>;
   /** One PR's summary and stored detail from the local database (never starts gh). */
   getPrDetail(prId: string): Promise<Result<PrDetailView_Serialize, DetailError>>;
   /** A PR's private local note; empty storage is null. */
@@ -218,6 +221,7 @@ export const tauriApi: Api = {
   setRepoMuted: (repoId, muted) => call(async () => (await commands.setRepoMuted(repoId, muted), null), REPO_MUTE_CODES),
   inboxList: (bucket, repoId) => call(() => commands.inboxList(bucket, repoId), INBOX_CODES),
   inboxCounts: () => call(() => commands.inboxCounts(), INBOX_CODES),
+  trayPopoverView: () => call(() => commands.trayPopoverView(), INBOX_CODES),
   getPrDetail: (prId) => call(() => commands.getPrDetail(prId), DETAIL_CODES),
   getPrNote: (prId) => call(() => commands.getPrNote(prId), LOCAL_REVIEW_CODES),
   setPrNote: (prId, body) => call(() => commands.setPrNote(prId, body), LOCAL_REVIEW_CODES),
