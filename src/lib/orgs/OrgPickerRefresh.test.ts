@@ -2,7 +2,11 @@
 // refresh_orgs without waiting on gh, and re-reads list_orgs on
 // orgs://refreshed.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { FIRST_RUN_KEY } from "../onboarding/firstRun";
+
+// These tests cover the picker itself; the first-run wizard is covered in onboarding/.
+beforeEach(() => localStorage.setItem(FIRST_RUN_KEY, "1"));
 import App from "../../App.svelte";
 import type { Org } from "../bindings";
 import { mockApi, type MockApi } from "../shell/mockApi";

@@ -801,3 +801,108 @@ fn u11_bindings_expose_head_sha_and_last_viewed_sha() {
         );
     }
 }
+
+// --- #245: rows carry new_events_since_viewed ---
+
+fn seed_viewed_with_events(t: &TempDb, viewed_at: &str) {
+    seed(&t.db);
+    t.db.write(|c| {
+        c.execute(
+            "UPDATE pr_local_state SET last_viewed_at = ?2 WHERE pr_id = ?1",
+            rusqlite::params![pr_id(3), viewed_at],
+        )?;
+        for (i, ts) in [
+            "2026-01-01T09:00:00Z",
+            "2026-01-01T11:00:00Z",
+            "2026-01-01T12:00:00Z",
+            "2026-01-01T13:00:00Z",
+        ]
+        .iter()
+        .enumerate()
+        {
+            c.execute(
+                "INSERT INTO pr_event (id, pr_id, kind, occurred_at) VALUES (?1, ?2, 'COMMENT', ?3)",
+                rusqlite::params![format!("ev{i}"), pr_id(3), ts],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn new_events_of(t: &TempDb, n: i64) -> Option<u32> {
+    let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    needs
+        .iter()
+        .find(|r| r.node_id == pr_id(n))
+        .unwrap()
+        .new_events_since_viewed
+}
+
+#[test]
+fn new_events_since_viewed_is_none_for_never_viewed() {
+    let t = temp_db("new_events_none");
+    seed_viewed_with_events(&t, "2026-01-01T10:00:00Z");
+    // PR 1 has no local state row: never viewed.
+    assert_eq!(new_events_of(&t, 1), None);
+}
+
+#[test]
+fn new_events_since_viewed_counts_three_later_events() {
+    let t = temp_db("new_events_three");
+    seed_viewed_with_events(&t, "2026-01-01T10:00:00Z");
+    assert_eq!(new_events_of(&t, 3), Some(3));
+}
+
+#[test]
+fn new_events_since_viewed_is_zero_when_nothing_newer() {
+    let t = temp_db("new_events_zero");
+    seed_viewed_with_events(&t, "2026-01-02T00:00:00Z");
+    assert_eq!(new_events_of(&t, 3), Some(0));
+}
+
+// --- #252: rows carry the PR's labels ---
+
+fn labels_of(t: &TempDb, n: i64) -> Vec<String> {
+    let needs = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    needs
+        .iter()
+        .find(|r| r.node_id == pr_id(n))
+        .unwrap()
+        .labels
+        .clone()
+}
+
+#[test]
+fn inbox_row_labels_lists_the_labels_of_a_pr_with_two() {
+    let t = temp_db("row_labels_two");
+    seed(&t.db);
+    t.db.write(|c| {
+        let repo_id: i64 = c.query_row(
+            "SELECT repo_id FROM pull_request WHERE node_id = ?1",
+            [pr_id(1)],
+            |r| r.get(0),
+        )?;
+        for name in ["bug", "area/api"] {
+            c.execute(
+                "INSERT INTO label (repo_id, name, color) VALUES (?1, ?2, 'ff0000')",
+                rusqlite::params![repo_id, name],
+            )?;
+            c.execute(
+                "INSERT INTO pr_label (pr_id, label_id)
+                 SELECT ?1, id FROM label WHERE repo_id = ?2 AND name = ?3",
+                rusqlite::params![pr_id(1), repo_id, name],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(labels_of(&t, 1), ["area/api", "bug"]);
+}
+
+#[test]
+fn inbox_row_labels_is_empty_for_a_pr_with_none() {
+    let t = temp_db("row_labels_none");
+    seed(&t.db);
+    assert!(labels_of(&t, 1).is_empty());
+}

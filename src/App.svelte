@@ -8,15 +8,25 @@
   import Settings from "./lib/shell/Settings.svelte";
   import OrgPicker from "./lib/orgs/OrgPicker.svelte";
   import Inbox from "./lib/inbox/Inbox.svelte";
+  import KeymapHelp from "./lib/keyboard/KeymapHelp.svelte";
   import Palette, { type PaletteAction } from "./lib/palette/Palette.svelte";
   import Manager from "./lib/worktree/Manager.svelte";
   import { WORKTREES_KEY, removeMessage, tauriWorktrees, type WorktreesApi } from "./lib/worktree/wiring";
   import type { WorktreeInfo_Serialize } from "./lib/bindings";
+  import OpenFlow from "./lib/worktree/OpenFlow.svelte";
+  import { planFor, type OpenPlan } from "./lib/worktree/openFlow";
+  import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
+  import { firstRunDone, markFirstRunDone } from "./lib/onboarding/firstRun";
+  import { commands } from "./lib/bindings";
+  import Workspaces from "./lib/workspaces/Workspaces.svelte";
+  import type { Workspace, WorkspaceError } from "./lib/bindings";
   import Mute from "./lib/workspaces/Mute.svelte";
   import type { InboxRow } from "./lib/bindings";
   import { inboxWithoutMuted } from "./lib/workspaces/Mute.svelte";
   import { createInboxScreen } from "./lib/inbox/screen";
-  import { createKeymap } from "./lib/keyboard/keymap";
+  import { createKeymap, type Keymap } from "./lib/keyboard/keymap";
+  import { APP_KEYMAP, stepTab } from "./lib/keyboard/rowKeys";
+  import type { UndoToken_Serialize } from "./lib/bindings";
   import { createQueryStore } from "./lib/stores/query";
   import { createSearchChips } from "./lib/stores/chips";
   import { anyOrgEnabled, firstRunSteps, orgListView } from "./lib/orgs/picker";
@@ -40,6 +50,7 @@
     staleMs = DEFAULT_STALE_MS,
     tickMs = 30_000,
     worktreesApi = tauriWorktrees,
+    scanClones = () => commands.scanClones(),
   }: {
     api?: Api;
     formatTime?: (ms: number) => string;
@@ -49,6 +60,8 @@
     tickMs?: number;
     /** list_worktrees and remove_worktree (U13); tests pass a double. */
     worktreesApi?: WorktreesApi;
+    /** scan_clones (U7 clone step); tests pass a double. */
+    scanClones?: () => Promise<{ matched: number; unmatched: number }>;
   } = $props();
 
   // The PR detail pane reads the same commands to offer a cleanup (U29).
@@ -77,6 +90,26 @@
 
   const MAX_EVENTS = 20;
 
+  // U7: the wizard shows on a clean launch (no enabled org, not completed before).
+  let wizardDone = $state(firstRunDone());
+  /** Latched on a clean launch so enabling an org mid-wizard does not close it. */
+  let wizardActive = $state(false);
+  let wizardFolders = $state<CloneFolder[]>([]);
+  const showWizard = $derived(wizardActive && !wizardDone);
+  function finishWizard() {
+    markFirstRunDone();
+    wizardDone = true;
+    view = "inbox";
+  }
+  async function scanForWizard() {
+    try {
+      const r = await scanClones();
+      wizardFolders = [{ path: "Configured clone folders", matched: r.matched }];
+    } catch {
+      wizardFolders = [];
+    }
+  }
+
   let gh = $state<GhResultIn | null>(null);
   let scopes = $state<ScopeRowIn[]>([]);
   let events = $state<SyncEventIn[]>([]);
@@ -89,6 +122,12 @@
    *  a later run in flight never undoes a finished first sync. */
   let lastFinished = $state<SyncRunState | null>(null);
   let view = $state<View>("inbox");
+  /** U41: GitHub is rate limiting when a stored sample has nothing remaining before its reset. */
+  const rateLimited = $derived.by(() => {
+    const samples = gh && "ok" in gh && Array.isArray(gh.ok.rate_limits) ? gh.ok.rate_limits : [];
+    return samples.some((r: { remaining?: unknown; reset?: unknown }) =>
+      r?.remaining === 0 && (typeof r.reset !== "number" || r.reset * 1000 > now));
+  });
   const inboxBucketView = $derived<InboxBucketView | null>(
     view === "Pinned" || view === "Waiting" || view === "Done" ? view : null,
   );
@@ -97,7 +136,44 @@
 
   // The central keymap (U5), attached to window on mount; screens register
   // their bindings on it. The inbox store loads through the Api wrapper only.
-  const keymap = createKeymap();
+  const keymap = createKeymap({ table: APP_KEYMAP });
+  let helpOpen = $state(false);
+  /** U24: the token of the last disposition (done, snooze, pin, unpin); Cmd/Ctrl+Z undoes it. */
+  let lastUndo: UndoToken_Serialize | null = null;
+  function remember<A extends unknown[]>(f: (...a: A) => ReturnType<Api["markDone"]>) {
+    return async (...a: A) => {
+      const r = await f(...a);
+      if ("ok" in r) lastUndo = r.ok;
+      return r;
+    };
+  }
+  const dispositionApi = {
+    markDone: remember((id: string) => api.markDone(id)),
+    snooze: remember((id: string, until: string) => api.snooze(id, until)),
+    pin: remember((id: string) => api.pin(id)),
+    unpin: remember((id: string) => api.unpin(id)),
+    undo: (t: UndoToken_Serialize) => api.undo(t),
+    setPrReminder: (id: string, due: string) => api.setPrReminder(id, due),
+    clearPrReminder: (id: string) => api.clearPrReminder(id),
+    getPrReminder: (id: string) => api.getPrReminder(id),
+  };
+  async function undoLast() {
+    const t = lastUndo;
+    if (!t) return;
+    lastUndo = null;
+    const r = await api.undo(t);
+    if ("ok" in r) await inbox.refresh();
+  }
+  /** Registers the navigation keys (U24) and the inbox, help and palette keys on `km`. */
+  function registerNav(km: Keymap) {
+    const offs = [
+      km.register("go.waiting", () => (view = "Waiting")),
+      km.register("tab.prev", () => (view = stepTab(view, -1) ?? view)),
+      km.register("tab.next", () => (view = stepTab(view, 1) ?? view)),
+      km.register("disposition.undo", () => void undoLast()),
+    ];
+    return () => offs.forEach((off) => off());
+  }
   const inbox = createInboxScreen({
     inboxList: (bucket, repoId) => api.inboxList(bucket, repoId),
     inboxCounts: () => api.inboxCounts(),
@@ -107,6 +183,36 @@
   const search = createSearchChips(queryStore);
 
   const orgView = $derived(orgListView(orgs));
+  /** U15: stored workspaces; the Workspaces view creates, renames and deletes them. */
+  let workspaceList = $state<Workspace[]>([]);
+  async function loadWorkspaces() {
+    const r = await api.listWorkspaces();
+    if ("ok" in r) {
+      workspaceList = r.ok;
+      workspacesLoaded = true;
+    }
+  }
+  let workspacesLoaded = $state(false);
+  // Read the stored list each time the view opens; the view takes it as its start.
+  $effect(() => {
+    if (view === "workspaces") {
+      workspacesLoaded = false;
+      void loadWorkspaces();
+    }
+  });
+  const WORKSPACE_ERRORS: Record<WorkspaceError | "Unknown", string> = {
+    InvalidName: "That name is empty, too long or already used.",
+    UnknownWorkspace: "That workspace no longer exists.",
+    Database: "The workspace could not be saved. Try again.",
+    Unknown: "The workspace could not be saved. Try again.",
+  };
+  async function saveWorkspace(run: () => Promise<{ ok: unknown } | { error: WorkspaceError | "Unknown" }>): Promise<string | null> {
+    const r = await run();
+    if ("error" in r) return WORKSPACE_ERRORS[r.error];
+    await loadWorkspaces();
+    return null;
+  }
+  const workspaceId = (name: string) => workspaceList.find((w) => w.name === name)?.id;
   /** U32: the workspace the Mute panel mutes in (the one list_workspace_repos reads). */
   const MUTE_WORKSPACE_ID = 1;
   /** U32: muted repo names as the backend stores them; the inbox leaves their rows out. */
@@ -115,6 +221,17 @@
     const changed = names.length !== mutedRepos.length || names.some((n) => !mutedRepos.includes(n));
     mutedRepos = names;
     if (changed) inbox.refresh();
+  }
+
+  /** G3, W8: the worktree flow for the focused row (the w key); null when closed. */
+  let openFlow = $state<{ prId: string; plan: OpenPlan } | null>(null);
+  async function startOpenFlow() {
+    const row = inboxScreen?.focusedPr();
+    if (!row || openFlow) return;
+    const r = await api.getSettings();
+    if (!("ok" in r)) return;
+    const plan = planFor(row.repo_full_name, row.number, r.ok);
+    if (plan) openFlow = { prId: row.node_id, plan };
   }
   /** The inbox no longer hosts the mute panel (U42), so the stored mutes are read here. */
   async function loadMutedRepos() {
@@ -125,12 +242,43 @@
       // unknown: the backend inbox view still leaves muted repos out
     }
   }
-  let inboxScreen: { openPr(id: string): boolean } | undefined = $state();
+  /** U31: the selected workspace and the repo ids it scopes the inbox to; null shows every repo. */
+  let selectedWorkspace = $state<string | null>(null);
+  let scopeRepoIds = $state<Set<number> | null>(null);
+  let scopeError = $state<string | null>(null);
+  async function selectWorkspace(name: string | null) {
+    scopeError = null;
+    if (name === null) {
+      selectedWorkspace = null;
+      scopeRepoIds = null;
+      return;
+    }
+    const id = workspaceId(name);
+    const r = id === undefined ? null : await api.listWorkspaceRepos(id);
+    if (!r || !("ok" in r)) {
+      scopeError = "That workspace's repos could not be read. The inbox still shows every repo.";
+      return;
+    }
+    selectedWorkspace = name;
+    scopeRepoIds = new Set(r.ok.map((x) => x.repo_id));
+  }
+  /** The inbox as loaded, limited to the selected workspace's repos; counts follow the rows. */
+  const scopedInbox = $derived.by(() => {
+    const scope = scopeRepoIds;
+    const data = $inbox.data;
+    if (!scope || !data) return $inbox;
+    const rows = Object.fromEntries(
+      Object.entries(data.rows).map(([b, rs]) => [b, rs.filter((r) => scope.has(r.repo_id))]),
+    ) as typeof data.rows;
+    const tally = { needs_me: rows.NeedsMe.length, pinned: rows.Pinned.length, waiting: rows.Waiting.length, done: rows.Done.length };
+    return { ...$inbox, data: { ...data, rows, tally } };
+  });
+  let inboxScreen: { openPr(id: string): boolean; focusedPr(): InboxRow | undefined } | undefined = $state();
   /** U30: every PR the inbox has loaded (a PR in two buckets once), minus muted repos. */
   const paletteRows = $derived.by((): InboxRow[] => {
     const seen = new Set<string>();
     const all: InboxRow[] = [];
-    for (const rs of Object.values($inbox.data?.rows ?? {})) {
+    for (const rs of Object.values(scopedInbox.data?.rows ?? {})) {
       for (const r of rs) if (!seen.has(r.node_id)) (seen.add(r.node_id), all.push(r));
     }
     return inboxWithoutMuted(all, mutedRepos, (r) => r.repo_full_name);
@@ -143,14 +291,14 @@
   }
   /** U30: the palette's ">" mode runs the inbox's local actions on the chosen PR. */
   const paletteActions: PaletteAction[] = [
-    { id: "done", label: "Mark done", run: (r) => void paletteRun(api.markDone(r.node_id)) },
+    { id: "done", label: "Mark done", run: (r) => void paletteRun(dispositionApi.markDone(r.node_id)) },
     {
       id: "snooze",
       label: "Snooze for 1 day",
-      run: (r) => void paletteRun(api.snooze(r.node_id, new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z"))),
+      run: (r) => void paletteRun(dispositionApi.snooze(r.node_id, new Date(Date.now() + 86_400_000).toISOString().replace(/\.\d{3}Z$/, "Z"))),
     },
-    { id: "pin", label: "Pin", run: (r) => void paletteRun(api.pin(r.node_id)) },
-    { id: "unpin", label: "Unpin", run: (r) => void paletteRun(api.unpin(r.node_id)) },
+    { id: "pin", label: "Pin", run: (r) => void paletteRun(dispositionApi.pin(r.node_id)) },
+    { id: "unpin", label: "Unpin", run: (r) => void paletteRun(dispositionApi.unpin(r.node_id)) },
   ];
   async function paletteRun(p: Promise<unknown>) {
     try {
@@ -185,7 +333,8 @@
       const r = await api.listOrgs();
       if (!("ok" in r) || !Array.isArray(r.ok)) return;
       orgs = r.ok;
-      if (anyOrgEnabled(r.ok) === false && view === "inbox") view = "orgs";
+      if (!wizardDone && anyOrgEnabled(r.ok) === false) wizardActive = true;
+      if (anyOrgEnabled(r.ok) === false && view === "inbox" && wizardDone) view = "orgs";
     } catch {
       // unknown: leave the current view
     }
@@ -309,8 +458,12 @@
     inbox.refresh().catch(() => {});
     const detachKeys = keymap.attach(window);
     const offGoInbox = keymap.register("go.inbox", () => (view = "inbox"));
+    const offOpenWorktree = keymap.register("row.wait", () => void startOpenFlow());
+    const offNav = registerNav(keymap);
+    const offHelp = keymap.register("help.open", () => (helpOpen = true));
     const offSearch = search.registerKey(keymap);
     loadOrgs();
+    void loadWorkspaces();
 
     const setOnline = () => (online = true);
     const setOffline = () => (online = false);
@@ -325,6 +478,9 @@
       alive = false;
       unlisten.forEach((u) => u());
       offGoInbox();
+      offOpenWorktree();
+      offNav();
+      offHelp();
       offSearch();
       search.dispose();
       detachKeys();
@@ -336,14 +492,28 @@
   });
 </script>
 
-<Shell {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+<Shell workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
   savedApi={api}
   query={queryStore}
   applySavedFilter={(json) => {
     if (queryStore.loadJSON(json) && (view === "status" || view === "settings" || view === "orgs" || view === "workspaces")) view = "inbox";
   }}
 >
-  {#if view === "status"}
+  {#if showWizard}
+    <Wizard
+      ghOk={ghPanel({ phase: ghPhase, result: gh, formatTime }).state === "ok"}
+      ghDetail={ghPanel({ phase: ghPhase, result: gh, formatTime }).title}
+      orgs={(orgs ?? []).map((o) => ({ login: o.login, enabled: o.enabled }))}
+      folders={wizardFolders}
+      syncDone={lastFinished !== null}
+      syncDetail={syncRunView(run, formatTime).headline}
+      onrecheck={() => loadStatus().catch(() => {})}
+      ontoggleorg={toggleOrg}
+      onscan={scanForWizard}
+      onsync={() => void api.refresh().catch(() => {})}
+      onfinish={finishWizard}
+    />
+  {:else if view === "status"}
     <StatusScreen
       {api}
       {gh}
@@ -361,19 +531,40 @@
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else if view === "workspaces"}
+    {#if workspacesLoaded}
+    <Workspaces
+      workspaces={workspaceList.map((w) => w.name)}
+      selected={selectedWorkspace}
+      onselect={selectWorkspace}
+      oncreate={(name) => saveWorkspace(() => api.createWorkspace(name))}
+      onrename={(from, to) => {
+        const id = workspaceId(from);
+        return id === undefined ? Promise.resolve(WORKSPACE_ERRORS.UnknownWorkspace) : saveWorkspace(() => api.renameWorkspace(id, to));
+      }}
+      ondelete={(name) => {
+        const id = workspaceId(name);
+        return id === undefined ? Promise.resolve(WORKSPACE_ERRORS.UnknownWorkspace) : saveWorkspace(() => api.deleteWorkspace(id));
+      }}
+    />
+    {/if}
+    {#key selectedWorkspace}
     <Mute
       {api}
-      workspaceId={MUTE_WORKSPACE_ID}
+      workspaceId={(selectedWorkspace ? workspaceId(selectedWorkspace) : undefined) ?? MUTE_WORKSPACE_ID}
       orgs={(orgs ?? []).map((o) => o.login)}
       included={(orgs ?? []).filter((o) => o.enabled).map((o) => o.login)}
       ontoggle={toggleOrg}
       onmuted={setMutedRepos}
     />
+    {/key}
+    {#if scopeError}<p role="alert">{scopeError}</p>{/if}
   {:else}
     <Inbox
       bind:this={inboxScreen}
       muted={mutedRepos}
-      inbox={$inbox}
+      {online}
+      {rateLimited}
+      inbox={scopedInbox}
       {keymap}
       {now}
       bucketView={inboxBucketView}
@@ -382,11 +573,21 @@
       saveNote={(id, body) => api.setPrNote(id, body)}
       loadChecklist={(id) => api.getPrChecklist(id)}
       saveChecklist={(id, items) => api.setPrChecklist(id, items)}
-      actionsApi={api}
+      actionsApi={dispositionApi}
       refreshInbox={() => inbox.refresh()}
       {search}
       {queryStore}
     />
   {/if}
 </Shell>
+{#if openFlow}
+  <OpenFlow
+    {api}
+    prId={openFlow.prId}
+    plan={openFlow.plan}
+    onready={(info, launch) => void api.launchWorktree(info.path, launch === "terminal" ? "Terminal" : "Editor").catch(() => {})}
+    onclose={() => (openFlow = null)}
+  />
+{/if}
 <Palette rows={paletteRows} {keymap} actions={paletteActions} onopen={paletteOpen} />
+<KeymapHelp rows={keymap.helpRows()} open={helpOpen} onclose={() => (helpOpen = false)} />

@@ -99,3 +99,33 @@ describe("U30: command palette", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
+
+describe("U39: palette filters", () => {
+  const prs = [
+    inboxRow({ node_id: "PR_1", number: 1, title: "One", repo_full_name: "acme/api", author_login: "jordan-dev" }),
+    inboxRow({ node_id: "PR_2", number: 2, title: "Two", repo_full_name: "acme/web", author_login: "sam" }),
+    inboxRow({ node_id: "PR_3", number: 3, title: "Three", repo_full_name: "globex/api", author_login: "sam", labels: ["bug"] }),
+  ];
+  async function type(value: string) {
+    const k = createKeymap({ platform: "other" });
+    k.attach(document);
+    km = k;
+    render(Palette, { rows: prs, keymap: k });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+    await fireEvent.input(await screen.findByTestId("palette-input"), { target: { value } });
+    return screen.queryAllByRole("option").map((o) => o.getAttribute("data-node"));
+  }
+
+  it("palette filter repo: lists only that repo's PRs", async () => {
+    expect(await type("repo:acme/api")).toEqual(["PR_1"]);
+  });
+  it("palette filter author: lists only that author's PRs", async () => {
+    expect(await type("author:jordan-dev")).toEqual(["PR_1"]);
+  });
+  it("palette filter org: lists only that org's PRs", async () => {
+    expect(await type("org:acme")).toEqual(["PR_1", "PR_2"]);
+  });
+  it("palette filter label: lists only PRs with that label", async () => {
+    expect(await type("label:bug")).toEqual(["PR_3"]);
+  });
+});
