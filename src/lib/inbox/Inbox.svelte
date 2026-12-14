@@ -17,6 +17,13 @@
   // refresh of the same PRs, and a pinned PR shown in two sections is
   // selected in both.
   import Icon from "../shell/Icon.svelte";
+  import Avatar from "../ui/Avatar.svelte";
+  import Kbd from "../ui/Kbd.svelte";
+  import { actorFromLogin } from "../ui/avatar";
+  import { openExternal } from "../opener";
+  import UndoToast from "./UndoToast.svelte";
+  import { REASONS, reasonChip, type ReasonCode } from "./viewModel";
+  import type { UndoToken_Serialize } from "../bindings";
   import { inboxWithoutMuted } from "../workspaces/Mute.svelte";
   import type { Api } from "../api";
   import type { Bucket, InboxRow } from "../bindings";
@@ -36,6 +43,7 @@
   type EmptyItem = VirtualItem & { kind: "empty"; focusable: false; title: string; body: string };
   type Item = InboxItem | EmptyItem;
 
+  const KEY_HINTS: [string, string][] = [["j k", "move"], ["↵", "open"], ["e", "done"], ["s", "snooze"], ["p", "pin"], ["o", "browser"], ["w", "worktree"], ["⌘K", "commands"], ["?", "help"]];
   const ROW_H = 52;
   const HEADER_H = 34;
   const EMPTY_H = 104;
@@ -50,6 +58,7 @@
     now,
     viewportHeight = null,
     onopen = () => {},
+    onworktree = () => {},
     loadDetail,
     loadNote,
     saveNote,
@@ -79,6 +88,8 @@
     now: number;
     /** Fixed list height; null measures the container. */
     viewportHeight?: number | null;
+    /** The row's Worktree action (w): the app starts the open-in-worktree flow for the selected PR. */
+    onworktree?: (row: InboxRow) => void;
     /** Called once each time the detail slot opens a PR. */
     onopen?: (id: string) => void;
     /** get_pr_detail for the detail pane; the pane's default when absent. */
@@ -103,12 +114,65 @@
   let listEl: HTMLElement | undefined = $state();
   let list: { moveFocusBy(delta: number): void; selectFocused(): void } | undefined = $state();
 
+  /** Reason chips switched on above the list; empty shows every Needs-me row. */
+  let reasonOn = $state<string[]>([]);
+  const reasonCounts = $derived.by(() => {
+    const m = new Map<string, number>();
+    for (const r of inbox.data?.rows.NeedsMe ?? []) m.set(r.reason, (m.get(r.reason) ?? 0) + 1);
+    return [...m].map(([code, n]) => ({ code, n, spec: REASONS[code as ReasonCode] })).filter((c) => c.spec);
+  });
+  function toggleReason(code: string) {
+    reasonOn = reasonOn.includes(code) ? reasonOn.filter((c) => c !== code) : [...reasonOn, code];
+  }
+  const needsFilter = (rows: InboxRow[]) => (reasonOn.length === 0 ? rows : rows.filter((r) => reasonOn.includes(r.reason)));
+
+  let toast = $state<{ id: number; message: string; token: UndoToken_Serialize } | null>(null);
+  let toastSeq = 0;
+  type RowAction = "done" | "snooze" | "pin" | "open" | "worktree";
+  /** Tomorrow 09:00 local, as the UTC instant the backend stores (DESIGN.md "Snooze"). */
+  function tomorrowNine(from: number): string {
+    const d = new Date(from);
+    d.setDate(d.getDate() + 1);
+    d.setHours(9, 0, 0, 0);
+    return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+  async function act(kind: RowAction, r: InboxRow) {
+    if (kind === "open") {
+      void openExternal(r.url);
+      return;
+    }
+    if (kind === "worktree") {
+      selectedId = r.node_id;
+      onworktree(r);
+      return;
+    }
+    if (!actionsApi) return;
+    const ref = `${r.repo_full_name}#${r.number}`;
+    const res =
+      kind === "done"
+        ? await actionsApi.markDone(r.node_id)
+        : kind === "pin"
+          ? await (r.pinned ? actionsApi.unpin(r.node_id) : actionsApi.pin(r.node_id))
+          : await actionsApi.snooze(r.node_id, tomorrowNine(now));
+    if (!("ok" in res)) return;
+    const message =
+      kind === "done" ? `Done · ${ref} — comes back on new activity`
+      : kind === "pin" ? `${r.pinned ? "Unpinned" : "Pinned"} · ${ref}`
+      : `Snoozed · ${ref} — back tomorrow 09:00`;
+    toast = { id: ++toastSeq, message, token: res.ok };
+    await refreshInbox();
+  }
+  const selectedRow = () => (selectedId === null ? undefined : focusedPr());
+
   const vm = $derived(
     inbox.data
       ? inboxViewModel({
           tally: inbox.data.tally,
           rows: Object.fromEntries(
-            Object.entries(inbox.data.rows).map(([b, rs]) => [b, inboxWithoutMuted(rs, muted, (r) => r.repo_full_name)]),
+            Object.entries(inbox.data.rows).map(([b, rs]) => {
+              const kept = inboxWithoutMuted(rs, muted, (r) => r.repo_full_name);
+              return [b, b === "NeedsMe" && !bucketView ? needsFilter(kept) : kept];
+            }),
           ) as typeof inbox.data.rows,
         })
       : null,
@@ -153,6 +217,19 @@
   });
   /** Needs-me rows the screen already loaded; the only input to a session. */
   const needsMe = $derived(inbox.data?.rows.NeedsMe ?? []);
+  /** Waiting rows grouped by reason, for the collapsed Waiting header. */
+  const waitingSummary = $derived.by(() => {
+    const m = new Map<string, number>();
+    for (const r of inbox.data?.rows.Waiting ?? []) m.set(r.reason, (m.get(r.reason) ?? 0) + 1);
+    return [...m].map(([code, n]) => ({ ...reasonChip(code), n }));
+  });
+  /** "Today N of M cleared": the Done tally against everything that was ever asked of me. */
+  const progress = $derived.by(() => {
+    const t = inbox.data?.tally;
+    const cleared = t?.done ?? 0;
+    const total = cleared + (t?.needs_me ?? 0);
+    return { cleared, total, pct: total === 0 ? 0 : Math.round((cleared / total) * 100) };
+  });
   /** U41: a load error as plain sentences; the code stays in data-code only. */
   const error = $derived.by(() => {
     if (inbox.status !== "error") return null;
@@ -231,10 +308,15 @@
   $effect(() => {
     const km = keymap;
     if (!km) return;
+    const has = (id: string) => km.table.some((b) => b.id === id);
     const off = [
       km.register("list.next", () => list?.moveFocusBy(1)),
       km.register("list.prev", () => list?.moveFocusBy(-1)),
       km.register("list.open", () => list?.selectFocused()),
+      ...(has("row.done") ? [km.register("row.done", () => { const r = selectedRow(); if (r) void act("done", r); })] : []),
+      ...(has("row.snooze") ? [km.register("row.snooze", () => { const r = selectedRow(); if (r) void act("snooze", r); })] : []),
+      ...(has("row.pin") ? [km.register("row.pin", () => { const r = selectedRow(); if (r) void act("pin", r); })] : []),
+      ...(has("row.open") ? [km.register("row.open", () => { const r = selectedRow(); if (r) void act("open", r); })] : []),
     ];
     return () => off.forEach((f) => f());
   });
@@ -243,20 +325,48 @@
 <div class="inbox">
   <section class="pane" aria-labelledby="inbox-h">
     <div class="head">
-      <h1 id="inbox-h">{title}</h1>
+      <div class="head-main">
+        <h1 id="inbox-h">{title}</h1>
+        {#if vm && !bucketView}
+          {#if vm.headline.kind === "left"}
+            <p class="headline" data-testid="inbox-headline" data-kind="left">
+              <span class="count">{vm.headline.count}</span> left
+            </p>
+            <p class="subline">Sorted by priority · highest first</p>
+          {:else}
+            <p class="headline zero" data-testid="inbox-headline" data-kind="inbox-zero">{vm.headline.title}</p>
+          {/if}
+        {/if}
+      </div>
       {#if vm && !bucketView}
-        {#if vm.headline.kind === "left"}
-          <p class="headline" data-testid="inbox-headline" data-kind="left">
-            <span class="count">{vm.headline.count}</span> left
-          </p>
-        {:else}
-          <p class="headline zero" data-testid="inbox-headline" data-kind="inbox-zero">{vm.headline.title}</p>
-        {/if}
-        {#if needsMe.length > 0 && !reviewing}
-          <button type="button" class="review-btn" onclick={() => (reviewing = true)}>Review session</button>
-        {/if}
+        <div class="head-side">
+          {#if progress.total > 0}
+            <div class="progress" data-testid="inbox-progress">
+              <span>Today <b>{progress.cleared}</b> of {progress.total} cleared</span>
+              <span class="bar"><span class="fill" style:width="{progress.pct}%"></span></span>
+            </div>
+          {/if}
+          {#if needsMe.length > 0 && !reviewing}
+            <button type="button" class="review-btn" onclick={() => (reviewing = true)}>Review session</button>
+          {/if}
+        </div>
       {/if}
     </div>
+
+    {#if !bucketView && !reviewing && reasonCounts.length > 0}
+      <div class="reasons" role="toolbar" aria-label="Filter by reason" data-testid="reason-filters">
+        {#each reasonCounts as c (c.code)}
+          <button
+            type="button"
+            class="rchip tone-{c.spec.tone}"
+            aria-pressed={reasonOn.includes(c.code)}
+            onclick={() => toggleReason(c.code)}
+          >
+            <Icon name={c.spec.icon} size={12} />{c.spec.label}<span class="rn">{c.n}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     {#if search && queryStore}
       <FilterChips {search} store={queryStore} />
@@ -295,6 +405,18 @@
           row={rowView}
         />
       </div>
+      <div class="keys" role="group" aria-label="Keyboard shortcuts">
+        {#each KEY_HINTS as [k, l] (k)}
+          <span><Kbd keys={k} />{l}</span>
+        {/each}
+      </div>
+    {/if}
+    {#if toast}
+      {#key toast.id}
+        <div class="toast-host">
+          <UndoToast message={toast.message} token={toast.token} api={actionsApi!} onundone={() => void refreshInbox()} ondismiss={() => (toast = null)} />
+        </div>
+      {/key}
     {/if}
   </section>
 
@@ -322,6 +444,15 @@
         <span class="sec-title">{item.title}</span>
         <span class="sec-count" data-testid="section-count">{item.count}</span>
       </button>
+      {#if isCollapsed && item.bucket === "Waiting"}
+        <span class="sum" data-testid="waiting-summary">
+          {#each waitingSummary as w (w.code)}
+            <span class="sum-chip" title={w.explanation}><Icon name={w.icon} size={11} />{w.n} {w.label}</span>
+          {/each}
+        </span>
+      {:else if isCollapsed && item.bucket === "Done"}
+        <span class="sum-note">· resurfaces automatically on new activity</span>
+      {/if}
     </div>
   {:else if item.kind === "empty"}
     <div class="zero-state" data-testid="inbox-zero">
@@ -338,7 +469,7 @@
     {@const rv = reviewGlyph(r.review_decision)}
     {@const diff = diffParts(r.additions, r.deletions)}
     {@const fresh = newEventsLabel(r.new_events_since_viewed)}
-    <div class="row" data-testid="inbox-row" data-bucket={item.bucket} data-id={r.node_id}>
+    <div class="row" class:selected={_st.selected} data-testid="inbox-row" data-bucket={item.bucket} data-id={r.node_id}>
       <span
         class="chip"
         data-testid="reason-chip"
@@ -351,40 +482,62 @@
         <Icon name={chip.icon} size={13} />
         <span>{chip.label}</span>
       </span>
-      <span class="main">
-        <span class="title" data-testid="row-title">{r.title}</span>
-        {#if r.head_sha && r.last_viewed_sha && r.head_sha !== r.last_viewed_sha}
-          <span class="activity-marker" data-testid="new-activity-marker">back: new activity</span>
-        {/if}
-        {#if item.bucket === "NeedsMe"}
-          <span class="why" data-testid="reason-explanation">{chip.explanation}</span>
-        {/if}
-        <span class="sub">
-          <span data-testid="row-ref">{r.repo_full_name}#{r.number}</span>
-          ·
-          <span data-testid="row-author">{r.author_login ?? "unknown"}</span>
-        </span>
-      </span>
-      <span class="meta">
-        <span class="glyph tone-{ci.tone}" data-testid="row-ci" data-state={ci.state} title={ci.label}>
-          <Icon name={ci.icon} size={14} /><span class="sr">{ci.label}</span>
-        </span>
-        {#if rv}
-          <span class="glyph tone-{rv.tone}" data-testid="row-review" data-state={rv.state} title={rv.label}>
-            <Icon name={rv.icon} size={14} /><span class="sr">{rv.label}</span>
+      <span class="who">
+        <Avatar actor={actorFromLogin(r.author_login)} size={24} />
+        <span class="main">
+          <span class="line1">
+            <span class="title" data-testid="row-title">{r.title}</span>
+            {#if r.head_sha && r.last_viewed_sha && r.head_sha !== r.last_viewed_sha}
+              <span class="activity-marker" data-testid="new-activity-marker"><Icon name="rereview" size={11} />back · new activity</span>
+            {/if}
           </span>
-        {/if}
-        {#if fresh}<span class="fresh" data-testid="row-new-events">{fresh}</span>{/if}
-        {#if diff.add !== null}<span class="add" data-testid="row-add">{diff.add}</span>{/if}
-        {#if diff.del !== null}<span class="del" data-testid="row-del">{diff.del}</span>{/if}
-        <time datetime={r.remote_updated_at} data-testid="row-age">{formatAge(r.remote_updated_at, now)}</time>
+          <span class="sub">
+            <span data-testid="row-ref">{r.repo_full_name}#{r.number}</span>
+            <span aria-hidden="true">·</span>
+            <span data-testid="row-author">{r.author_login ?? "unknown"}</span>
+            {#if item.bucket === "NeedsMe"}
+              <span class="why" data-testid="reason-explanation">{chip.explanation}</span>
+            {/if}
+          </span>
+        </span>
       </span>
+      {#if _st.selected}
+        <span class="actions" role="group" aria-label="Row actions">
+          <button type="button" aria-label="Done" title="Done (e)" onclick={() => void act("done", r)}><Icon name="check" size={14} /><Kbd keys="e" /></button>
+          <button type="button" aria-label="Snooze" title="Snooze (s)" onclick={() => void act("snooze", r)}><Icon name="snooze" size={14} /><Kbd keys="s" /></button>
+          <button type="button" aria-label={r.pinned ? "Unpin" : "Pin"} title="Pin (p)" onclick={() => void act("pin", r)}><Icon name="pin" size={14} /><Kbd keys="p" /></button>
+          <button type="button" aria-label="Open in browser" title="Open (o)" onclick={() => void act("open", r)}><Icon name="open" size={14} /><Kbd keys="o" /></button>
+          <button type="button" aria-label="Open in worktree" title="Worktree (w)" onclick={() => void act("worktree", r)}><Icon name="worktree" size={14} /><Kbd keys="w" /></button>
+        </span>
+      {:else}
+        <span class="meta">
+          {#if fresh}<span class="fresh" data-testid="row-new-events"><Icon name="reply" size={12} />{fresh}</span>{/if}
+          <span class="glyph tone-{ci.tone}" data-testid="row-ci" data-state={ci.state} title={ci.label}>
+            <Icon name={ci.icon} size={14} /><span class="sr">{ci.label}</span>
+          </span>
+          {#if rv}
+            <span class="glyph rev tone-{rv.tone}" data-testid="row-review" data-state={rv.state} title={rv.label}>
+              <Icon name={rv.icon} size={13} /><span class="rv-text">{rv.label}</span>
+            </span>
+          {/if}
+          {#if diff.add !== null}<span class="add" data-testid="row-add">{diff.add}</span>{/if}
+          {#if diff.del !== null}<span class="del" data-testid="row-del">{diff.del}</span>{/if}
+          <time datetime={r.remote_updated_at} data-testid="row-age">{formatAge(r.remote_updated_at, now)}</time>
+        </span>
+      {/if}
     </div>
   {/if}
 {/snippet}
 
 <style>
-  .fresh { font: var(--t-label); font-weight: 600; color: var(--text); }
+  .fresh {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    font: var(--t-label);
+    font-weight: 600;
+    color: var(--needs-fg);
+  }
   .inbox {
     height: 100%;
     display: grid;
@@ -399,18 +552,120 @@
   }
   .head {
     display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--s-4);
+  }
+  .head-main {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: var(--s-3);
     align-items: baseline;
+  }
+  .head-side {
+    display: flex;
+    align-items: center;
     gap: var(--s-4);
   }
   h1 {
-    margin: 0;
-    font: var(--t-title);
-    color: var(--text);
+    grid-column: 1 / -1;
+    margin: 0 0 var(--s-1);
+    font: var(--t-label);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   .headline {
     margin: 0;
     font: var(--t-heading);
     color: var(--muted);
+  }
+  .headline.zero {
+    grid-column: 1 / -1;
+    font: var(--t-title);
+    color: var(--text);
+  }
+  .subline {
+    margin: 0;
+    color: var(--muted);
+  }
+  .progress {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1_5);
+    min-width: 168px;
+    color: var(--text-2);
+    font: var(--t-chip);
+    font-weight: 500;
+  }
+  .progress b {
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .bar {
+    height: 4px;
+    border-radius: var(--r-pill);
+    background: var(--border);
+    overflow: hidden;
+  }
+  .fill {
+    display: block;
+    height: 100%;
+    background: var(--needs);
+  }
+  .reasons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-1_5);
+  }
+  .rchip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    height: 26px;
+    padding: 0 var(--s-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    color: var(--text-2);
+    font: var(--t-chip);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .rchip:hover {
+    background: var(--hover);
+  }
+  .rchip[aria-pressed="true"] {
+    border-color: var(--needs);
+    background: var(--needs-bg);
+    color: var(--needs-fg);
+  }
+  .rn {
+    font: var(--t-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-1) var(--s-3);
+    padding: var(--s-2) 0 var(--s-3);
+    font-size: 11.5px;
+    color: var(--muted);
+    font: var(--t-chip);
+    font-weight: 500;
+  }
+  .keys span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1_5);
+  }
+  .toast-host {
+    position: fixed;
+    left: 50%;
+    bottom: 44px;
+    transform: translateX(-50%);
+    z-index: 40;
   }
   .headline .count {
     font: var(--t-count);
@@ -462,6 +717,29 @@
     height: 100%;
     display: flex;
     align-items: flex-end;
+    gap: var(--s-2);
+  }
+  .sum {
+    display: inline-flex;
+    gap: var(--s-1_5);
+    padding-bottom: 2px;
+  }
+  .sum-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    padding: 1px var(--s-2);
+    border-radius: var(--r-pill);
+    background: var(--wait-bg);
+    color: var(--wait-fg);
+    font: var(--t-label);
+    font-size: 10.5px;
+  }
+  .sum-note {
+    padding-bottom: 5px;
+    color: var(--muted);
+    font: var(--t-chip);
+    font-weight: 400;
   }
   .toggle {
     display: flex;
@@ -509,9 +787,51 @@
     align-items: center;
     gap: var(--s-3);
     padding: 0 var(--s-3);
+    border-radius: var(--r-md);
   }
   .row:hover {
     background: var(--hover);
+  }
+  .row.selected {
+    background: var(--sel);
+    box-shadow: inset 0 0 0 1px var(--needs);
+  }
+  .who {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
+  .line1 {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-width: 0;
+  }
+  .actions {
+    display: inline-flex;
+    gap: var(--s-1);
+  }
+  .actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    height: 28px;
+    padding: 0 var(--s-1_5);
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .actions button:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .rev {
+    gap: var(--s-1);
+    font: var(--t-chip);
+    font-weight: 500;
   }
   .chip {
     justify-self: start;
@@ -536,20 +856,34 @@
     text-overflow: ellipsis;
   }
   .activity-marker {
-    align-self: flex-start;
-    color: var(--attn-fg);
-    font: var(--t-chip);
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    padding: 1px var(--s-1_5);
+    border: 1px dashed var(--needs);
+    border-radius: var(--r-xs);
+    color: var(--needs-fg);
+    font: var(--t-label);
+    font-size: 10.5px;
   }
   .why {
     font: var(--t-chip);
+    font-weight: 400;
     color: var(--muted);
-    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .sub {
+    display: flex;
+    gap: var(--s-1_5);
+    min-width: 0;
+    white-space: nowrap;
     font: var(--t-mono);
     color: var(--muted);
+  }
+  .sub > :not(.why) {
+    flex: none;
   }
   .meta {
     display: flex;
@@ -594,6 +928,9 @@
     }
     .add,
     .del {
+      display: none;
+    }
+    .rv-text {
       display: none;
     }
   }

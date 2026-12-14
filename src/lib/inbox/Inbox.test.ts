@@ -218,7 +218,7 @@ describe("U8 (#150): resurfaced activity marker", () => {
     const resurfaced = inboxRow({ node_id: "PR_BACK", head_sha: "new-head", last_viewed_sha: "old-head" });
     const api = seeded({ NeedsMe: [resurfaced] }, { needs_me: 1, pinned: 0, waiting: 0, done: 0 });
     await renderApp(api);
-    expect(screen.getByTestId("new-activity-marker").textContent).toBe("back: new activity");
+    expect(screen.getByTestId("new-activity-marker").textContent).toBe("back · new activity");
   });
 
   it("does not show the marker when the head has not changed or was never viewed", async () => {

@@ -9,6 +9,7 @@
 
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import Kbd from "../ui/Kbd.svelte";
   import type { Pill } from "../status/pill";
   import { THEMES, type ThemeChoice } from "../theme";
   import { openExternal, type OpenUrl } from "../opener";
@@ -23,7 +24,10 @@
     onTheme,
     samlOrgs = [],
     openUrl = openExternal,
+    onCommands = () => {},
   }: {
+    /** Opens the command palette (the same as pressing the palette key). */
+    onCommands?: () => void;
     pill: Pill;
     user?: string | null;
     theme: ThemeChoice;
@@ -47,6 +51,9 @@
     <input type="search" placeholder="Search pull requests, repos, people" aria-label="Search pull requests" disabled />
     <kbd>/</kbd>
   </label>
+  <button type="button" class="commands" data-testid="commands-button" onclick={() => onCommands()}>
+    <Icon name="command" size={13} />Commands<Kbd keys="⌘K" />
+  </button>
   <div class="right">
     <span
       class="pill tone-{pill.tone}"
@@ -152,6 +159,22 @@
     border: 1px solid var(--border-2);
     background: var(--kbd);
     color: var(--text-2);
+  }
+  .commands {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    height: 30px;
+    padding: 0 var(--s-2) 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text-2);
+    font: var(--t-body);
+    cursor: pointer;
+  }
+  .commands:hover {
+    background: var(--hover);
   }
   .right {
     margin-left: auto;

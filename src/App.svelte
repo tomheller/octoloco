@@ -280,6 +280,12 @@
     const tally = { needs_me: rows.NeedsMe.length, pinned: rows.Pinned.length, waiting: rows.Waiting.length, done: rows.Done.length };
     return { ...$inbox, data: { ...data, rows, tally } };
   });
+  let palette: { show(): void } | undefined = $state();
+  /** Left-rail badges from the stored tally; Inbox counts Needs me. */
+  const navCounts = $derived.by(() => {
+    const t = scopedInbox.data?.tally;
+    return t ? { inbox: t.needs_me, pinned: t.pinned, waiting: t.waiting, done: t.done } : null;
+  });
   let inboxScreen: { openPr(id: string): boolean; focusedPr(): InboxRow | undefined } | undefined = $state();
   /** U30: every PR the inbox has loaded (a PR in two buckets once), minus muted repos. */
   const paletteRows = $derived.by((): InboxRow[] => {
@@ -499,7 +505,7 @@
   });
 </script>
 
-<Shell workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+<Shell counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
   savedApi={api}
   query={queryStore}
   applySavedFilter={(json) => {
@@ -575,6 +581,7 @@
       {keymap}
       {now}
       bucketView={inboxBucketView}
+      onworktree={() => void startOpenFlow()}
       loadDetail={(id) => api.getPrDetail(id)}
       loadNote={(id) => api.getPrNote(id)}
       saveNote={(id, body) => api.setPrNote(id, body)}
@@ -598,5 +605,5 @@
     onclose={() => (openFlow = null)}
   />
 {/if}
-<Palette rows={paletteRows} {keymap} actions={paletteActions} onopen={paletteOpen} />
+<Palette bind:this={palette} rows={paletteRows} {keymap} actions={paletteActions} onopen={paletteOpen} />
 <KeymapHelp rows={keymap.helpRows()} open={helpOpen} onclose={() => (helpOpen = false)} />

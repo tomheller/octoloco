@@ -2,6 +2,14 @@
   import type { Api } from "../api";
   /** The saved-filter app commands the sidebar calls (U27). */
   export type SavedFilterApi = Pick<Api, "listSavedFilters" | "saveSavedFilter" | "removeSavedFilter">;
+  /** The numbers on the left rail: Inbox is the Needs-me tally. */
+  export interface NavCounts {
+    inbox: number;
+    pinned: number;
+    waiting: number;
+    done: number;
+    worktrees?: number | null;
+  }
 </script>
 
 <script lang="ts">
@@ -14,6 +22,7 @@
   import { cleanName } from "../stores/savedFilters";
 
   let {
+    counts = null,
     gh,
     view = "inbox",
     onNavigate = () => {},
@@ -27,6 +36,7 @@
       query?.loadJSON(json);
     },
   }: {
+    counts?: NavCounts | null;
     gh: GhEntry;
     view?: View;
     onNavigate?: (v: View) => void;
@@ -130,8 +140,19 @@
     { label: "Snoozed", icon: "snooze", view: null },
     { label: "Waiting", icon: "pend", view: "Waiting" },
     { label: "Done", icon: "check", view: "Done" },
-    { label: "Worktrees", icon: "pend", view: "worktrees" },
+    { label: "Worktrees", icon: "worktree", view: "worktrees" },
   ];
+  function countFor(label: string): number | null {
+    if (!counts) return null;
+    switch (label) {
+      case "Inbox": return counts.inbox;
+      case "Pinned": return counts.pinned;
+      case "Waiting": return counts.waiting;
+      case "Done": return counts.done;
+      case "Worktrees": return counts.worktrees ?? null;
+      default: return null;
+    }
+  }
   const GH_ICON = { ok: "cc", fail: "key", wait: "warn" } as const;
 </script>
 
@@ -151,7 +172,7 @@
           }
         }}
       >
-        <Icon name={n.icon} />{n.label}
+        <Icon name={n.icon} />{n.label}{#if countFor(n.label) !== null}<span class="count" data-testid="nav-count" aria-hidden="true">{countFor(n.label)}</span>{/if}
       </a>
     {/each}
   </div>
@@ -208,7 +229,7 @@
   <div class="group">
     <div class="label">Orgs</div>
     {#each enabled as o (o.login.toLowerCase())}
-      <span class="org">{o.label}</span>
+      <span class="org"><span class="org-i">{o.label.slice(0, 1).toUpperCase()}</span>{o.label}</span>
     {:else}
       <span class="empty">No orgs enabled</span>
     {/each}
@@ -308,7 +329,33 @@
     text-transform: uppercase;
     color: var(--muted);
   }
+  .count {
+    margin-left: auto;
+    font: var(--t-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .current .count {
+    color: var(--needs-fg);
+    font-weight: 600;
+  }
+  .org-i {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--r-xs);
+    background: var(--neutral-bg);
+    color: var(--neutral-fg);
+    font: var(--t-label);
+    font-size: 10px;
+  }
   .org {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     padding: var(--s-1) 10px;
     font: var(--t-body);
     color: var(--text-2);

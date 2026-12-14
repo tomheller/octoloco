@@ -18,11 +18,10 @@
   </span>
 {:else}
   <span
-    class="av user"
+    class="av user t{tintOf(actor.login)}"
     style:width="{size}px"
     style:height="{size}px"
     style:font-size="{Math.round(size * 0.42)}px"
-    style:background="var(--av-{tintOf(actor.login)})"
     title={actor.login}
     data-kind="user"
   >{initials}</span>
@@ -40,6 +39,12 @@
   .user {
     border-radius: var(--r-pill);
   }
+  .t1 { background: var(--av-1); }
+  .t2 { background: var(--av-2); }
+  .t3 { background: var(--av-3); }
+  .t4 { background: var(--av-4); }
+  .t5 { background: var(--av-5); }
+  .t6 { background: var(--av-6); }
   .team {
     border: 1.5px solid var(--border-2);
     border-radius: var(--r-sm);

@@ -9,7 +9,7 @@
   import type { ThemeChoice } from "../theme";
   import type { OrgRow } from "../orgs/picker";
   import type { View } from "./view";
-  import type { SavedFilterApi } from "./Sidebar.svelte";
+  import type { NavCounts, SavedFilterApi } from "./Sidebar.svelte";
   import type { QueryStore } from "../stores/query";
 
   let {
@@ -28,8 +28,13 @@
     workspaces = [],
     selectedWorkspace = null,
     onSelectWorkspace = () => {},
+    counts = null,
+    onCommands = () => {},
     children,
   }: {
+    /** Sidebar badges: needs-me (Inbox), pinned, waiting, done, worktrees. */
+    counts?: NavCounts | null;
+    onCommands?: () => void;
     pill: Pill;
     facts: StatusBarFacts;
     gh: GhEntry;
@@ -50,9 +55,9 @@
 </script>
 
 <div class="shell">
-  <TitleBar {pill} {user} {theme} {onTheme} />
+  <TitleBar {pill} {user} {theme} {onTheme} {onCommands} />
   <div class="body">
-    <Sidebar {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
+    <Sidebar {counts} {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
     <main class="main" data-testid="main-slot">
       {@render children?.()}
     </main>

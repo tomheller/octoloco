@@ -75,8 +75,11 @@ export function createRowKeymap(opts: KeymapOptions = {}): Keymap {
  * action keys (U23) have no destination yet, so they are left out rather
  * than advertised in the help. go.workspace.1-9 (U24) select the n-th workspace.
  */
+/** Row keys the inbox handles: done, snooze, pin, open (the Inbox row actions) and w (worktree, G3). */
+const APP_ROW_IDS = new Set(["row.done", "row.snooze", "row.pin", "row.open", "row.wait"]);
+
 export const APP_KEYMAP: readonly Binding[] = ROW_KEYMAP.filter(
-  (b) => b.id === "row.wait" || !b.id.startsWith("row."),
+  (b) => APP_ROW_IDS.has(b.id) || !b.id.startsWith("row."),
 );
 
 /** The inbox tabs `[` and `]` cycle through, in sidebar order. */
