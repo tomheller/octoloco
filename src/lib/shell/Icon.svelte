@@ -36,6 +36,18 @@
     dash: "M7 12h10",
     plus: "M12 5v14M5 12h14",
     chevron: "M9 6l6 6-6 6",
+    chevdown: "M6 9l6 6 6-6",
+    bot: "M12 8V4H8M5 8h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2",
+    behind: "M12 4v15M6 13l6 6 6-6",
+    open: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+    worktree: "M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6M18 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M18 9a9 9 0 0 1-9 9",
+    command: "M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z",
+    merged: "M6 3a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6 9v12M18 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M18 15a9 9 0 0 1-9-6",
+    closed: "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M9 9l6 6M15 9l-6 6",
+    clock: "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 7v5l3 2",
+    folder: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
+    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+    arrow: "M5 12h14M13 6l6 6-6 6",
   };
 
   let { name, size = 15 }: { name: string; size?: number } = $props();

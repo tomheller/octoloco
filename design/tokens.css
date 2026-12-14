@@ -37,6 +37,8 @@
   --done-bg: var(--neutral-bg); --done-fg: var(--neutral-fg);
   --bot-bg: #EFE9F8;      --bot-fg: #5B3D96;     /* bot actors only */
   --merged-fg: #5B3D96;
+  /* Avatar tints (human initials), picked by a stable hash of the login */
+  --av-1: #DCE7F7; --av-2: #F6E0D2; --av-3: #DDF0E3; --av-4: #EEDDF3; --av-5: #F4EAC8; --av-6: #D6EEF0;
 
   /* Elevation */
   --shadow-pop: 0 1px 2px rgb(16 18 22 / .06), 0 12px 32px rgb(16 18 22 / .12);
@@ -99,6 +101,7 @@
     --wait-bg: #29251C; --wait-fg: #D9C89F;
     --neutral-bg: #23272B; --neutral-fg: #C4C9D0;
     --bot-bg: #2A2238;  --bot-fg: #CBB3F7; --merged-fg: #CBB3F7;
+    --av-1: #2B3B55; --av-2: #4A3122; --av-3: #22412E; --av-4: #40284A; --av-5: #45391A; --av-6: #1F3F44;
     --shadow-pop: 0 1px 2px rgb(0 0 0 / .4), 0 16px 40px rgb(0 0 0 / .5);
     --shadow-dialog: 0 24px 60px rgb(0 0 0 / .6);
     --overlay: rgb(0 0 0 / .55);
@@ -118,6 +121,7 @@
   --wait-bg: #29251C; --wait-fg: #D9C89F;
   --neutral-bg: #23272B; --neutral-fg: #C4C9D0;
   --bot-bg: #2A2238;  --bot-fg: #CBB3F7; --merged-fg: #CBB3F7;
+  --av-1: #2B3B55; --av-2: #4A3122; --av-3: #22412E; --av-4: #40284A; --av-5: #45391A; --av-6: #1F3F44;
   --shadow-pop: 0 1px 2px rgb(0 0 0 / .4), 0 16px 40px rgb(0 0 0 / .5);
   --shadow-dialog: 0 24px 60px rgb(0 0 0 / .6);
   --overlay: rgb(0 0 0 / .55);
