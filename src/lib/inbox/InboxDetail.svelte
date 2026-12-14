@@ -47,6 +47,7 @@
     open = openExternal,
     siblings = [],
     onselectpr = () => {},
+    onback = () => {},
   }: {
     row?: InboxRow | null;
     viewed?: ViewedStore;
@@ -66,6 +67,8 @@
     siblings?: InboxRow[];
     /** Called with a stack PR's node id; the inbox selects and opens it. */
     onselectpr?: (id: string) => void;
+    /** Back to the list; shown only where the detail replaces it (under 1100 px). */
+    onback?: () => void;
   } = $props();
 
   let detail = $state<PrDetailView | null>(null);
@@ -262,6 +265,7 @@
   {onfocusin}
 >
   {#if row}
+    <button type="button" class="back" data-testid="detail-back" onclick={() => onback()}><Icon name="chevron" size={12} />Back to inbox</button>
     <div class="top">
       <Overview {row} summary={detail?.summary ?? null} />
       <div class="act-row">
@@ -366,6 +370,27 @@
     border-left: 1px solid var(--border);
     color: var(--text);
   }
+  .back {
+    display: none;
+    align-items: center;
+    gap: var(--s-1);
+    margin-bottom: var(--s-3);
+    padding: var(--s-1) var(--s-2);
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text-2);
+    font: var(--t-chip);
+    cursor: pointer;
+  }
+  .back :global(svg) {
+    transform: rotate(180deg);
+  }
+  @media (max-width: 1099px) {
+    .back {
+      display: inline-flex;
+    }
+  }
   .top {
     padding-bottom: var(--s-3);
   }
@@ -402,7 +427,7 @@
   .detail {
     container-type: inline-size;
   }
-  @container (min-width: 760px) {
+  @container (min-width: 860px) {
     .cols {
       grid-template-columns: minmax(0, 1fr) 272px;
     }

@@ -483,6 +483,7 @@
     {now}
     siblings={reviewing ? [] : [...rowByKey.values()]}
     onselectpr={openPr}
+    onback={closeDetail}
   />
 </div>
 
@@ -1039,6 +1040,33 @@
   .tone-neutral { color: var(--muted); }
   .add { color: var(--ok-fg); }
   .del { color: var(--fail-fg); }
+  /* Under 1100 px the open detail replaces the list; Esc or Back returns (DESIGN.md "Responsive"). */
+  @media (max-width: 1099px) {
+    .inbox.split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .inbox.split .pane {
+      display: none;
+    }
+  }
+  /* Narrow: the reason filters scroll sideways instead of wrapping, and the hints go. */
+  @media (max-width: 1000px) {
+    .reasons {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: var(--s-1);
+    }
+    .rchip {
+      flex: none;
+    }
+    .subline,
+    .keys {
+      display: none;
+    }
+    .head-main {
+      grid-template-columns: auto;
+    }
+  }
   /* U40: usable down to a 900 px window. Below 1000 px the row sheds its widest
      parts (the diff size, a long chip label) so the list never scrolls sideways
      and the detail column keeps its width. */
