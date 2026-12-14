@@ -74,7 +74,10 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::worktree::open_worktree,
             commands::worktree::cancel_open_worktree,
             commands::worktree::remove_worktree,
-            commands::worktree::launch_worktree
+            commands::worktree::launch_worktree,
+            commands::repos::list_repos,
+            commands::repos::clone_repo,
+            commands::repos::cancel_clone_repo
         ])
         .events(events::app_events())
 }

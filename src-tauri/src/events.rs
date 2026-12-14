@@ -143,7 +143,8 @@ pub fn app_events() -> Events {
         SyncDone,
         crate::commands::gh_status::GhStatusChanged,
         crate::commands::orgs::OrgsRefreshed,
-        crate::commands::worktree::WorktreeProgress
+        crate::commands::worktree::WorktreeProgress,
+        crate::commands::repos::RepoCloneProgress
     ]
 }
 

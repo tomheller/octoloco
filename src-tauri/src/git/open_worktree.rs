@@ -44,7 +44,7 @@ pub fn worktree_path(clone: &Path, number: i64) -> PathBuf {
 }
 
 /// A GitHub org or repo name: safe as one path component.
-fn name_ok(s: &str) -> bool {
+pub(crate) fn name_ok(s: &str) -> bool {
     !s.is_empty()
         && s != "."
         && s != ".."

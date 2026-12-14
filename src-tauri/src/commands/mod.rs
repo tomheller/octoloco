@@ -21,6 +21,7 @@ pub mod reminders;
 pub mod repo_catalog;
 pub mod repo_ignore;
 pub mod repo_mute;
+pub mod repos;
 pub mod retention;
 pub mod retention_schedule;
 #[cfg(test)]

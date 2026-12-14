@@ -138,9 +138,31 @@ pub struct WorktreeProgress {
     pub line: Option<String>,
 }
 
-/// Cancel flags of the opens in flight, by PR id.
+/// Cancel flags of the opens (and clones) in flight, by key.
 #[derive(Default)]
 pub struct OpenCancels(Mutex<HashMap<String, Arc<AtomicBool>>>);
+
+impl OpenCancels {
+    pub(crate) fn insert(
+        &self,
+        key: String,
+        flag: Arc<AtomicBool>,
+    ) -> Result<(), crate::commands::repos::RepoCommandError> {
+        self.0
+            .lock()
+            .map_err(|_| crate::commands::repos::RepoCommandError::CloneFailed)?
+            .insert(key, flag);
+        Ok(())
+    }
+    pub(crate) fn remove(&self, key: &str) {
+        if let Ok(mut m) = self.0.lock() {
+            m.remove(key);
+        }
+    }
+    pub(crate) fn get(&self, key: &str) -> Option<Arc<AtomicBool>> {
+        self.0.lock().ok().and_then(|m| m.get(key).cloned())
+    }
+}
 
 fn info(
     id: i64,

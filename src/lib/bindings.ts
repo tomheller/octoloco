@@ -112,12 +112,18 @@ export const commands = {
 	removeWorktree: (id: number, confirmed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_worktree", { id, confirmed }, options),
 	/**  Opens worktree `path` in the configured editor or terminal. */
 	launchWorktree: (path: string, target: ConfiguredCommand, options?: InvokeOptions) => __TAURI_INVOKE<null>("launch_worktree", { path, target }, options),
+	listRepos: (options?: InvokeOptions) => __TAURI_INVOKE<RepoInfo_Serialize[]>("list_repos", undefined, options),
+	/**  Clones a repo into the code root, emitting `repos://clone`. */
+	cloneRepo: (repoId: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("clone_repo", { repoId }, options),
+	/**  Cancels the clone in flight for `repo_id`; no-op when none. */
+	cancelCloneRepo: (repoId: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_clone_repo", { repoId }, options),
 };
 
 /** Events */
 export const events = {
 	ghStatus: makeEvent<GhStatusChanged_Serialize, GhStatusChanged_Deserialize>("gh://status"),
 	orgsRefreshed: makeEvent<OrgsRefreshed_Serialize, OrgsRefreshed_Deserialize>("orgs://refreshed"),
+	reposClone: makeEvent<RepoCloneProgress_Serialize, RepoCloneProgress_Deserialize>("repos://clone"),
 	syncDone: makeEvent<SyncDone_Serialize, SyncDone_Deserialize>("sync://done"),
 	syncProgress: makeEvent<SyncProgress_Serialize, SyncProgress_Deserialize>("sync://progress"),
 	worktreeProgress: makeEvent<WorktreeProgress_Serialize, WorktreeProgress_Deserialize>("worktree://progress"),
@@ -162,6 +168,8 @@ export type ChecklistEntry = {
 	label: string,
 	checked: boolean,
 };
+
+export type CloneStep = "Started" | "Line" | "Done";
 
 /**  Why a clone command failed; never includes a supplied path. */
 export type ClonesError = "UnknownRepo" | 
@@ -644,8 +652,73 @@ export type RateSample = {
 /**  Why a reminder command failed; never includes a supplied value. */
 export type ReminderError = "BadPrId" | "BadTime" | "Database";
 
+/**  `repos://clone`: real-time progress of one `clone_repo`. */
+export type RepoCloneProgress = RepoCloneProgress_Serialize | RepoCloneProgress_Deserialize;
+
+/**  `repos://clone`: real-time progress of one `clone_repo`. */
+export type RepoCloneProgress_Deserialize = {
+	repo_id: number,
+	step: CloneStep,
+	path?: string | null,
+	line?: string | null,
+};
+
+/**  `repos://clone`: real-time progress of one `clone_repo`. */
+export type RepoCloneProgress_Serialize = {
+	repo_id: number,
+	step: CloneStep,
+	path: string | null,
+	line: string | null,
+};
+
+/**  Why a repo command failed; never includes a path or git's text. */
+export type RepoCommandError = "UnknownRepo" | 
+/**  The org or repo name is not a plain path component. */
+"InvalidName" | 
+/**  The configured code root is not usable. */
+"InvalidRoot" | 
+/**  The repo is already cloned, or something else is at the target. */
+"Exists" | "Cancelled" | "GitMissing" | 
+/**  git could not clone it (private, no credentials, offline). */
+"CloneFailed" | "Database";
+
 /**  Why the command failed; never includes a supplied value. */
 export type RepoIgnoreError = "UnknownRepo" | "Database";
+
+/**  One repo of an enabled org. */
+export type RepoInfo = RepoInfo_Serialize | RepoInfo_Deserialize;
+
+/**  One repo of an enabled org. */
+export type RepoInfo_Deserialize = {
+	repo_id: number,
+	org: string,
+	name: string,
+	full_name: string,
+	default_branch?: string | null,
+	is_archived: boolean,
+	/**  The clone's folder, when the repo is cloned. */
+	local_path?: string | null,
+	/**  Where Clone would put it: `<root>/<org>/<repo>`. */
+	clone_target: string,
+	/**  Open PRs the user has in this repo (any bucket). */
+	open_prs: number,
+};
+
+/**  One repo of an enabled org. */
+export type RepoInfo_Serialize = {
+	repo_id: number,
+	org: string,
+	name: string,
+	full_name: string,
+	default_branch: string | null,
+	is_archived: boolean,
+	/**  The clone's folder, when the repo is cloned. */
+	local_path: string | null,
+	/**  Where Clone would put it: `<root>/<org>/<repo>`. */
+	clone_target: string,
+	/**  Open PRs the user has in this repo (any bucket). */
+	open_prs: number,
+};
 
 /**  Why a repo mute command failed; never includes a supplied value. */
 export type RepoMuteError = "UnknownRepo" | "Database";

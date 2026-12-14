@@ -185,7 +185,11 @@ fn a_cancelled_open_leaves_nothing_behind() {
     let f = Fixture::new("cancel");
     let r = open_worktree_with(&f.db, PR_ID, NOW, &AtomicBool::new(true), |_| {});
     assert_eq!(r, Err(WorktreeCommandError::Cancelled));
-    assert!(!crate::git::open_worktree::worktrees_dir(&f.dir.join("clone")).join("pr-7").exists());
+    assert!(
+        !crate::git::open_worktree::worktrees_dir(&f.dir.join("clone"))
+            .join("pr-7")
+            .exists()
+    );
     assert!(list_worktrees_with(&f.db).unwrap().is_empty());
 }
 

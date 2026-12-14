@@ -1,6 +1,7 @@
 //! Local git (W): clone-root scanning and worktree management, spawning the
 //! `git` CLI with argument arrays, never a shell. Owned by the git lane.
 
+pub mod clone;
 pub mod clone_scan;
 pub mod cmd;
 pub mod open;

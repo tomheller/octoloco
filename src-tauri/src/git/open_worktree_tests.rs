@@ -43,8 +43,14 @@ fn w4_c1_opens_the_pr_head_under_the_default_layout() {
 #[test]
 fn worktrees_sit_next_to_the_clone_in_a_dot_worktrees_folder() {
     let clone = Path::new("/code/acme/web.app");
-    assert_eq!(worktrees_dir(clone), PathBuf::from("/code/acme/web.app.worktrees"));
-    assert_eq!(worktrees_dir(Path::new("/code/acme/web/")), PathBuf::from("/code/acme/web.worktrees"));
+    assert_eq!(
+        worktrees_dir(clone),
+        PathBuf::from("/code/acme/web.app.worktrees")
+    );
+    assert_eq!(
+        worktrees_dir(Path::new("/code/acme/web/")),
+        PathBuf::from("/code/acme/web.worktrees")
+    );
     assert_eq!(
         worktree_path(clone, 12),
         PathBuf::from("/code/acme/web.app.worktrees/pr-12")
