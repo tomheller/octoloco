@@ -15,6 +15,7 @@
   import type { WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
   import { planFor, type OpenPlan } from "./lib/worktree/openFlow";
+  import { batchAdvice, clearFailure, isFailure, MESSAGES as CLONE_MESSAGES, recordFailure, stopsBatch } from "./lib/repos/failures";
   import Repos from "./lib/repos/Repos.svelte";
   import OrgFailures from "./lib/status/OrgFailures.svelte";
   import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
@@ -118,15 +119,30 @@
     const r = await api.setSettings({ ...st.ok, worktree_root: root });
     if ("ok" in r) wizardRoot = root;
   }
-  async function clonePending() {
+  let wizardFailed = $state<Array<{ id: number; name: string; reason: string }>>([]);
+  let wizardStopped = $state<string | null>(null);
+  /** Clone the repos with open PRs (or just the failed ones again, over SSH if asked). */
+  async function clonePending(onlyFailed = false, ssh = false) {
     const rp = await api.listRepos();
     if (!("ok" in rp)) return;
-    const todo = rp.ok.filter((r) => !r.local_path && !r.is_archived && r.open_prs > 0);
+    const failedIds = new Set(wizardFailed.map((f) => f.id));
+    const todo = rp.ok.filter((r) => !r.local_path && !r.is_archived && r.open_prs > 0 && (!onlyFailed || failedIds.has(r.repo_id)));
     wizardCloning = { done: 0, total: todo.length };
+    wizardStopped = null;
+    const failed: typeof wizardFailed = [];
     for (const r of todo) {
-      await api.cloneRepo(r.repo_id);
+      const res = await api.cloneRepo(r.repo_id, ssh);
+      if (!("ok" in res) && isFailure(res.error)) {
+        failed.push({ id: r.repo_id, name: r.full_name, reason: CLONE_MESSAGES[res.error] });
+        recordFailure(r.repo_id, res.error);
+        if (stopsBatch(res.error)) {
+          wizardStopped = batchAdvice(res.error);
+          break;
+        }
+      } else clearFailure(r.repo_id);
       wizardCloning = { done: (wizardCloning?.done ?? 0) + 1, total: todo.length };
     }
+    wizardFailed = failed;
     wizardCloning = null;
     await loadWizardClones();
   }
@@ -562,7 +578,10 @@
       pendingClones={wizardPending}
       cloneProgress={wizardCloning}
       onroot={(r) => void saveWizardRoot(r)}
+      cloneFailed={wizardFailed}
+      cloneStopped={wizardStopped}
       onclonepending={() => void clonePending()}
+      onretryfailed={(ssh) => void clonePending(true, ssh)}
       onrecheck={() => loadStatus().catch(() => {})}
       ontoggleorg={toggleOrg}
       onscan={scanForWizard}

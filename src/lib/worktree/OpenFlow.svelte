@@ -9,6 +9,7 @@
   import type { WorktreeInfo_Serialize } from "../bindings";
   import OpenConfirm from "./OpenConfirm.svelte";
   import Progress from "./Progress.svelte";
+  import { isFailure, MESSAGES } from "../repos/failures";
   import LocateClone from "./LocateClone.svelte";
   import { stepFor, type LaunchChoice, type OpenPlan, type ProgressStep } from "./openFlow";
 
@@ -46,7 +47,7 @@
     const r = await api.cloneRepo(repoId);
     cloning = false;
     if ("ok" in r) await confirm(located);
-    else if (r.error !== "Cancelled") cloneError = r.error === "Exists" ? "Something is already at the clone folder; use Locate clone." : "The clone failed. Check your git access, or clone it by hand.";
+    else if (isFailure(r.error)) cloneError = r.error === "Exists" ? "Something is already at the clone folder; use Locate clone." : MESSAGES[r.error];
   }
   let unlisten: (() => void) | undefined;
 

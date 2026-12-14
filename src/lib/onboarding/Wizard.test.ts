@@ -93,3 +93,30 @@ describe("wizard code root and clones", () => {
     expect(screen.queryByTestId("wizard-clones")).toBeNull();
   });
 });
+
+describe("wizard clone failures", () => {
+  it("lists what failed with a reason each, says why it stopped, and retries (also over SSH)", async () => {
+    const { fireEvent, render, screen } = await import("@testing-library/svelte");
+    const W = (await import("./Wizard.svelte")).default;
+    const retries: boolean[] = [];
+    render(W, {
+      ghOk: true,
+      orgs: [{ login: "acme", enabled: true }],
+      syncDone: true,
+      pendingClones: 2,
+      cloneFailed: [{ name: "acme/api", reason: "git has no credentials for GitHub." }],
+      cloneStopped: "Clone all stopped: git has no credentials for GitHub.",
+      onretryfailed: (ssh: boolean) => retries.push(ssh),
+    });
+    for (let i = 0; i < 3; i++) await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const box = screen.getByTestId("wizard-clone-summary");
+    expect(box.textContent).toContain("1 clone failed.");
+    expect(box.textContent).toContain("acme/api");
+    expect(box.textContent).toContain("Clone all stopped");
+    await fireEvent.click(screen.getByTestId("wizard-retry-failed"));
+    await fireEvent.click(screen.getByTestId("wizard-retry-ssh"));
+    expect(retries).toEqual([false, true]);
+    // Finishing is still possible: failures never block the wizard.
+    expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
+  });
+});

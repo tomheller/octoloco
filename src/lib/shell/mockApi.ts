@@ -105,6 +105,8 @@ export interface MockApi extends Api {
   emitWorktreeProgress(p: WorktreeProgress_Deserialize): void;
   repos: RepoInfo_Serialize[];
   cloneRepoCalls: number[];
+  /** The repo ids cloned over SSH. */
+  cloneRepoSshCalls: number[];
   cancelCloneRepoCalls: number[];
   /** What cloneRepo resolves to; the default maps the repo to its clone target. */
   cloneRepoImpl: (repoId: number) => Promise<{ ok: string } | { error: RepoCommandError | "Unknown" }>;
@@ -493,6 +495,7 @@ export function mockApi(
     emitWorktreeProgress: (p) => worktreeCbs.forEach((cb) => cb(p)),
     repos: [],
     cloneRepoCalls: [],
+    cloneRepoSshCalls: [],
     cancelCloneRepoCalls: [],
     cloneRepoImpl: async (repoId) => {
       const r = m.repos.find((x) => x.repo_id === repoId);
@@ -503,8 +506,9 @@ export function mockApi(
     async listRepos() {
       return { ok: m.repos.map((r) => ({ ...r })) };
     },
-    async cloneRepo(repoId) {
+    async cloneRepo(repoId, ssh = false) {
       m.cloneRepoCalls.push(repoId);
+      if (ssh) m.cloneRepoSshCalls.push(repoId);
       return m.cloneRepoImpl(repoId);
     },
     async cancelCloneRepo(repoId) {

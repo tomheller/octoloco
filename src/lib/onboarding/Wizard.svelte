@@ -19,7 +19,10 @@
     pendingClones = 0,
     cloneProgress = null,
     onroot = () => {},
+    cloneFailed = [],
+    cloneStopped = null,
     onclonepending = () => {},
+    onretryfailed = () => {},
     onrecheck = () => {},
     ontoggleorg = () => {},
     onscan = () => {},
@@ -42,7 +45,13 @@
     /** Clones finished of clones started, while "Clone them" runs. */
     cloneProgress?: { done: number; total: number } | null;
     onroot?: (root: string) => void;
+    /** Clones that failed in "Clone them", with a plain reason each. */
+    cloneFailed?: Array<{ name: string; reason: string }>;
+    /** Why "Clone them" stopped early (credentials, disk), or null. */
+    cloneStopped?: string | null;
     onclonepending?: () => void;
+    /** Retry the failed clones; `ssh` clones them over SSH. */
+    onretryfailed?: (ssh: boolean) => void;
     onrecheck?: () => void;
     ontoggleorg?: (login: string, on: boolean) => void;
     onscan?: () => void;
@@ -128,10 +137,23 @@
         </div>
       {/if}
       <button type="button" onclick={onsync}>Start sync</button>
-      {#if syncDone && (pendingClones > 0 || cloneProgress)}
+      {#if syncDone && (pendingClones > 0 || cloneProgress || cloneFailed.length > 0)}
         <div class="clones" data-testid="wizard-clones">
           {#if cloneProgress}
             <span>Cloned {cloneProgress.done} of {cloneProgress.total}…</span>
+          {:else if cloneFailed.length > 0}
+            <div class="summary" data-testid="wizard-clone-summary">
+              <b>{cloneFailed.length} clone{cloneFailed.length === 1 ? "" : "s"} failed.</b>
+              {#if cloneStopped}<span>{cloneStopped}</span>{/if}
+              <ul>
+                {#each cloneFailed as f (f.name)}<li><code>{f.name}</code> {f.reason}</li>{/each}
+              </ul>
+              <span class="row">
+                <button type="button" data-testid="wizard-retry-failed" onclick={() => onretryfailed(false)}>Retry failed</button>
+                <button type="button" data-testid="wizard-retry-ssh" onclick={() => onretryfailed(true)}>Retry over SSH</button>
+                <span class="note">You can also continue and clone from Repos later.</span>
+              </span>
+            </div>
           {:else}
             <span>{pendingClones} repo{pendingClones === 1 ? "" : "s"} with open PRs {pendingClones === 1 ? "is" : "are"} not cloned yet.</span>
             <button type="button" data-testid="wizard-clone-them" onclick={onclonepending}>Clone {pendingClones === 1 ? "it" : "them"}</button>
@@ -192,5 +214,10 @@
   .root input { height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border-2); font-family: var(--font-mono); font-size: 12px; color: var(--text); background: var(--surface); }
   .hint { font-size: 12px; color: var(--muted); }
   .clones { display: flex; align-items: center; gap: var(--s-3); padding: 10px 12px; border-radius: 10px; background: var(--needs-bg); color: var(--needs-fg); font-size: 12.5px; }
+  .summary { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .summary ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .summary li { font-size: 12px; background: transparent !important; padding: 0 !important; min-height: 0 !important; display: block !important; }
+  .summary .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .summary .note { font-size: 12px; opacity: 0.85; }
   .primary { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 600; }
 </style>

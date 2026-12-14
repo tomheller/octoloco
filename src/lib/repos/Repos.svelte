@@ -7,6 +7,7 @@
   import type { Api } from "../api";
   import type { RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize } from "../bindings";
   import Icon from "../shell/Icon.svelte";
+  import { batchAdvice, clearFailure, cloneFailures, isFailure, MESSAGES, recordFailure, sshMightHelp, stopsBatch } from "./failures";
 
   let {
     api,
@@ -23,21 +24,9 @@
   let filter = $state("");
   /** repo_id -> last progress line, while a clone runs. */
   let running = $state<Record<number, string>>({});
-  let errors = $state<Record<number, string>>({});
+  let batchStopped = $state<string | null>(null);
   let allRunning = $state<string | null>(null);
   let cancelAll = false;
-
-  const MESSAGES: Record<RepoCommandError | "Unknown", string> = {
-    UnknownRepo: "This repo is no longer known. Sync and try again.",
-    InvalidName: "The repo name cannot be used as a folder.",
-    InvalidRoot: "The code root in Settings is not a usable folder.",
-    Exists: "Something is already at the clone folder.",
-    Cancelled: "Cancelled.",
-    GitMissing: "git is not installed.",
-    CloneFailed: "git could not clone it. Check access, or run the command below in a terminal.",
-    Database: "The clone could not be recorded.",
-    Unknown: "The clone failed.",
-  };
 
   async function load() {
     const r = await api.listRepos();
@@ -71,27 +60,35 @@
   });
   const cloneable = (rs: Row[]) => rs.filter((r) => !r.local_path && !r.is_archived && running[r.repo_id] === undefined);
 
-  async function clone(r: Row): Promise<boolean> {
-    if (running[r.repo_id] !== undefined) return false;
+  /** Clones one repo; resolves to the failure code, or null when it worked or was cancelled. */
+  async function clone(r: Row, ssh = false): Promise<RepoCommandError | "Unknown" | null> {
+    if (running[r.repo_id] !== undefined) return null;
     running[r.repo_id] = "Starting…";
-    delete errors[r.repo_id];
-    const res = await api.cloneRepo(r.repo_id);
+    clearFailure(r.repo_id);
+    const res = await api.cloneRepo(r.repo_id, ssh);
     delete running[r.repo_id];
     if ("ok" in res) {
       r.local_path = res.ok;
       onchange();
-      return true;
+      return null;
     }
-    if (res.error !== "Cancelled") errors[r.repo_id] = MESSAGES[res.error] ?? MESSAGES.Unknown;
-    return false;
+    if (!isFailure(res.error)) return null;
+    recordFailure(r.repo_id, res.error);
+    return res.error;
   }
 
   async function cloneAll(org: string, rs: Row[]) {
     allRunning = org;
     cancelAll = false;
+    batchStopped = null;
     for (const r of cloneable(rs)) {
       if (cancelAll) break;
-      await clone(r);
+      const failed = await clone(r);
+      // Missing credentials or a full disk fail every repo alike: stop and say what to do.
+      if (failed && stopsBatch(failed)) {
+        batchStopped = batchAdvice(failed);
+        break;
+      }
     }
     allRunning = null;
   }
@@ -100,6 +97,24 @@
     cancelAll = true;
     void api.cancelCloneRepo(r.repo_id);
   }
+
+  /** Retry every repo that failed, over SSH when asked. */
+  async function retryFailed(ssh: boolean) {
+    batchStopped = null;
+    const failed = (repos ?? []).filter((r) => !r.local_path && $cloneFailures[r.repo_id] !== undefined);
+    allRunning = "retry";
+    cancelAll = false;
+    for (const r of failed) {
+      if (cancelAll) break;
+      const f = await clone(r, ssh);
+      if (f && stopsBatch(f)) {
+        batchStopped = batchAdvice(f);
+        break;
+      }
+    }
+    allRunning = null;
+  }
+  const failedCount = $derived((repos ?? []).filter((r) => !r.local_path && $cloneFailures[r.repo_id] !== undefined).length);
 
   const total = $derived(repos?.length ?? 0);
   const cloned = $derived((repos ?? []).filter((r) => r.local_path).length);
@@ -119,6 +134,16 @@
   {:else if total === 0}
     <p class="muted" data-testid="repos-empty">No repos yet. They appear after the first sync of an enabled org.</p>
   {:else}
+    {#if batchStopped}
+      <p class="stop" role="alert" data-testid="batch-stopped">{batchStopped}</p>
+    {/if}
+    {#if failedCount > 0}
+      <div class="failed-bar" data-testid="failed-bar">
+        <span>{failedCount} clone{failedCount === 1 ? "" : "s"} failed.</span>
+        <button type="button" disabled={allRunning !== null} onclick={() => retryFailed(false)}>Retry failed</button>
+        <button type="button" disabled={allRunning !== null} onclick={() => retryFailed(true)}>Retry failed over SSH</button>
+      </div>
+    {/if}
     {#each orgs as [org, rs] (org)}
       {@const todo = cloneable(rs).length}
       <div class="org" data-testid="repos-org" data-org={org}>
@@ -144,8 +169,8 @@
                   <code class="path" title={r.local_path}>{r.local_path}</code>
                 {:else if running[r.repo_id] !== undefined}
                   <span class="prog" data-testid="clone-progress">{running[r.repo_id]}</span>
-                {:else if errors[r.repo_id]}
-                  <span class="err" role="alert">{errors[r.repo_id]}</span>
+                {:else if $cloneFailures[r.repo_id]}
+                  <span class="err" role="alert">{MESSAGES[$cloneFailures[r.repo_id]]}</span>
                   <code class="path">gh repo clone {r.full_name} {r.clone_target}</code>
                 {:else}
                   <code class="path dim">{r.clone_target}</code>
@@ -156,6 +181,11 @@
                   <span class="state ok"><Icon name="check" size={13} />Cloned</span>
                 {:else if running[r.repo_id] !== undefined}
                   <button type="button" onclick={() => cancelOne(r)}>Cancel</button>
+                {:else if $cloneFailures[r.repo_id]}
+                  <button type="button" class="primary" aria-label={`Retry ${r.full_name}`} onclick={() => clone(r)}>Retry</button>
+                  {#if sshMightHelp($cloneFailures[r.repo_id])}
+                    <button type="button" aria-label={`Retry ${r.full_name} over SSH`} onclick={() => clone(r, true)}>Try SSH</button>
+                  {/if}
                 {:else}
                   <button type="button" class="primary" aria-label={`Clone ${r.full_name}`} onclick={() => clone(r)}>Clone</button>
                 {/if}
@@ -196,4 +226,7 @@
   button.ghost { margin-left: auto; }
   button:disabled { opacity: 0.55; cursor: default; }
   .fail { color: var(--fail-fg); }
+  .stop { margin: 0 0 var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-lg); background: var(--attn-bg); color: var(--attn-fg); font-weight: 500; }
+  .failed-bar { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-lg); background: var(--fail-bg); color: var(--fail-fg); }
+  .failed-bar span { margin-right: auto; font-weight: 500; }
 </style>
