@@ -351,3 +351,84 @@ fn sync_done_refreshes_the_tray_and_other_events_do_not() {
     sink.emit(&done());
     assert_eq!(mock.shown().last().unwrap(), &idle_model());
 }
+
+// --- DESIGN.md 3b: the count and the status ride on the model ---
+
+#[test]
+fn the_model_carries_the_count_and_a_status_that_changes_the_tooltip() {
+    let m = tray_model(&tally(3), &[row(1, 1, "2026-11-01T00:00:00Z")]);
+    assert_eq!((m.count, m.status), (3, TrayStatus::Ok));
+    assert_eq!(idle_model().count, 0);
+    let off = with_status(m.clone(), TrayStatus::Offline);
+    assert_eq!(off.status, TrayStatus::Offline);
+    assert!(off.tooltip.contains("offline") && off.tooltip.contains("3 PRs"));
+    let err = with_status(m, TrayStatus::Error);
+    assert_eq!(err.tooltip, "Octoloco: gh is not signed in");
+    assert_eq!(
+        err.count, 3,
+        "the count is kept; the icon shows the error instead"
+    );
+}
+
+#[test]
+fn the_stored_gh_check_decides_the_status() {
+    use crate::db::gh_status::GhStatusRow;
+    let t = temp_db("status");
+    assert_eq!(status_from_db(&t.db), TrayStatus::Ok, "no check stored yet");
+    let row = |installed: bool, authenticated: bool, code: Option<&str>| GhStatusRow {
+        installed,
+        authenticated,
+        user_login: None,
+        scopes: Vec::new(),
+        has_read_org: false,
+        rate_limits: Vec::new(),
+        checked_at: "2026-11-01T00:00:00Z".into(),
+        error_code: code.map(str::to_string),
+    };
+    t.db.store_gh_status(&row(true, true, None)).unwrap();
+    assert_eq!(status_from_db(&t.db), TrayStatus::Ok);
+    t.db.store_gh_status(&row(false, false, Some("NotAuthenticated")))
+        .unwrap();
+    assert_eq!(status_from_db(&t.db), TrayStatus::Error);
+    t.db.store_gh_status(&row(false, false, Some("GhMissing")))
+        .unwrap();
+    assert_eq!(status_from_db(&t.db), TrayStatus::Error);
+    t.db.store_gh_status(&row(false, false, Some("Network")))
+        .unwrap();
+    assert_eq!(status_from_db(&t.db), TrayStatus::Offline);
+}
+
+#[test]
+fn a_run_starts_the_sync_loop_on_progress_and_stops_it_on_done() {
+    #[derive(Default)]
+    struct SyncMock(Mutex<Vec<String>>);
+    impl TrayPort for SyncMock {
+        fn show(&self, _: &TrayModel) {
+            self.0.lock().unwrap().push("show".into());
+        }
+        fn set_syncing(&self, on: bool) {
+            self.0.lock().unwrap().push(format!("syncing:{on}"));
+        }
+    }
+    let t = temp_db("syncloop");
+    let tray = Arc::new(SyncMock::default());
+    let sink = TrayRefreshSink {
+        inner: RecordingSink::default(),
+        db: Arc::clone(&t.db),
+        tray: tray.clone() as Arc<dyn TrayPort>,
+    };
+    sink.emit(&SyncProgress {
+        phase: SyncPhase::Discovery,
+        org: "acme".into(),
+        done: 1,
+        total: 1,
+        prs: 3,
+        failed: 0,
+        error: None,
+    });
+    sink.emit(&done());
+    assert_eq!(
+        *tray.0.lock().unwrap(),
+        vec!["syncing:true", "syncing:false", "show"]
+    );
+}

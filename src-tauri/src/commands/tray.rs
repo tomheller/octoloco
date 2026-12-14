@@ -10,9 +10,11 @@
 //!   [`TrayRefreshSink`] wraps the sync runner's event sink so every
 //!   `sync://done` refreshes the tray from SQLite.
 //!
-//! Icons are the design assets from `design/logo/tray/dark-panel/png/`
-//! (`DESIGN.md` 3b): `tray-zero` (idle) and `tray-needs-dot` (attention;
-//! the count goes in the tooltip), copied unchanged to `icons/tray/`.
+//! Icons are the design assets (`DESIGN.md` 3b). [`TrayIconKind`] keeps the
+//! base pair (`tray-zero`, `tray-needs-dot`, copied unchanged to
+//! `icons/tray/`); [`tray_icons`] picks the real asset from the platform, the
+//! OS theme, the count and the status (count badges, error, offline, the sync
+//! loop, macOS templates with the count as title, the Windows overlay).
 
 use std::sync::Arc;
 
@@ -20,9 +22,11 @@ use serde::Serialize;
 use tauri::Manager;
 use tauri_specta::Event;
 
+use super::gh_status::get_gh_status_with;
 use super::inbox::{Bucket, InboxRow, InboxTally, inbox_counts_with, inbox_list_with};
+use super::tray_icons::{Panel, Platform, SYNC_FRAMES, TrayStatus, tray_asset, tray_title};
 use crate::db::Db;
-use crate::events::{EventSink, SyncDone};
+use crate::events::{EventSink, SyncDone, SyncProgress};
 
 /// Most PRs listed in the tray menu.
 pub const MAX_ENTRIES: usize = 5;
@@ -79,6 +83,10 @@ pub struct TrayModel {
     pub icon: TrayIconKind,
     pub tooltip: String,
     pub entries: Vec<TrayEntry>,
+    /// Needs-me PRs: the badge, the macOS title and the dock label.
+    pub count: u32,
+    /// Offline or gh error; an error beats the count.
+    pub status: TrayStatus,
 }
 
 /// The tray when nothing is known or nothing needs me.
@@ -87,6 +95,8 @@ pub fn idle_model() -> TrayModel {
         icon: TrayIconKind::Idle,
         tooltip: "Octoloco: nothing needs you".into(),
         entries: Vec::new(),
+        count: 0,
+        status: TrayStatus::Ok,
     }
 }
 
@@ -135,6 +145,34 @@ pub fn tray_model(counts: &InboxTally, rows: &[InboxRow]) -> TrayModel {
                 label: label(r),
             })
             .collect(),
+        count: n,
+        status: TrayStatus::Ok,
+    }
+}
+
+/// `model` with `status`: the tooltip says why the icon changed.
+pub fn with_status(mut model: TrayModel, status: TrayStatus) -> TrayModel {
+    model.status = status;
+    match status {
+        TrayStatus::Ok => {}
+        TrayStatus::Offline => model.tooltip = format!("{} (offline, cached data)", model.tooltip),
+        TrayStatus::Error => model.tooltip = "Octoloco: gh is not signed in".into(),
+    }
+    model
+}
+
+/// The status the stored gh check implies: not installed or not signed in is
+/// an error; a network failure is offline; none stored yet is fine.
+pub fn status_from_db(db: &Db) -> TrayStatus {
+    match get_gh_status_with(db) {
+        Ok(Some(s)) => match s.error {
+            Some(super::gh_status::StoredGhError::Code(
+                super::gh_status::CheckGhError::Network,
+            )) => TrayStatus::Offline,
+            _ if !s.installed || !s.authenticated => TrayStatus::Error,
+            _ => TrayStatus::Ok,
+        },
+        _ => TrayStatus::Ok,
     }
 }
 
@@ -145,7 +183,7 @@ pub fn model_from_db(db: &Db) -> TrayModel {
         inbox_counts_with(db),
         inbox_list_with(db, Bucket::NeedsMe, None),
     ) {
-        (Ok(c), Ok(rows)) => tray_model(&c, &rows),
+        (Ok(c), Ok(rows)) => with_status(tray_model(&c, &rows), status_from_db(db)),
         _ => idle_model(),
     }
 }
@@ -154,6 +192,9 @@ pub fn model_from_db(db: &Db) -> TrayModel {
 pub trait TrayPort: Send + Sync {
     /// Shows `model`: icon, tooltip and menu entries.
     fn show(&self, model: &TrayModel);
+    /// A sync run started (`true`) or ended (`false`): the icon loops its
+    /// sync frames meanwhile. Ports without an animation ignore it.
+    fn set_syncing(&self, _on: bool) {}
 }
 
 /// Reads the inbox and shows it on `port`.
@@ -179,16 +220,55 @@ pub struct TrayRefreshSink<S> {
 impl<S: EventSink> EventSink for TrayRefreshSink<S> {
     fn emit<E: Event + Serialize + Clone>(&self, event: &E) {
         self.inner.emit(event);
+        if E::NAME == SyncProgress::NAME {
+            self.tray.set_syncing(true);
+        }
         if E::NAME == SyncDone::NAME {
+            self.tray.set_syncing(false);
             refresh_tray(&self.db, self.tray.as_ref());
         }
     }
 }
 
+/// The OS panel the tray sits on, from the main window's theme (dark by default).
+fn current_panel(app: &tauri::AppHandle) -> Panel {
+    match app.get_webview_window("main").and_then(|w| w.theme().ok()) {
+        Some(tauri::Theme::Light) => Panel::Light,
+        _ => Panel::Dark,
+    }
+}
+
+/// Sets the tray icon for `model` (at sync `frame` while a run is going).
+fn apply_icon(
+    tray: &tauri::tray::TrayIcon,
+    app: &tauri::AppHandle,
+    model: &TrayModel,
+    frame: Option<u8>,
+) -> tauri::Result<()> {
+    let asset = tray_asset(
+        Platform::current(),
+        current_panel(app),
+        model.status,
+        model.count,
+        frame,
+    );
+    tray.set_icon(Some(tauri::image::Image::from_bytes(asset.png)?))?;
+    // Setting an icon resets the template flag, so it is set after.
+    tray.set_icon_as_template(asset.template)?;
+    Ok(())
+}
+
+/// Milliseconds between sync frames (`DESIGN.md` 3b: about 90 ms).
+const SYNC_FRAME_MS: u64 = 90;
+
 /// The app's tray: a Tauri tray icon with a native menu.
 pub struct TauriTray {
     app: tauri::AppHandle,
     tray: tauri::tray::TrayIcon,
+    /// The model last shown; the sync loop draws over it and restores it.
+    last: Arc<std::sync::Mutex<TrayModel>>,
+    syncing: Arc<std::sync::atomic::AtomicBool>,
+    looping: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl TauriTray {
@@ -232,11 +312,35 @@ impl TauriTray {
     }
 
     fn try_show(&self, model: &TrayModel) -> tauri::Result<()> {
-        let icon = tauri::image::Image::from_bytes(model.icon.png())?;
-        self.tray.set_icon(Some(icon))?;
+        if let Ok(mut last) = self.last.lock() {
+            *last = model.clone();
+        }
+        apply_icon(&self.tray, &self.app, model, None)?;
         self.tray.set_tooltip(Some(&model.tooltip))?;
         self.tray.set_menu(Some(self.menu(model)?))?;
+        // macOS shows the count as text next to the icon (a template cannot carry a badge).
+        self.tray
+            .set_title(tray_title(Platform::current(), model.status, model.count))?;
+        self.window_badges(model);
         Ok(())
+    }
+
+    /// The Windows taskbar overlay and the macOS dock badge, on the main window.
+    #[allow(unused_variables)]
+    fn window_badges(&self, model: &TrayModel) {
+        let Some(w) = self.app.get_webview_window("main") else {
+            return;
+        };
+        #[cfg(target_os = "windows")]
+        {
+            let icon = super::tray_icons::overlay_png(model.status, model.count)
+                .and_then(|b| tauri::image::Image::from_bytes(b).ok());
+            let _ = w.set_overlay_icon(icon);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = w.set_badge_label(super::tray_icons::dock_label(model.status, model.count));
+        }
     }
 }
 
@@ -244,6 +348,46 @@ impl TrayPort for TauriTray {
     fn show(&self, model: &TrayModel) {
         // A tray failure must never fail startup or a sync.
         let _ = self.try_show(model);
+    }
+
+    fn set_syncing(&self, on: bool) {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.syncing.store(on, SeqCst);
+        if !on || self.looping.swap(true, SeqCst) {
+            return;
+        }
+        let (tray, app, last) = (self.tray.clone(), self.app.clone(), Arc::clone(&self.last));
+        let (syncing, looping) = (Arc::clone(&self.syncing), Arc::clone(&self.looping));
+        std::thread::spawn(move || {
+            let model = |l: &Arc<std::sync::Mutex<TrayModel>>| {
+                l.lock().map(|m| m.clone()).unwrap_or_else(|_| idle_model())
+            };
+            let mut frame = 0u8;
+            loop {
+                let _ = apply_icon(&tray, &app, &model(&last), Some(frame));
+                frame = (frame + 1) % SYNC_FRAMES;
+                std::thread::sleep(std::time::Duration::from_millis(SYNC_FRAME_MS));
+                // Stop at a loop boundary, so a short sync plays at most one loop.
+                if !syncing.load(SeqCst) && frame == 0 {
+                    break;
+                }
+            }
+            looping.store(false, SeqCst);
+            let _ = apply_icon(&tray, &app, &model(&last), None);
+        });
+    }
+}
+
+/// The tray and the database, kept as app state so a theme change can redraw it.
+pub struct TrayHandle {
+    pub tray: Arc<dyn TrayPort>,
+    pub db: Arc<Db>,
+}
+
+/// Redraws the tray when the OS theme changes (the glyph colour follows it).
+pub fn on_theme_changed(app: &tauri::AppHandle) {
+    if let Some(h) = app.try_state::<TrayHandle>() {
+        refresh_tray(&h.db, h.tray.as_ref());
     }
 }
 
@@ -294,6 +438,9 @@ pub fn start_tray(app: &tauri::App, db: &Db) -> tauri::Result<Arc<dyn TrayPort>>
     let port: Arc<dyn TrayPort> = Arc::new(TauriTray {
         app: app.handle().clone(),
         tray,
+        last: Arc::new(std::sync::Mutex::new(idle_model())),
+        syncing: Arc::default(),
+        looping: Arc::default(),
     });
     Ok(init_tray(db, port))
 }

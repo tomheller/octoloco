@@ -107,6 +107,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::ThemeChanged(_) = event {
+                commands::tray::on_theme_changed(window.app_handle());
+            }
             let Some(sched) = window
                 .app_handle()
                 .try_state::<Arc<commands::triggers::AppScheduler>>()
@@ -145,6 +148,10 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let db = Arc::new(db::Db::open(&dir.join("octoloco.db"))?);
     // Tray (native menu): first model now, refreshed after every sync.
     let tray = commands::tray::start_tray(app, &db)?;
+    app.manage(commands::tray::TrayHandle {
+        tray: Arc::clone(&tray),
+        db: Arc::clone(&db),
+    });
     let clock = SharedClock::system();
     let runner = AppSyncRunner {
         db: Arc::clone(&db),
