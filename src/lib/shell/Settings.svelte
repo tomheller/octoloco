@@ -176,8 +176,19 @@
 </script>
 
 <section class="settings" aria-labelledby="settings-title" data-testid="settings">
-  <h1 id="settings-title">Settings</h1>
-
+  <header class="top">
+    <h1 id="settings-title">Settings</h1>
+  </header>
+  <div class="layout">
+  <nav class="snav" aria-label="Settings sections">
+    <a href="#settings-appearance">Appearance</a>
+    <a href="#settings-notify">Notifications</a>
+    <a href="#settings-general">Sync, worktrees &amp; commands</a>
+    <a href="#settings-github">GitHub</a>
+  </nav>
+  <div class="content">
+  <div class="card" id="settings-appearance">
+  <h2>Appearance</h2>
   <fieldset class="theme" data-testid="settings-theme">
     <legend>Theme</legend>
     {#each THEME_OPTIONS as opt (opt.value)}
@@ -198,9 +209,12 @@
     {/if}
   </div>
 
-  <NotifySettings />
+  </div>
 
-  <form onsubmit={onSave}>
+  <div class="card" id="settings-notify"><NotifySettings /></div>
+
+  <form class="card" id="settings-general" onsubmit={onSave}>
+    <h2>Sync, worktrees &amp; commands</h2>
     <label>Stale days<input type="number" min="0" bind:value={staleDays} disabled={!loaded} /></label>
     <label>Sync interval (seconds)<input type="number" min="0" bind:value={syncInterval} disabled={!loaded} /></label>
     <label>Worktree root<input type="text" bind:value={worktreeRoot} disabled={!loaded} /></label>
@@ -228,6 +242,7 @@
     </div>
   </form>
 
+  <div class="card" id="settings-github">
   <h2>GitHub</h2>
   <div class="gh" data-testid="settings-gh">
     <p class="title">{panel.title}</p>
@@ -259,53 +274,109 @@
       <p class="detail" data-testid="settings-no-rate">No rate-limit information yet.</p>
     {/if}
   </div>
+  </div>
+  </div>
+  </div>
 </section>
 
 <style>
   .settings {
-    padding: var(--s-4, 16px) 24px;
+    height: 100%;
     overflow: auto;
     font: var(--t-body);
     color: var(--text);
-    max-width: 640px;
   }
-  h1 { font-size: 18px; margin: 0 0 16px; }
-  h2 { font-size: 14px; margin: 24px 0 8px; }
-  h3 { font-size: 12px; margin: 12px 0 6px; color: var(--text-2); }
-  form { display: flex; flex-direction: column; gap: 12px; }
-  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
-  input, textarea {
+  .top {
+    padding: var(--s-5) var(--s-7) var(--s-3);
+  }
+  h1 { font: var(--t-title); margin: 0; }
+  .layout {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 720px);
+    gap: var(--s-7);
+    padding: 0 var(--s-7) var(--s-10);
+  }
+  .snav {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-0_5);
+  }
+  .snav a {
+    padding: var(--s-1_5) var(--s-3);
+    border-radius: var(--r-md);
+    color: var(--text-2);
+    text-decoration: none;
+    font-weight: 500;
+  }
+  .snav a:hover { background: var(--hover); color: var(--text); }
+  .content { display: flex; flex-direction: column; gap: var(--s-4); }
+  .card {
+    padding: var(--s-4) var(--s-5);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+  }
+  h2 { font: var(--t-heading); margin: 0 0 var(--s-3); }
+  h3 { font: var(--t-label); text-transform: uppercase; letter-spacing: 0.06em; margin: var(--s-4) 0 var(--s-2); color: var(--muted); }
+  form { display: flex; flex-direction: column; gap: var(--s-3); }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+    font-weight: 500;
+    color: var(--text);
+  }
+  input[type="number"], input[type="text"], textarea {
     font: var(--t-body);
-    padding: 6px 8px;
+    padding: 0 var(--s-2);
+    height: 32px;
     border: 1px solid var(--border-2);
     border-radius: var(--r-md);
     background: var(--surface);
     color: var(--text);
   }
-  .theme { display: flex; gap: 16px; margin: 0 0 16px; padding: 8px 12px; border: 1px solid var(--border-2); border-radius: var(--r-md); }
-  .notifications { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; }
-  .notifications .choice { flex-direction: row; align-items: center; gap: 6px; }
-  .theme legend { font-size: 12px; color: var(--text-2); }
-  .theme .choice { flex-direction: row; align-items: center; gap: 6px; }
-  .actions { display: flex; align-items: center; gap: 12px; }
-  .cmd { display: flex; align-items: flex-end; gap: 8px; }
+  textarea { height: auto; padding: var(--s-2); }
+  .theme { display: flex; gap: var(--s-4); margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); }
+  .notifications { display: flex; align-items: center; gap: var(--s-3); margin: 0; }
+  .notifications .choice { flex-direction: row; align-items: center; gap: var(--s-1_5); }
+  .theme legend { font: var(--t-chip); font-weight: 500; color: var(--text-2); }
+  .theme .choice { flex-direction: row; align-items: center; gap: var(--s-1_5); font-weight: 400; }
+  .actions { display: flex; align-items: center; gap: var(--s-3); }
+  .cmd { display: flex; align-items: flex-end; gap: var(--s-2); }
   .cmd label { flex: 1; }
   button {
-    padding: 6px 14px;
+    height: 32px;
+    padding: 0 var(--s-4);
     border: 1px solid var(--border-2);
     border-radius: var(--r-md);
     background: var(--surface);
     color: var(--text);
+    font: var(--t-body);
+    font-weight: 500;
     cursor: pointer;
+  }
+  button[type="submit"] {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--on-primary);
   }
   button:disabled { opacity: 0.6; cursor: default; }
   .msg.ok { color: var(--ok-fg); }
   .msg.error { color: var(--fail-fg); }
-  .detail, .title { margin: 0 0 4px; }
-  .detail { color: var(--muted); font-size: 12px; }
-  dl { display: flex; gap: 8px; margin: 8px 0; }
+  .detail, .title { margin: 0 0 var(--s-1); }
+  .title { font-weight: 600; }
+  .detail { color: var(--muted); }
+  dl { display: flex; gap: var(--s-2); margin: var(--s-2) 0; }
   dt { color: var(--text-2); }
   dd { margin: 0; }
-  table { border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 3px 12px 3px 0; }
+  table { border-collapse: collapse; width: 100%; font: var(--t-mono); }
+  th, td { text-align: left; padding: var(--s-1_5) var(--s-3) var(--s-1_5) 0; border-bottom: 1px solid var(--border); font-weight: 400; }
+  thead th { font: var(--t-label); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  @media (max-width: 1000px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .snav { position: static; flex-direction: row; flex-wrap: wrap; }
+  }
 </style>

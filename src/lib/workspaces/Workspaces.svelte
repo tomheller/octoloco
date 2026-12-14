@@ -135,3 +135,22 @@
     {/each}
   </ul>
 </section>
+
+<style>
+  .workspaces { padding: var(--s-5) var(--s-7) var(--s-3); font: var(--t-body); color: var(--text); max-width: 720px; }
+  h2 { margin: 0 0 var(--s-4); font: var(--t-title); }
+  form { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); }
+  form label { color: var(--text-2); font-weight: 500; }
+  input { height: 32px; padding: 0 var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
+  form input { flex: 1; max-width: 280px; }
+  ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+  ul:empty { display: none; }
+  li { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4); border-top: 1px solid var(--border); }
+  li:first-child { border-top: 0; }
+  li > button:first-child { flex: 1; text-align: left; border: 0; background: none; font-weight: 600; color: var(--text); }
+  li > button:first-child[aria-pressed="true"] { color: var(--needs-fg); }
+  button { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); cursor: pointer; }
+  form button { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+  [role="alert"] { color: var(--fail-fg); }
+  [role="group"] { color: var(--attn-fg); font-weight: 500; }
+</style>

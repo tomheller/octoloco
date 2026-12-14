@@ -130,11 +130,14 @@
 </section>
 
 <style>
-  .notify { font: var(--t-body); color: var(--text); max-width: 640px; }
-  h2 { font-size: 14px; margin: 24px 0 8px; }
-  fieldset { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--border-2); border-radius: var(--r-md); }
-  legend { font-size: 12px; color: var(--text-2); }
-  .row { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-  .time { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); margin-top: 8px; }
+  .notify { font: var(--t-body); color: var(--text); }
+  h2 { font: var(--t-heading); margin: 0 0 var(--s-3); }
+  fieldset { margin: var(--s-3) 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-md); }
+  legend { font: var(--t-chip); font-weight: 500; color: var(--text-2); padding: 0 var(--s-1); }
+  [data-testid="notify-reasons"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--s-1) var(--s-3); }
+  [data-testid="notify-reasons"] legend { grid-column: 1 / -1; }
+  .row { display: flex; align-items: center; gap: var(--s-1_5); }
+  .time { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); margin-top: var(--s-2); font-weight: 500; }
+  .time input { height: 32px; width: 140px; padding: 0 var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
   .msg.error { color: var(--fail-fg); }
 </style>

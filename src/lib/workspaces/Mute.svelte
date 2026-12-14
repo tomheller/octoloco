@@ -137,3 +137,13 @@
     <p role="alert">Couldn't save the repo mute. Try again.</p>
   {/if}
 </section>
+
+<style>
+  .workspace-mute { padding: 0 var(--s-7) var(--s-6); font: var(--t-body); color: var(--text); max-width: 720px; }
+  h3 { margin: var(--s-5) 0 var(--s-3); font: var(--t-label); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  fieldset { margin: 0 0 var(--s-4); padding: var(--s-2) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+  legend { padding: 0 var(--s-1); color: var(--text-2); font: var(--t-chip); font-weight: 500; }
+  label { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1_5) 0; border-top: 1px solid var(--border); }
+  legend + label { border-top: 0; }
+  [role="alert"] { color: var(--fail-fg); }
+</style>

@@ -9,6 +9,9 @@
   import type { InboxRow } from "../bindings";
   import type { Keymap } from "../keyboard/keymap";
   import { openOverlay } from "../keyboard/overlayFocus";
+  import Icon from "../shell/Icon.svelte";
+  import Kbd from "../ui/Kbd.svelte";
+  import { reasonChip } from "../inbox/viewModel";
 
   export interface PaletteAction {
     id: string;
@@ -134,6 +137,8 @@
 {#if open}
   <div class="scrim" role="presentation" onclick={close}></div>
   <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette" tabindex="-1" bind:this={dialog}>
+    <div class="search">
+    <Icon name={actionMode ? "command" : "search"} size={16} />
     <input
       type="text"
       role="combobox"
@@ -148,17 +153,20 @@
       oninput={() => (cursor = 0)}
       data-testid="palette-input"
     />
+    <span class="scope">{actionMode ? "Actions" : "PRs · type > for actions"}</span>
+    </div>
     <ul id="palette-list" role="listbox" data-testid="palette-list">
       {#if actionMode}
         {#each actionMatches as a, i (a.id)}
           <li role="option" aria-selected={i === cursor} class:active={i === cursor} data-action={a.id}>
-            <button type="button" tabindex="-1" onclick={() => choose(i)}>{a.label}</button>
+            <button type="button" tabindex="-1" onclick={() => choose(i)}><span class="ic"><Icon name="command" size={14} /></span><span class="title">{a.label}</span></button>
           </li>
         {/each}
       {:else}
         {#each matches as r, i (r.node_id)}
           <li role="option" aria-selected={i === cursor} class:active={i === cursor} data-node={r.node_id}>
             <button type="button" tabindex="-1" onclick={() => choose(i)}>
+              <span class="ic tone-{reasonChip(r.reason).tone}"><Icon name={reasonChip(r.reason).icon} size={14} /></span>
               <span class="title">{r.title}</span>
               <span class="meta">{r.repo_full_name} #{r.number}</span>
             </button>
@@ -167,16 +175,45 @@
       {/if}
       {#if count === 0}<li class="empty" data-testid="palette-empty">No matches</li>{/if}
     </ul>
+    <div class="foot">
+      <span><Kbd keys="↑↓" /> move</span><span><Kbd keys="↵" /> open</span><span><Kbd keys=">" /> actions</span><span><Kbd keys="esc" /> close</span>
+    </div>
   </div>
 {/if}
 
 <style>
-  .scrim { position: fixed; inset: 0; background: var(--overlay); }
-  .palette { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--s-2); }
-  input { width: 100%; box-sizing: border-box; padding: var(--s-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: var(--t-body); }
-  ul { list-style: none; margin: var(--s-2) 0 0; padding: 0; max-height: 50vh; overflow-y: auto; }
-  li button { display: flex; justify-content: space-between; gap: var(--s-2); width: 100%; text-align: left; border: 0; background: transparent; color: inherit; padding: var(--s-1) var(--s-2); font: var(--t-body); cursor: pointer; }
-  li.active button { background: var(--border); }
-  .meta { color: var(--text-2); font: var(--t-label); }
-  .empty { padding: var(--s-1) var(--s-2); color: var(--text-2); font: var(--t-body); }
+  .scrim { position: fixed; inset: 0; background: var(--overlay); z-index: 60; }
+  .palette {
+    position: fixed;
+    z-index: 61;
+    top: 14%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(640px, calc(100vw - 32px));
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--r-2xl);
+    box-shadow: var(--shadow-dialog);
+    overflow: hidden;
+    animation: pal-in var(--dur-base) var(--ease-out);
+  }
+  @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px); } }
+  .search { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4); height: 52px; border-bottom: 1px solid var(--border); color: var(--muted); }
+  input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: var(--t-heading); font-weight: 500; }
+  .scope { color: var(--muted); font: var(--t-chip); font-weight: 400; white-space: nowrap; }
+  ul { list-style: none; margin: 0; padding: var(--s-2); max-height: 50vh; overflow-y: auto; }
+  li button { display: flex; align-items: center; gap: var(--s-3); width: 100%; text-align: left; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; padding: var(--s-2) var(--s-3); font: var(--t-body); cursor: pointer; }
+  li.active button { background: var(--sel); box-shadow: inset 0 0 0 1px var(--needs); }
+  .ic { flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); background: var(--neutral-bg); color: var(--neutral-fg); }
+  .ic.tone-needs { background: var(--needs-bg); color: var(--needs-fg); }
+  .ic.tone-attn { background: var(--attn-bg); color: var(--attn-fg); }
+  .ic.tone-fail { background: var(--fail-bg); color: var(--fail-fg); }
+  .ic.tone-ok { background: var(--ok-bg); color: var(--ok-fg); }
+  .ic.tone-wait { background: var(--wait-bg); color: var(--wait-fg); }
+  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .meta { color: var(--muted); font: var(--t-mono); white-space: nowrap; }
+  .empty { padding: var(--s-3); color: var(--muted); font: var(--t-body); }
+  .foot { display: flex; gap: var(--s-4); padding: var(--s-2) var(--s-4); border-top: 1px solid var(--border); background: var(--rail); color: var(--muted); font: var(--t-chip); font-weight: 400; }
+  .foot span { display: inline-flex; align-items: center; gap: var(--s-1_5); }
 </style>
