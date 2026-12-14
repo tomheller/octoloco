@@ -3,6 +3,7 @@
   // or who reviewed, with the state of their latest submitted review.
   import type { Participant, Review } from "../../bindings";
   import DetailSection from "./DetailSection.svelte";
+  import Avatar from "../../ui/Avatar.svelte";
   import { reviewerRows, reviewStateLabel } from "./reviewers";
 
   let { participants = [], reviews = [] }: { participants?: readonly Participant[]; reviews?: readonly Review[] } =
@@ -17,6 +18,7 @@
     <ul class="reviewers" data-testid="detail-reviewers">
       {#each rows as r (r.login)}
         <li class="reviewer" data-testid="reviewer" data-login={r.login} data-kind={r.kind} data-state={r.state}>
+          <Avatar actor={{ kind: r.kind, login: r.login }} size={22} />
           <span class="login">{r.login}</span>
           <span class="kind" data-testid="reviewer-kind">{KIND_LABEL[r.kind]}</span>
           <span class="state" data-testid="reviewer-state">{reviewStateLabel(r.state)}</span>

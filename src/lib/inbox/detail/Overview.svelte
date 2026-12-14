@@ -5,10 +5,16 @@
   // comes from the inbox row and the summary fields are not shown.
   import type { InboxRow, PrSummary } from "../../bindings";
   import DetailSection from "./DetailSection.svelte";
+  import Icon from "../../shell/Icon.svelte";
+  import StatusGlyph from "../../ui/StatusGlyph.svelte";
+  import { reasonChip } from "../viewModel";
+  import { diffParts } from "../rowMeta";
 
   let { row, summary = null }: { row: InboxRow; summary?: PrSummary | null } = $props();
 
   const head = $derived(summary ?? row);
+  const chip = $derived(reasonChip(row.reason));
+  const diff = $derived(diffParts(row.additions, row.deletions));
   const STATE: Record<string, string> = { OPEN: "Open", CLOSED: "Closed", MERGED: "Merged" };
   const stateLabel = $derived(
     summary ? (summary.is_draft && summary.state === "OPEN" ? "Draft" : (STATE[summary.state] ?? summary.state)) : "",
@@ -16,8 +22,24 @@
 </script>
 
 <header class="head">
-  <p class="ref">{head.repo_full_name}#{head.number}</p>
+  <p class="ref">
+    {head.repo_full_name}#{head.number}
+    {#if summary?.head_ref}
+      <span aria-hidden="true">·</span> <span class="branch">{summary.head_ref}</span>
+      <Icon name="arrow" size={12} /> <span class="branch">{summary.base_ref ?? "?"}</span>
+    {/if}
+  </p>
   <h2 data-testid="detail-title">{head.title}</h2>
+  <div class="chips" data-testid="detail-chips">
+    <span class="rchip" style:background="var({chip.bgToken})" style:color="var({chip.fgToken})" title={chip.explanation}>
+      <Icon name={chip.icon} size={13} />{chip.label}
+    </span>
+    <StatusGlyph kind="ci" state={row.ci_state} label />
+    <StatusGlyph kind="review" state={row.review_decision} label />
+    {#if diff.add !== null}
+      <span class="size"><span class="add">{diff.add}</span> <span class="del">{diff.del ?? ""}</span></span>
+    {/if}
+  </div>
   <p class="url" data-testid="detail-url">{head.url}</p>
 </header>
 
@@ -62,6 +84,38 @@
   .mono {
     font: var(--t-mono);
   }
+  .ref {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-1_5);
+  }
+  .branch {
+    padding: 0 var(--s-1_5);
+    border-radius: var(--r-xs);
+    background: var(--neutral-bg);
+    color: var(--neutral-fg);
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+    margin: 0 0 var(--s-2);
+  }
+  .rchip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    padding: var(--s-1) var(--s-2);
+    border-radius: var(--r-sm);
+    font: var(--t-chip);
+  }
+  .size {
+    font: var(--t-mono);
+  }
+  .add { color: var(--ok-fg); }
+  .del { color: var(--fail-fg); }
   .ref {
     margin: 0 0 var(--s-1);
     color: var(--muted);

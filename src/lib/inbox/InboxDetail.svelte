@@ -27,6 +27,11 @@
   import { WORKTREES_KEY, removeMessage, type WorktreesApi } from "../worktree/wiring";
   import type { WorktreeInfo_Serialize } from "../bindings";
   import { openExternal, type OpenUrl } from "../opener";
+  import Kbd from "../ui/Kbd.svelte";
+  import Icon from "../shell/Icon.svelte";
+
+  type Tab = "overview" | "activity" | "threads" | "checks" | "files";
+  let tab = $state<Tab>("overview");
 
   let {
     row = null,
@@ -74,6 +79,25 @@
   let checklistSaving = $state(false);
 
   const prId = $derived(row?.node_id ?? null);
+  // A new PR starts on its Overview tab.
+  $effect(() => {
+    void prId;
+    tab = "overview";
+  });
+  const tabs = $derived<{ id: Tab; label: string; n: number | null }[]>([
+    { id: "overview", label: "Overview", n: null },
+    { id: "activity", label: "Activity", n: detail ? detail.events.length + detail.reviews.length : null },
+    { id: "threads", label: "Review threads", n: detail ? detail.threads.length : null },
+    { id: "checks", label: "Checks", n: detail ? detail.check_runs.length : null },
+    { id: "files", label: "Files changed", n: detail ? (detail.files_total ?? detail.files.length) : null },
+  ]);
+  function onTabKey(e: KeyboardEvent) {
+    const i = tabs.findIndex((t) => t.id === tab);
+    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    tab = tabs[(next + tabs.length) % tabs.length].id;
+  }
 
   // U29: a merged or closed PR with a recorded worktree offers a cleanup.
   const worktreesApi = getContext<WorktreesApi | undefined>(WORKTREES_KEY);
@@ -238,8 +262,15 @@
   {onfocusin}
 >
   {#if row}
-    <Overview {row} summary={detail?.summary ?? null} />
-    <DispositionActions row={row} api={actionsApi} refresh={refreshInbox} {now} />
+    <div class="top">
+      <Overview {row} summary={detail?.summary ?? null} />
+      <div class="act-row">
+        <button type="button" class="open-link" data-testid="open-in-browser" onclick={() => void open(row.url)}>
+          <Icon name="open" size={14} />Open in browser<Kbd keys="o" />
+        </button>
+        <DispositionActions row={row} api={actionsApi} refresh={refreshInbox} {now} />
+      </div>
+    </div>
     {#if actionsApi.setPrReminder && actionsApi.clearPrReminder && actionsApi.getPrReminder}
       <FollowUpReminder {row} api={{ setPrReminder: actionsApi.setPrReminder, clearPrReminder: actionsApi.clearPrReminder, getPrReminder: actionsApi.getPrReminder }} {now} />
     {/if}
@@ -261,29 +292,63 @@
       </p>
     {/if}
     {#if detail}
-      <StackContext pr={detail.summary} cached={cachedSiblings} onopen={onselectpr} />
       {#key row.node_id}
         <ChangedSince events={detail.events} lastViewedSha={row.last_viewed_sha} onseen={() => viewed.markViewed(row.node_id, row.head_sha ?? null)} />
       {/key}
-      <ActivityTimeline events={detail.events} reviews={detail.reviews} />
-      <Reviewers participants={detail.summary.participants} reviews={detail.reviews} />
-      <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />
-      <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />
-      <FilesChanged files={detail.files} total={detail.files_total ?? null} truncated={detail.files_truncated} />
-      <LocalReviewNotes
-        prId={row.node_id}
-        note={localNote}
-        checklist={localChecklist}
-        loading={localReviewLoading}
-        {noteSaving}
-        {checklistSaving}
-        error={localReviewError}
-        saveNote={persistNote}
-        saveChecklist={persistChecklist}
-      />
-      <!-- Every U9 section is in place: Overview, Activity timeline, Reviewers,
-           Review threads, Checks, Files changed. A new section is its own
-           component under ./detail/ wrapped in DetailSection. -->
+      <div class="cols">
+        <div class="main">
+          <div class="tabs" role="tablist" aria-label="Detail sections" tabindex="-1" onkeydown={onTabKey}>
+            {#each tabs as t (t.id)}
+              <button
+                type="button"
+                role="tab"
+                id="tab-{t.id}"
+                aria-selected={tab === t.id}
+                aria-controls="panel-{t.id}"
+                tabindex={tab === t.id ? 0 : -1}
+                onclick={() => (tab = t.id)}
+              >{t.label}{#if t.n !== null}<span class="n">{t.n}</span>{/if}</button>
+            {/each}
+          </div>
+          <div role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" hidden={tab !== "overview"}>
+            <StackContext pr={detail.summary} cached={cachedSiblings} onopen={onselectpr} />
+            <LocalReviewNotes
+              prId={row.node_id}
+              note={localNote}
+              checklist={localChecklist}
+              loading={localReviewLoading}
+              {noteSaving}
+              {checklistSaving}
+              error={localReviewError}
+              saveNote={persistNote}
+              saveChecklist={persistChecklist}
+            />
+          </div>
+          <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" hidden={tab !== "activity"}>
+            <ActivityTimeline events={detail.events} reviews={detail.reviews} />
+          </div>
+          <div role="tabpanel" id="panel-threads" aria-labelledby="tab-threads" hidden={tab !== "threads"}>
+            <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />
+          </div>
+          <div role="tabpanel" id="panel-checks" aria-labelledby="tab-checks" hidden={tab !== "checks"}>
+            <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />
+          </div>
+          <div role="tabpanel" id="panel-files" aria-labelledby="tab-files" hidden={tab !== "files"}>
+            <FilesChanged files={detail.files} total={detail.files_total ?? null} truncated={detail.files_truncated} />
+          </div>
+        </div>
+        <div class="side" aria-label="Reviewers and context">
+          <Reviewers participants={detail.summary.participants} reviews={detail.reviews} />
+          <section class="local" data-testid="detail-local">
+            <h3>Local</h3>
+            {#if prWorktree}
+              <p class="mono"><Icon name="worktree" size={13} /> {prWorktree.path}</p>
+            {:else}
+              <p><Icon name="worktree" size={13} /> No worktree yet <span class="hint">press <Kbd keys="w" /></span></p>
+            {/if}
+          </section>
+        </div>
+      </div>
     {/if}
   {:else}
     <p class="empty">Select a pull request and press Enter to open it here.</p>
@@ -300,6 +365,108 @@
     background: var(--surface);
     border-left: 1px solid var(--border);
     color: var(--text);
+  }
+  .top {
+    padding-bottom: var(--s-3);
+  }
+  .act-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+  }
+  .open-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    height: 30px;
+    padding: 0 var(--s-3);
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text);
+    font: var(--t-body);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .open-link:hover {
+    background: var(--hover);
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-6);
+  }
+  /* The reviewers panel sits to the right once the detail column is wide enough
+     (DESIGN.md "Responsive"); narrower, it stacks under the tabs. */
+  .detail {
+    container-type: inline-size;
+  }
+  @container (min-width: 760px) {
+    .cols {
+      grid-template-columns: minmax(0, 1fr) 272px;
+    }
+  }
+  .tabs {
+    display: flex;
+    gap: var(--s-1);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: var(--s-2);
+    overflow-x: auto;
+  }
+  .tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1_5);
+    padding: var(--s-2) var(--s-3);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--text-2);
+    font: var(--t-body);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .tabs button[aria-selected="true"] {
+    border-bottom-color: var(--needs);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .n {
+    padding: 0 var(--s-1_5);
+    border-radius: var(--r-pill);
+    background: var(--neutral-bg);
+    color: var(--neutral-fg);
+    font: var(--t-mono);
+    font-size: 10.5px;
+  }
+  .side {
+    min-width: 0;
+  }
+  .local h3 {
+    margin: 0 0 var(--s-2);
+    font: var(--t-label);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .local p {
+    display: flex;
+    align-items: center;
+    gap: var(--s-1_5);
+    margin: 0;
+    font: var(--t-body);
+    overflow-wrap: anywhere;
+  }
+  .local .mono {
+    font: var(--t-mono);
+  }
+  .local .hint {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    color: var(--muted);
   }
   .note {
     margin: 0 0 var(--s-4);

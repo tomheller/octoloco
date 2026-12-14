@@ -42,6 +42,7 @@ async function pane(check_runs: CheckRun_Serialize[] = RUNS, open = vi.fn(async 
   const load = vi.fn(async () => ({ ok: d }));
   render(InboxDetail, { row: inboxRow({ node_id: "PR_D" }), viewed: createViewedStore({ now: () => 0 }), load, open });
   await waitFor(() => expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded"));
+  await fireEvent.click(screen.getByRole("tab", { name: /Checks/ }));
   return { open };
 }
 

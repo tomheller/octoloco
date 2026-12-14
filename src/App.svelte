@@ -280,6 +280,8 @@
     const tally = { needs_me: rows.NeedsMe.length, pinned: rows.Pinned.length, waiting: rows.Waiting.length, done: rows.Done.length };
     return { ...$inbox, data: { ...data, rows, tally } };
   });
+  /** True while the inbox shows a PR in its split view; the left rail shrinks to icons. */
+  let detailOpen = $state(false);
   let palette: { show(): void } | undefined = $state();
   /** Left-rail badges from the stored tally; Inbox counts Needs me. */
   const navCounts = $derived.by(() => {
@@ -505,7 +507,7 @@
   });
 </script>
 
-<Shell counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+<Shell rail={detailOpen && (view === "inbox" || view === "Pinned" || view === "Waiting" || view === "Done")} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
   savedApi={api}
   query={queryStore}
   applySavedFilter={(json) => {
@@ -583,6 +585,8 @@
       bucketView={inboxBucketView}
       onworktree={() => void startOpenFlow()}
       ongowaiting={() => (view = "Waiting")}
+      onopen={() => (detailOpen = true)}
+      onclose={() => (detailOpen = false)}
       loadDetail={(id) => api.getPrDetail(id)}
       loadNote={(id) => api.getPrNote(id)}
       saveNote={(id, body) => api.setPrNote(id, body)}

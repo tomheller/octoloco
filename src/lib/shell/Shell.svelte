@@ -29,11 +29,14 @@
     selectedWorkspace = null,
     onSelectWorkspace = () => {},
     counts = null,
+    rail = false,
     onCommands = () => {},
     children,
   }: {
     /** Sidebar badges: needs-me (Inbox), pinned, waiting, done, worktrees. */
     counts?: NavCounts | null;
+    /** Collapse the left rail to icons (a PR is open in the split view). */
+    rail?: boolean;
     onCommands?: () => void;
     pill: Pill;
     facts: StatusBarFacts;
@@ -57,7 +60,7 @@
 <div class="shell">
   <TitleBar {pill} {user} {theme} {onTheme} {onCommands} />
   <div class="body">
-    <Sidebar {counts} {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
+    <Sidebar {rail} {counts} {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
     <main class="main" data-testid="main-slot">
       {@render children?.()}
     </main>

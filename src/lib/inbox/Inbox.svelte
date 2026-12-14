@@ -62,6 +62,7 @@
     onopen = () => {},
     onworktree = () => {},
     ongowaiting = () => {},
+    onclose = () => {},
     loadDetail,
     loadNote,
     saveNote,
@@ -95,6 +96,8 @@
     onworktree?: (row: InboxRow) => void;
     /** The inbox-zero "waiting on others" link (g w). */
     ongowaiting?: () => void;
+    /** Called when Esc closes the open detail pane. */
+    onclose?: () => void;
     /** Called once each time the detail slot opens a PR. */
     onopen?: (id: string) => void;
     /** get_pr_detail for the detail pane; the pane's default when absent. */
@@ -325,6 +328,25 @@
     return () => ro.disconnect();
   });
 
+  /** Esc closes the open detail and gives the list its full width back. */
+  function closeDetail() {
+    openedId = null;
+    openedSnapshot = null;
+    onclose();
+  }
+  $effect(() => {
+    if (openedId === null) return;
+    const onesc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      closeDetail();
+    };
+    window.addEventListener("keydown", onesc);
+    return () => window.removeEventListener("keydown", onesc);
+  });
+
   $effect(() => {
     const km = keymap;
     if (!km) return;
@@ -342,7 +364,7 @@
   });
 </script>
 
-<div class="inbox">
+<div class="inbox" class:split={openedRow !== null}>
   <section class="pane" aria-labelledby="inbox-h">
     <div class="head">
       <div class="head-main">
@@ -535,7 +557,7 @@
           </span>
         </span>
       </span>
-      {#if _st.selected}
+      {#if _st.selected && openedRow === null}
         <span class="actions" role="group" aria-label="Row actions">
           <button type="button" aria-label="Done" title="Done (e)" onclick={() => void act("done", r)}><Icon name="check" size={14} /><Kbd keys="e" /></button>
           <button type="button" aria-label="Snooze" title="Snooze (s)" onclick={() => void act("snooze", r)}><Icon name="snooze" size={14} /><Kbd keys="s" /></button>
@@ -575,7 +597,48 @@
   .inbox {
     height: 100%;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 38%);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* A PR is open: the list narrows to a compact column and the detail takes the rest. */
+  .inbox.split {
+    grid-template-columns: minmax(300px, var(--list-w-split)) minmax(0, 1fr);
+  }
+  .inbox:not(.split) :global(.detail) {
+    display: none;
+  }
+  .split .head-side,
+  .split .reasons,
+  .split .keys,
+  .split .subline,
+  .split .sum,
+  .split .sum-note {
+    display: none;
+  }
+  .split .headline .count {
+    font-size: 28px;
+  }
+  .split .pane {
+    padding: 18px var(--s-3) 0;
+  }
+  .split .row {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    gap: var(--s-2);
+    padding: 0 var(--s-2);
+  }
+  .split .chip {
+    padding: var(--s-1);
+    justify-self: center;
+  }
+  .split .chip span,
+  .split .why,
+  .split .rv-text,
+  .split .add,
+  .split .del,
+  .split .glyph:not(.tone-fail) {
+    display: none;
+  }
+  .split .who :global(.av) {
+    display: none;
   }
   .pane {
     min-width: 0;

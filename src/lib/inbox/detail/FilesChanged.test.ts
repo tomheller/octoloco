@@ -1,6 +1,6 @@
 // U9 part 9 (item 124): the Files changed section, and the detail pane
 // showing all five U9 sections in order.
-import { render, screen, waitFor, within } from "@testing-library/svelte";
+import { render, screen, waitFor, within, fireEvent } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { PrDetailView_Serialize, PrFile } from "../../bindings";
 import { createViewedStore } from "../../stores/viewed";
@@ -24,6 +24,7 @@ async function pane(over: Partial<PrDetailView_Serialize> = {}) {
   const load = vi.fn(async () => ({ ok: prDetail({ files: FILES, files_total: 4, files_truncated: false, ...over }) }));
   render(InboxDetail, { row: inboxRow({ node_id: "PR_D" }), viewed: createViewedStore({ now: () => 0 }), load, open: vi.fn() });
   await waitFor(() => expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded"));
+  await fireEvent.click(screen.getByRole("tab", { name: /Files changed/ }));
   return screen.getByTestId("detail-section-files");
 }
 
@@ -122,12 +123,12 @@ describe("U9 clause 3 (item 124): empty state and the five detail sections", () 
     const heads = sections.map((s) => [s.dataset.testid, s.querySelector("h3")?.textContent]);
     expect(heads).toEqual([
       ["detail-section-overview", "Overview"],
+      ["detail-section-private-review", "Private notes & checklist"],
       ["detail-section-activity", "Activity timeline"],
-      ["detail-section-reviewers", "Reviewers"],
       ["detail-section-threads", "Review threads"],
       ["detail-section-checks", "Checks"],
       ["detail-section-files", "Files changed"],
-      ["detail-section-private-review", "Private notes & checklist"],
+      ["detail-section-reviewers", "Reviewers"],
     ]);
   });
 });

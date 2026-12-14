@@ -22,6 +22,7 @@
   import { cleanName } from "../stores/savedFilters";
 
   let {
+    rail = false,
     counts = null,
     gh,
     view = "inbox",
@@ -36,6 +37,8 @@
       query?.loadJSON(json);
     },
   }: {
+    /** Icon rail: a PR is open in the split view, so the labels go (DESIGN.md "Inbox anatomy"). */
+    rail?: boolean;
     counts?: NavCounts | null;
     gh: GhEntry;
     view?: View;
@@ -156,7 +159,7 @@
   const GH_ICON = { ok: "cc", fail: "key", wait: "warn" } as const;
 </script>
 
-<nav class="sidebar" aria-label="Primary">
+<nav class="sidebar" class:rail aria-label="Primary">
   <div class="group">
     {#each NAV as n (n.label)}
       {@const current = n.view !== null && n.view === view}
@@ -226,7 +229,7 @@
       {/if}
     </div>
   {/if}
-  <div class="group">
+  <div class="group orgs">
     <div class="label">Orgs</div>
     {#each enabled as o (o.login.toLowerCase())}
       <span class="org"><span class="org-i">{o.label.slice(0, 1).toUpperCase()}</span>{o.label}</span>
@@ -298,6 +301,39 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-0_5);
+  }
+  @media (min-width: 1100px) {
+    .sidebar.rail {
+      flex-basis: var(--icon-rail-w);
+      width: var(--icon-rail-w);
+      padding: 14px 6px;
+      align-items: center;
+    }
+    .rail .group[aria-label="Saved filters"],
+    .rail .orgs,
+    .rail .gh,
+    .rail kbd {
+      display: none;
+    }
+    .rail .item {
+      width: 40px;
+      justify-content: center;
+      padding: 0;
+      font-size: 0;
+      gap: 0;
+      position: relative;
+    }
+    .rail .item .count {
+      position: absolute;
+      top: 0;
+      right: 0;
+      margin: 0;
+      font-size: 9px;
+      padding: 0 3px;
+      border-radius: var(--r-pill);
+      background: var(--needs-bg);
+      color: var(--needs-fg);
+    }
   }
   .bottom {
     margin-top: auto;
