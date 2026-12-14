@@ -3,6 +3,7 @@
 
 use super::cmd::GitError;
 use super::open::{LaunchAction, open_worktree};
+use super::open_worktree::worktrees_dir;
 use super::test_repo::{Fixture, PR_ID, PR_NUMBER, sh_git};
 
 #[test]
@@ -11,7 +12,7 @@ fn plan_names_path_fetch_and_default_editor_launch() {
     let plan = open_worktree(&f.conn, PR_ID, None).unwrap();
     assert_eq!(
         plan.path,
-        f.root.join("example-repo").join(format!("pr-{PR_NUMBER}"))
+        worktrees_dir(&f.clone).join(format!("pr-{PR_NUMBER}"))
     );
     assert_eq!(plan.fetch.remote, "origin");
     assert_eq!(

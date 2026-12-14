@@ -34,7 +34,6 @@ fn settings_commands_read_defaults_and_round_trip_d3_editor_and_terminal_values(
         stale_days: 14,
         sync_interval_s: 45,
         worktree_root: "/tmp/worktrees".into(),
-        worktree_layout: "{root}/{repo}/pr-{number}".into(),
         muted_bots: vec!["ci-bot".into()],
         editor: "code --wait".into(),
         terminal: "kitty --single-instance".into(),

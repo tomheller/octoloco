@@ -8,7 +8,7 @@ import { mockApi } from "../shell/mockApi";
 import { planFor, stepFor } from "./openFlow";
 
 const A = inboxRow({ node_id: "PR_A", number: 11, title: "Fix login redirect", repo_full_name: "acme/web" });
-const SETTINGS = { worktree_root: "/home/me/worktrees", worktree_layout: "{root}/{repo}/pr-{number}" };
+const SETTINGS = { worktree_root: "/home/me/code" };
 
 async function ready() {
   const api = mockApi();
@@ -28,7 +28,7 @@ describe("W8, W9, G3: open-in-worktree flow", () => {
     await ready();
     await w();
     const d = await dialog();
-    expect(within(d).getByTestId("open-path").textContent).toContain("/home/me/worktrees/web/pr-11");
+    expect(within(d).getByTestId("open-path").textContent).toContain("/home/me/code/acme/web.worktrees/pr-11");
     expect(within(d).getByTestId("open-fetch").textContent).toContain("origin");
   });
 
@@ -37,12 +37,12 @@ describe("W8, W9, G3: open-in-worktree flow", () => {
     let finish!: () => void;
     api.openWorktreeImpl = (prId) =>
       new Promise((res) => {
-        finish = () => res({ ok: { id: 1, pr_id: prId, path: "/home/me/worktrees/web/pr-11", branch: "b", head_sha: "h", created_at: "t" } });
+        finish = () => res({ ok: { id: 1, pr_id: prId, path: "/home/me/code/acme/web.worktrees/pr-11", branch: "b", head_sha: "h", created_at: "t" } });
       });
     await w();
     await fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await waitFor(() => expect(api.openWorktreeCalls).toEqual(["PR_A"]));
-    const path = "/home/me/worktrees/web/pr-11";
+    const path = "/home/me/code/acme/web.worktrees/pr-11";
     api.emitWorktreeProgress({ pr_id: "PR_A", step: "Started", path, line: null });
     api.emitWorktreeProgress({ pr_id: "OTHER", step: "Line", path: null, line: "not mine" });
     api.emitWorktreeProgress({ pr_id: "PR_A", step: "Line", path: null, line: "Receiving objects: 50%" });
@@ -85,11 +85,12 @@ describe("W8, W9, G3: open-in-worktree flow", () => {
     expect(api.openWorktreeCalls).toEqual([]);
   });
 
-  it("planFor mirrors the backend layout and refuses an unusable one", () => {
-    expect(planFor("acme/web", 7, SETTINGS)?.path).toBe("/home/me/worktrees/web/pr-7");
+  it("planFor puts the worktree next to the clone, or where the clone would be", () => {
+    expect(planFor("acme/web", 7, SETTINGS)?.path).toBe("/home/me/code/acme/web.worktrees/pr-7");
+    expect(planFor("acme/web", 7, SETTINGS, "/src/elsewhere/web/")?.path).toBe("/src/elsewhere/web.worktrees/pr-7");
     expect(planFor("acme/web", 7, SETTINGS)?.fetch.refspec).toBe("+refs/pull/7/head:refs/heads/octoloco/pr-7");
-    expect(planFor("acme/web", 7, { ...SETTINGS, worktree_layout: "{repo}/{branch}" })).toBeNull();
-    expect(planFor("acme/web", 7, { ...SETTINGS, worktree_layout: "{root}/../x" })).toBeNull();
+    expect(planFor("acme/..", 7, SETTINGS)).toBeNull();
+    expect(planFor("acme", 7, SETTINGS)).toBeNull();
   });
 
   it("stepFor maps each event step", () => {

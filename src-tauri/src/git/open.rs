@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use super::cmd::{GitError, git};
-use super::open_worktree::{expand_root, load_pr, pr_branch, render_layout};
-use crate::settings;
+use super::open_worktree::{load_pr, pr_branch, worktree_path};
 
 /// What is launched once the worktree exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -49,11 +48,7 @@ pub fn open_worktree(
         .map(PathBuf::from)
         .ok_or_else(|| GitError::NotCloned(pr.full_name.clone()))?;
     require_origin(&clone, &pr.full_name)?;
-    let s = settings::load(conn)?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let root = expand_root(&s.worktree_root, home.as_deref())
-        .map_err(|e| GitError::Layout(format!("root {:?}: {e}", s.worktree_root)))?;
-    let path = render_layout(&s.worktree_layout, &root, &pr.org, &pr.repo, pr.number)?;
+    let path = worktree_path(&clone, pr.number);
     let branch = pr_branch(pr.number);
     Ok(OpenPlan {
         path,

@@ -440,7 +440,6 @@ fn d6_settings_save_and_load() {
         stale_days: 3,
         sync_interval_s: 60,
         worktree_root: "/tmp/wt".into(),
-        worktree_layout: "{root}/{repo}".into(),
         muted_bots: vec!["renovate[bot]".into()],
     };
     save(&c, &s).unwrap();

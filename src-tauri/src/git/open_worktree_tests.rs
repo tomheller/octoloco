@@ -1,20 +1,17 @@
 //! W4 (#86): `open_in_worktree` fetches `pull/<n>/head`, runs `git worktree
-//! add` under the root using `worktree_layout`, and records it, proved on
+//! add` next to the clone (`<repo>.worktrees/pr-<n>`), and records it, proved on
 //! temp repos (a bare remote, a clone, simulated PR refs).
 
 use std::path::{Path, PathBuf};
 
 use super::cmd::GitError;
-use super::open_worktree::{expand_root, open_in_worktree, pr_branch, render_layout};
+use super::open_worktree::{
+    expand_root, open_in_worktree, pr_branch, render_layout, worktree_path, worktrees_dir,
+};
 use super::test_repo::{Fixture, PR_ID, PR_NUMBER, sh_git};
 
 const NOW: &str = "2026-11-20T06:00:00Z";
 const LATER: &str = "2026-11-21T06:00:00Z";
-
-/// Local branches of the main clone.
-fn branches(f: &Fixture) -> String {
-    sh_git(&f.clone, &["branch", "--format=%(refname:short)"])
-}
 
 // --- W4 clause 1 (#86): fetches the PR head ref and runs git worktree add under the configured layout ---
 
@@ -23,7 +20,7 @@ fn w4_c1_opens_the_pr_head_under_the_default_layout() {
     let f = Fixture::new("open-default");
     let before = f.clone_state();
     let w = open_in_worktree(&f.conn, PR_ID, NOW).unwrap();
-    let want = f.root.join("example-repo").join(format!("pr-{PR_NUMBER}"));
+    let want = worktrees_dir(&f.clone).join(format!("pr-{PR_NUMBER}"));
     assert_eq!(w.path, want);
     assert_eq!(w.branch, pr_branch(PR_NUMBER));
     assert_eq!(w.head_sha, f.pr_head);
@@ -44,34 +41,14 @@ fn w4_c1_opens_the_pr_head_under_the_default_layout() {
 }
 
 #[test]
-fn w4_c1_custom_layout_places_the_worktree() {
-    let f = Fixture::new("open-layout");
-    f.set("worktree_layout", "{root}/{org}/{repo}-{number}");
-    let w = open_in_worktree(&f.conn, PR_ID, NOW).unwrap();
-    assert_eq!(w.path, f.root.join("example-org").join("example-repo-7"));
-    assert_eq!(sh_git(&w.path, &["rev-parse", "HEAD"]), f.pr_head);
-}
-
-#[test]
-fn w4_c1_layouts_outside_the_root_are_refused_before_git_runs() {
-    let f = Fixture::new("open-refused");
-    for layout in [
-        "{root}/../escape-{number}",
-        "{root}/{repo}/../../x",
-        "/elsewhere/{repo}/pr-{number}",
-        "{root}",
-        "{root}/./{repo}",
-        "{root}/{repo}/{branch}",
-        "relative/{repo}",
-    ] {
-        f.set("worktree_layout", layout);
-        let got = open_in_worktree(&f.conn, PR_ID, NOW);
-        assert!(matches!(got, Err(GitError::Layout(_))), "{layout}: {got:?}");
-    }
-    // Nothing was fetched, added or recorded.
-    assert_eq!(branches(&f), "main");
-    assert!(!f.root.exists());
-    assert!(f.rows().is_empty());
+fn worktrees_sit_next_to_the_clone_in_a_dot_worktrees_folder() {
+    let clone = Path::new("/code/acme/web.app");
+    assert_eq!(worktrees_dir(clone), PathBuf::from("/code/acme/web.app.worktrees"));
+    assert_eq!(worktrees_dir(Path::new("/code/acme/web/")), PathBuf::from("/code/acme/web.worktrees"));
+    assert_eq!(
+        worktree_path(clone, 12),
+        PathBuf::from("/code/acme/web.app.worktrees/pr-12")
+    );
 }
 
 #[test]
@@ -124,7 +101,7 @@ fn w4_c1_failures_are_typed_and_record_nothing() {
         "{got:?}"
     );
     // A path already taken by something else is not overwritten.
-    let taken = f.root.join("example-repo").join("pr-7");
+    let taken = worktrees_dir(&f.clone).join("pr-7");
     std::fs::create_dir_all(&taken).unwrap();
     std::fs::write(taken.join("mine.txt"), "keep").unwrap();
     let got = open_in_worktree(&f.conn, PR_ID, NOW);

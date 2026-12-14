@@ -1,5 +1,5 @@
 // W8, W9: the pure parts of the open-in-worktree flow. planFor mirrors the
-// Rust render_layout and pr_branch so the confirmation can show the target
+// Rust worktree_path and pr_branch so the confirmation can show the target
 // path and fetch before open_worktree runs; stepFor maps one worktree://progress
 // event onto a Progress step.
 import type { WorktreeProgress_Deserialize } from "../bindings";
@@ -17,24 +17,25 @@ export type ProgressStep =
   | { kind: "line"; text: string }
   | { kind: "done"; path: string };
 
-/** The plan for opening PR `number` of `repoFullName` ("org/name"); null when the layout is unusable. */
+/** The clone folder: where the repo is cloned, else where the Clone button would put it (`<root>/<org>/<repo>`). */
+export function clonePath(repoFullName: string, root: string, localPath: string | null = null): string | null {
+  if (localPath) return localPath.replace(/\/+$/, "");
+  const [org, repo] = repoFullName.split("/");
+  if (!org || !repo || org.includes("..") || repo.includes("..")) return null;
+  return `${root.replace(/\/+$/, "")}/${org}/${repo}`;
+}
+
+/** The plan for opening PR `number` of `repoFullName` ("org/name"): `<clone>.worktrees/pr-<n>` next to the clone. */
 export function planFor(
   repoFullName: string,
   number: number,
-  settings: { worktree_root: string; worktree_layout: string },
+  settings: { worktree_root: string },
+  localPath: string | null = null,
 ): OpenPlan | null {
-  const [org, repo] = repoFullName.split("/");
-  if (!org || !repo) return null;
-  const root = settings.worktree_root.replace(/\/+$/, "");
-  const path = settings.worktree_layout
-    .replaceAll("{root}", root)
-    .replaceAll("{org}", org)
-    .replaceAll("{repo}", repo)
-    .replaceAll("{number}", String(number));
-  // The backend refuses a layout that leaves the root or has an unknown placeholder.
-  if (!settings.worktree_layout.includes("{root}") || path.includes("{") || path.split("/").some((s) => s === "..")) return null;
+  const clone = clonePath(repoFullName, settings.worktree_root, localPath);
+  if (!clone) return null;
   return {
-    path,
+    path: `${clone}.worktrees/pr-${number}`,
     fetch: { remote: "origin", refspec: `+refs/pull/${number}/head:refs/heads/octoloco/pr-${number}` },
     launch: "editor",
   };

@@ -36,7 +36,6 @@
   let staleDays = $state("");
   let syncInterval = $state("");
   let worktreeRoot = $state("");
-  let worktreeLayout = $state("");
   let mutedBots = $state("");
   let editor = $state("");
   let terminal = $state("");
@@ -111,7 +110,6 @@
     staleDays = String(s.stale_days);
     syncInterval = String(s.sync_interval_s);
     worktreeRoot = s.worktree_root;
-    worktreeLayout = s.worktree_layout;
     mutedBots = s.muted_bots.join("\n");
     editor = s.editor;
     terminal = s.terminal;
@@ -153,7 +151,6 @@
       stale_days: Number(staleDays),
       sync_interval_s: Number(syncInterval),
       worktree_root: worktreeRoot,
-      worktree_layout: worktreeLayout,
       muted_bots: mutedBots
         .split(/[\n,]/)
         .map((b) => b.trim())
@@ -217,8 +214,8 @@
     <h2>Sync, worktrees &amp; commands</h2>
     <label>Stale days<input type="number" min="0" bind:value={staleDays} disabled={!loaded} /></label>
     <label>Sync interval (seconds)<input type="number" min="0" bind:value={syncInterval} disabled={!loaded} /></label>
-    <label>Worktree root<input type="text" bind:value={worktreeRoot} disabled={!loaded} /></label>
-    <label>Worktree layout<input type="text" bind:value={worktreeLayout} disabled={!loaded} /></label>
+    <label>Code root<input type="text" bind:value={worktreeRoot} disabled={!loaded} aria-describedby="root-hint" /></label>
+    <p id="root-hint" class="hint" data-testid="root-hint">Clones go to {worktreeRoot || "~/code"}/&lt;org&gt;/&lt;repo&gt;. Worktrees go next to each clone, in &lt;repo&gt;.worktrees/pr-&lt;number&gt;.</p>
     <label>Muted bots (one per line)<textarea rows="3" bind:value={mutedBots} disabled={!loaded}></textarea></label>
     <div class="cmd">
       <label>Editor<input type="text" bind:value={editor} disabled={!loaded} /></label>

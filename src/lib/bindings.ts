@@ -728,7 +728,6 @@ export type SettingsView = {
 	stale_days: number,
 	sync_interval_s: number,
 	worktree_root: string,
-	worktree_layout: string,
 	muted_bots: string[],
 	editor: string,
 	terminal: string,

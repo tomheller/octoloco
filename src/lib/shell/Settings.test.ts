@@ -61,8 +61,8 @@ describe("U17 settings screen", () => {
     await loaded();
     expect((screen.getByLabelText("Stale days") as HTMLInputElement).value).toBe("14");
     expect((screen.getByLabelText("Sync interval (seconds)") as HTMLInputElement).value).toBe("300");
-    expect((screen.getByLabelText("Worktree root") as HTMLInputElement).value).toBe("~/worktrees");
-    expect((screen.getByLabelText("Worktree layout") as HTMLInputElement).value).toBe("{repo}/{branch}");
+    expect((screen.getByLabelText("Code root") as HTMLInputElement).value).toBe("~/code");
+    expect(screen.getByTestId("root-hint").textContent).toContain("~/code/<org>/<repo>");
     expect((screen.getByLabelText(/Muted bots/) as HTMLTextAreaElement).value).toBe("dependabot[bot]");
     expect((screen.getByLabelText("Editor") as HTMLInputElement).value).toBe("code");
     expect((screen.getByLabelText("Terminal") as HTMLInputElement).value).toBe("alacritty");
@@ -72,8 +72,7 @@ describe("U17 settings screen", () => {
     const api = await loaded();
     await fireEvent.input(screen.getByLabelText("Stale days"), { target: { value: "30" } });
     await fireEvent.input(screen.getByLabelText("Sync interval (seconds)"), { target: { value: "60" } });
-    await fireEvent.input(screen.getByLabelText("Worktree root"), { target: { value: "/w" } });
-    await fireEvent.input(screen.getByLabelText("Worktree layout"), { target: { value: "{branch}" } });
+    await fireEvent.input(screen.getByLabelText("Code root"), { target: { value: "/w" } });
     await fireEvent.input(screen.getByLabelText(/Muted bots/), { target: { value: "a[bot]\nb[bot]" } });
     await fireEvent.input(screen.getByLabelText("Editor"), { target: { value: "vim" } });
     await fireEvent.input(screen.getByLabelText("Terminal"), { target: { value: "kitty" } });
@@ -83,7 +82,6 @@ describe("U17 settings screen", () => {
       stale_days: 30,
       sync_interval_s: 60,
       worktree_root: "/w",
-      worktree_layout: "{branch}",
       muted_bots: ["a[bot]", "b[bot]"],
       editor: "vim",
       terminal: "kitty",

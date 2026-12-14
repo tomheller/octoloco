@@ -35,7 +35,6 @@ fn sh(dir: &Path, args: &[&str]) -> String {
 
 struct Fixture {
     dir: PathBuf,
-    root: PathBuf,
     db: Db,
 }
 
@@ -95,7 +94,7 @@ impl Fixture {
             Ok(())
         })
         .unwrap();
-        Fixture { dir, root, db }
+        Fixture { dir, db }
     }
 
     fn open(
@@ -154,7 +153,7 @@ fn open_worktree_emits_progress_events_and_returns_the_created_path() {
     let f = Fixture::new("open");
     let (r, events) = f.open();
     let w = r.unwrap();
-    let want = f.root.join("example-repo").join("pr-7");
+    let want = crate::git::open_worktree::worktrees_dir(&f.dir.join("clone")).join("pr-7");
     assert_eq!(Path::new(&w.path), want);
     assert!(want.join("pr7.txt").is_file());
     assert_eq!(w.branch, "octoloco/pr-7");
@@ -186,7 +185,7 @@ fn a_cancelled_open_leaves_nothing_behind() {
     let f = Fixture::new("cancel");
     let r = open_worktree_with(&f.db, PR_ID, NOW, &AtomicBool::new(true), |_| {});
     assert_eq!(r, Err(WorktreeCommandError::Cancelled));
-    assert!(!f.root.join("example-repo").join("pr-7").exists());
+    assert!(!crate::git::open_worktree::worktrees_dir(&f.dir.join("clone")).join("pr-7").exists());
     assert!(list_worktrees_with(&f.db).unwrap().is_empty());
 }
 

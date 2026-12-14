@@ -1,6 +1,6 @@
 //! `open_in_worktree` (W4): fetch `pull/<n>/head` into the PR's local
 //! branch `octoloco/pr-<n>` in the mapped clone, `git worktree add` it at
-//! the path `worktree_layout` gives under `worktree_root`, and record it in
+//! `<clone>.worktrees/pr-<n>` next to the clone, and record it in
 //! the `worktree` table. The clone's own working tree is never touched
 //! (W1): fetch only writes refs, and the worktree lives under the root.
 //!
@@ -15,7 +15,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::cmd::{GitError, git};
 pub use super::worktree::expand_root;
-use crate::settings;
 
 /// A recorded worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +28,19 @@ pub struct Worktree {
 /// The local branch a PR's worktree checks out.
 pub fn pr_branch(number: i64) -> String {
     format!("octoloco/pr-{number}")
+}
+
+/// The folder that holds a clone's worktrees: the clone's folder name plus
+/// `.worktrees`, next to the clone (`<root>/<org>/<repo>.worktrees`).
+pub fn worktrees_dir(clone: &Path) -> PathBuf {
+    let mut s = clone.components().as_path().as_os_str().to_owned();
+    s.push(".worktrees");
+    PathBuf::from(s)
+}
+
+/// Where PR `number`'s worktree goes: `<repo>.worktrees/pr-<number>`.
+pub fn worktree_path(clone: &Path, number: i64) -> PathBuf {
+    worktrees_dir(clone).join(format!("pr-{number}"))
 }
 
 /// A GitHub org or repo name: safe as one path component.
@@ -91,26 +103,22 @@ pub fn render_layout(
 pub(super) struct PrRow {
     pub(super) repo_id: i64,
     pub(super) number: i64,
-    pub(super) repo: String,
-    pub(super) org: String,
     pub(super) full_name: String,
     pub(super) local_path: Option<String>,
 }
 
 pub(super) fn load_pr(conn: &Connection, pr_id: &str) -> Result<PrRow, GitError> {
     conn.query_row(
-        "SELECT p.repo_id, p.number, r.name, o.login, r.full_name, r.local_path
-           FROM pull_request p JOIN repo r ON r.id = p.repo_id JOIN org o ON o.id = r.org_id
+        "SELECT p.repo_id, p.number, r.full_name, r.local_path
+           FROM pull_request p JOIN repo r ON r.id = p.repo_id
           WHERE p.node_id = ?1",
         [pr_id],
         |r| {
             Ok(PrRow {
                 repo_id: r.get(0)?,
                 number: r.get(1)?,
-                repo: r.get(2)?,
-                org: r.get(3)?,
-                full_name: r.get(4)?,
-                local_path: r.get(5)?,
+                full_name: r.get(2)?,
+                local_path: r.get(3)?,
             })
         },
     )
@@ -151,11 +159,7 @@ pub fn open_in_worktree(conn: &Connection, pr_id: &str, now: &str) -> Result<Wor
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| GitError::NotCloned(pr.full_name.clone()))?;
-    let s = settings::load(conn)?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let root = expand_root(&s.worktree_root, home.as_deref())
-        .map_err(|e| GitError::Layout(format!("root {:?}: {e}", s.worktree_root)))?;
-    let path = render_layout(&s.worktree_layout, &root, &pr.org, &pr.repo, pr.number)?;
+    let path = worktree_path(&clone, pr.number);
     if path.exists() {
         return Err(GitError::PathTaken(path.display().to_string()));
     }

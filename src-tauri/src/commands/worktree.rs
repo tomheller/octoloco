@@ -20,7 +20,7 @@ use crate::commands::editor_test::ConfiguredCommand;
 use crate::commands::settings::get_settings_with;
 use crate::db::{Db, DbError};
 use crate::git::cmd::{GitError, git};
-use crate::git::open_worktree::{expand_root, pr_branch, render_layout};
+use crate::git::open_worktree::{expand_root, pr_branch, worktrees_dir};
 use crate::git::progress::{Progress, ProgressError, create_worktree_streaming};
 use crate::git::worktree::{Git, WorktreeError, remove_worktree as git_remove_worktree};
 use crate::settings;
@@ -180,24 +180,20 @@ pub fn list_worktrees_with(db: &Db) -> Result<Vec<WorktreeInfo>, WorktreeCommand
 struct PrInfo {
     repo_id: i64,
     number: i64,
-    org: String,
-    repo: String,
     local_path: Option<String>,
 }
 
 fn load_pr(conn: &Connection, pr_id: &str) -> Result<PrInfo, WorktreeCommandError> {
     conn.query_row(
-        "SELECT p.repo_id, p.number, o.login, r.name, r.local_path
-           FROM pull_request p JOIN repo r ON r.id = p.repo_id JOIN org o ON o.id = r.org_id
+        "SELECT p.repo_id, p.number, r.local_path
+           FROM pull_request p JOIN repo r ON r.id = p.repo_id
           WHERE p.node_id = ?1",
         [pr_id],
         |r| {
             Ok(PrInfo {
                 repo_id: r.get(0)?,
                 number: r.get(1)?,
-                org: r.get(2)?,
-                repo: r.get(3)?,
-                local_path: r.get(4)?,
+                local_path: r.get(2)?,
             })
         },
     )
@@ -259,23 +255,22 @@ pub fn open_worktree_with(
         ));
         return Ok(w);
     }
-    let (pr, s) = db.read(|c| Ok((load_pr(c, pr_id), settings::load(c)?)))?;
-    let pr = pr?;
+    let pr = db.read(|c| Ok(load_pr(c, pr_id)))??;
     let clone = pr
         .local_path
         .as_deref()
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)
         .ok_or(WorktreeCommandError::NotCloned)?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let root = expand_root(&s.worktree_root, home.as_deref())?;
-    let path = render_layout(&s.worktree_layout, &root, &pr.org, &pr.repo, pr.number)?;
+    // Worktrees sit next to the clone: <repo>.worktrees/pr-<n>.
+    let root = worktrees_dir(&clone);
+    let rel = PathBuf::from(format!("pr-{}", pr.number));
+    let path = root.join(&rel);
     if path.exists() {
         return Err(WorktreeCommandError::PathTaken);
     }
-    let rel = path
-        .strip_prefix(&root)
-        .map_err(|_| WorktreeCommandError::Layout)?;
+    std::fs::create_dir_all(&root).map_err(|_| WorktreeCommandError::Layout)?;
+    let rel = rel.as_path();
 
     let branch = pr_branch(pr.number);
     let refspec = format!("+refs/pull/{}/head:refs/heads/{branch}", pr.number);
@@ -354,8 +349,15 @@ pub fn remove_worktree_with(
     let clone = clone
         .filter(|p| !p.is_empty())
         .ok_or(WorktreeCommandError::NotCloned)?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let root = expand_root(&root, home.as_deref())?;
+    // A worktree made next to its clone is contained by <clone>.worktrees; one made
+    // by an older version lives under the configured root.
+    let next_to_clone = worktrees_dir(Path::new(&clone));
+    let root = if Path::new(&path).starts_with(&next_to_clone) {
+        next_to_clone
+    } else {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        expand_root(&root, home.as_deref())?
+    };
     git_remove_worktree(&Git::system(), Path::new(&clone), &root, Path::new(&path))?;
     db.write(|c| {
         c.execute(

@@ -11,7 +11,6 @@ pub struct Settings {
     pub stale_days: u32,
     pub sync_interval_s: u32,
     pub worktree_root: String,
-    pub worktree_layout: String,
     pub muted_bots: Vec<String>,
 }
 
@@ -20,8 +19,7 @@ impl Default for Settings {
         Self {
             stale_days: 7,
             sync_interval_s: 120,
-            worktree_root: "~/worktrees".to_string(),
-            worktree_layout: "{root}/{repo}/pr-{number}".to_string(),
+            worktree_root: "~/code".to_string(),
             muted_bots: Vec::new(),
         }
     }
@@ -80,7 +78,6 @@ pub fn load(conn: &Connection) -> DbResult<Settings> {
         stale_days: get_json(conn, "stale_days")?.unwrap_or(d.stale_days),
         sync_interval_s: get_json(conn, "sync_interval_s")?.unwrap_or(d.sync_interval_s),
         worktree_root: get_json(conn, "worktree_root")?.unwrap_or(d.worktree_root),
-        worktree_layout: get_json(conn, "worktree_layout")?.unwrap_or(d.worktree_layout),
         muted_bots: load_muted_bots(conn)?.unwrap_or(d.muted_bots),
     })
 }
@@ -90,7 +87,6 @@ pub fn save(conn: &Connection, s: &Settings) -> DbResult<()> {
     set_json(conn, "stale_days", &s.stale_days)?;
     set_json(conn, "sync_interval_s", &s.sync_interval_s)?;
     set_json(conn, "worktree_root", &s.worktree_root)?;
-    set_json(conn, "worktree_layout", &s.worktree_layout)?;
     let bots: Vec<String> = s.muted_bots.iter().filter_map(|b| clean_bot(b)).collect();
     set_json(conn, "muted_bots", &bots)
 }
@@ -107,7 +103,7 @@ mod tests {
         assert_eq!(s, Settings::default());
         assert_eq!(s.stale_days, 7);
         assert_eq!(s.sync_interval_s, 120);
-        assert_eq!(s.worktree_root, "~/worktrees");
+        assert_eq!(s.worktree_root, "~/code");
         assert!(s.muted_bots.is_empty());
     }
 
@@ -118,7 +114,6 @@ mod tests {
             stale_days: 14,
             sync_interval_s: 60,
             worktree_root: "/w".into(),
-            worktree_layout: "{root}/{repo}-{number}".into(),
             muted_bots: vec!["ci-bot".into()],
         };
         save(&conn, &s).unwrap();
