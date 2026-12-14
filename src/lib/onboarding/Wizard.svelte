@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "../shell/Icon.svelte";
   // U7: the first-run wizard. Four steps in order: gh check, org pick, clone
   // folders (scanned and matched to repos), first sync. The parent supplies
   // each step's facts and handlers; Finish hands control back so the app can
@@ -49,15 +50,22 @@
 </script>
 
 <section class="wizard" aria-labelledby="wizard-title" data-testid="wizard">
-  <h2 id="wizard-title">Welcome to Octoloco</h2>
+  <div class="hero">
+    <span class="logo"><Icon name="check" size={20} /></span>
+    <h2 id="wizard-title">Welcome to Octoloco</h2>
+    <p>Four quick steps. Everything stays on this machine; Octoloco only reads from GitHub.</p>
+  </div>
 
   <ol data-testid="wizard-steps">
     {#each STEPS as s, i (s.id)}
-      <li data-step={s.id} aria-current={i === index ? "step" : undefined}>{i + 1}. {s.title}</li>
+      <li data-step={s.id} class:done={i < index} aria-current={i === index ? "step" : undefined}>
+        <span class="dot">{#if i < index}<Icon name="check" size={11} />{:else}{i + 1}{/if}</span>{i + 1}. {s.title}
+      </li>
     {/each}
   </ol>
 
-  <div data-testid="wizard-body" data-step={current.id}>
+  <div class="card" data-testid="wizard-body" data-step={current.id}>
+    <h3>{current.title}</h3>
     {#if current.id === "gh"}
       <p data-testid="gh-detail">{ghDetail}</p>
       <button type="button" onclick={onrecheck}>Check again</button>
@@ -94,9 +102,38 @@
       <button type="button" onclick={() => (index -= 1)}>Back</button>
     {/if}
     {#if last}
-      <button type="button" disabled={!canAdvance} onclick={onfinish}>Finish</button>
+      <button type="button" class="primary" disabled={!canAdvance} onclick={onfinish}>Finish</button>
     {:else}
-      <button type="button" disabled={!canAdvance} onclick={() => (index += 1)}>Next</button>
+      <button type="button" class="primary" disabled={!canAdvance} onclick={() => (index += 1)}>Next</button>
     {/if}
   </div>
 </section>
+
+<style>
+  .wizard { max-width: 560px; margin: 0 auto; padding: 48px var(--s-5); display: flex; flex-direction: column; gap: var(--s-5); color: var(--text); font: var(--t-body); }
+  .hero { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+  .logo { width: 40px; height: 40px; border-radius: 11px; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center; }
+  h2 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
+  .hero p { margin: 0; font-size: 14px; color: var(--text-2); }
+  ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }
+  ol li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600; }
+  ol li[aria-current="step"] { border: 1.5px solid var(--needs); box-shadow: 0 0 0 3px var(--needs-bg); color: var(--needs-fg); }
+  ol li.done { color: var(--ok-fg); }
+  .dot { width: 18px; height: 18px; border-radius: 50%; background: var(--bg); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
+  .done .dot { background: var(--ok-bg); }
+  [aria-current="step"] .dot { background: var(--needs-bg); }
+  .card { border-radius: 14px; background: var(--surface); border: 1px solid var(--border); padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  h3 { margin: 0; font-size: 16px; font-weight: 650; }
+  .card :global(p) { margin: 0; color: var(--text-2); }
+  .card :global(ul) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .card :global(ul li) { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: var(--r-md); background: var(--bg); }
+  .card :global(label) { display: flex; align-items: center; gap: 10px; width: 100%; accent-color: var(--needs); }
+  .card :global(code) { font-family: var(--font-mono); font-size: 12px; }
+  .card :global(li span) { margin-left: auto; font-size: 11.5px; color: var(--ok-fg); }
+  button { height: 34px; padding: 0 14px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; align-self: flex-start; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .nav { display: flex; justify-content: space-between; gap: var(--s-2); }
+  .nav button:only-child { margin-left: auto; }
+  .nav button { align-self: auto; }
+  .primary { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 600; }
+</style>
