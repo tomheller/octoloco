@@ -2,6 +2,7 @@
 // stale, parsed from the search text; filters serialize for saved filters.
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
+import { inboxRow } from "../inbox/fixtures";
 import Sidebar from "../shell/Sidebar.svelte";
 import { mockApi } from "../shell/mockApi";
 import {
@@ -9,6 +10,7 @@ import {
   chips,
   createQueryStore,
   deserializeFilters,
+  matchesFilters,
   emptyFilters,
   parseAge,
   parseQuery,
@@ -16,6 +18,7 @@ import {
   toQueryText,
   tokenize,
   type QueryFilters,
+  type SearchRow,
   type QueryState,
 } from "./query";
 
@@ -53,6 +56,7 @@ describe("U14 clause 1 (#90): query.ts parses filter tokens", () => {
       text: "fix login",
       repo: ["acme/api"],
       org: ["acme"],
+      account: [],
       label: ["needs review"],
       author: ["tosca"],
       reason: ["CI_FAILING"],
@@ -158,6 +162,7 @@ describe("U14 clause 2 (#90): filter state serializes to JSON for saved filters"
         text: "fix",
         repo: ["acme/api"],
         org: ["acme"],
+        account: [],
         label: ["needs review"],
         author: ["tosca"],
         reason: ["CI_FAILING"],
@@ -349,5 +354,42 @@ describe("U27 (#193): saved filters from the sidebar", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Delete saved filter mine" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The filter could not be deleted.");
     expect(screen.getByRole("button", { name: "mine" })).toBeTruthy();
+  });
+});
+
+describe("account: key and row matching", () => {
+  const row = (o: Partial<SearchRow> = {}): SearchRow =>
+    inboxRow({ repo_full_name: "corp/api", number: 7, title: "Fix login", author_login: "bob", reason: "REVIEW_REQUESTED", is_stale: false, ["remote_updated_at"]: "2026-01-01T00:00:00Z", labels: ["bug"], ...o });
+  const owner = (org: string) => (org === "corp" ? "tom-work" : org === "acme" ? "tom" : null);
+  const now = Date.parse("2026-01-02T00:00:00Z");
+
+  it("parses account: as a chip and writes it back", () => {
+    const f = parseQuery("account:Tom-Work fix");
+    expect(f.account).toEqual(["tom-work"]);
+    expect(chips(f)[0]).toMatchObject({ key: "account", label: "account: tom-work" });
+    expect(toQueryText(f)).toBe("account:tom-work fix");
+    expect(parseQuery("account:").invalid).toEqual(["account:"]);
+  });
+
+  it("account matches the org's owning account, any case; unknown owners never match", () => {
+    expect(matchesFilters(row(), parseQuery("account:TOM-WORK"), owner, now)).toBe(true);
+    expect(matchesFilters(row(), parseQuery("account:tom"), owner, now)).toBe(false);
+    expect(matchesFilters(row({ repo_full_name: "mystery/x" }), parseQuery("account:tom"), owner, now)).toBe(false);
+  });
+
+  it("keys are ANDed and values of one key are ORed", () => {
+    expect(matchesFilters(row(), parseQuery("org:acme org:corp author:bob"), owner, now)).toBe(true);
+    expect(matchesFilters(row(), parseQuery("org:corp author:alice"), owner, now)).toBe(false);
+    expect(matchesFilters(row(), parseQuery("label:Bug reason:review-requested"), owner, now)).toBe(true);
+    expect(matchesFilters(row(), parseQuery("reason:ci-failing"), owner, now)).toBe(false);
+  });
+
+  it("text, age and stale narrow rows too", () => {
+    expect(matchesFilters(row(), parseQuery("login"), owner, now)).toBe(true);
+    expect(matchesFilters(row(), parseQuery("nothing"), owner, now)).toBe(false);
+    expect(matchesFilters(row(), parseQuery("age:<2d"), owner, now)).toBe(true);
+    expect(matchesFilters(row(), parseQuery("age:>2d"), owner, now)).toBe(false);
+    expect(matchesFilters(row({ is_stale: true }), parseQuery("is:stale"), owner, now)).toBe(true);
+    expect(matchesFilters(row(), parseQuery("is:stale"), owner, now)).toBe(false);
   });
 });

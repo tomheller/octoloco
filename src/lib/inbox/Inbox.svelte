@@ -33,7 +33,8 @@
   import type { InboxBucketView } from "../shell/view";
   import FilterChips from "./FilterChips.svelte";
   import type { SearchChips } from "../stores/chips";
-  import type { QueryStore } from "../stores/query";
+  import { chips, emptyFilters, matchesFilters, type QueryStore } from "../stores/query";
+  import type { AccountInfo } from "../bindings";
   import InboxDetail from "./InboxDetail.svelte";
   import ReviewSession from "./ReviewSession.svelte";
   import VirtualList from "./VirtualList.svelte";
@@ -73,12 +74,15 @@
     muted = [],
     online = typeof navigator === "undefined" ? true : navigator.onLine !== false,
     rateLimited = false,
+    accounts = [],
   }: {
     inbox: InboxScreenState;
     /** Repos muted in the active workspace; their rows are left out of the list. */
     muted?: string[];
     /** False while the machine is offline; a load error then reads as an offline sentence. */
     online?: boolean;
+    /** The gh accounts with their orgs; rows show an account marker when two or more are signed in. */
+    accounts?: AccountInfo[];
     /** True when GitHub is rate-limiting; a load error then reads as a rate-limit sentence. */
     rateLimited?: boolean;
     /** A single sidebar bucket, or null for the full multi-section inbox. */
@@ -186,13 +190,26 @@
   }
   const selectedRow = () => (selectedId === null ? undefined : focusedPr());
 
+  const accountMap = $derived(new Map(accounts.flatMap((a) => a.orgs.map((o) => [o.toLowerCase(), a.login] as const))));
+  const accountOf = (org: string) => accountMap.get(org.toLowerCase()) ?? null;
+  const signedIn = $derived(accounts.filter((a) => a.signed_in).map((a) => a.login));
+  const multiAccount = $derived(signedIn.length > 1);
+  /** The search filters in force; rows that fail them are left out. */
+  let qf = $state(emptyFilters());
+  $effect(() => {
+    if (!queryStore) return;
+    qf = queryStore.get().filters;
+    return queryStore.subscribe((st) => (qf = st.filters));
+  });
+  const filtering = $derived(chips(qf).length > 0 || qf.text !== "");
+
   const vm = $derived(
     inbox.data
       ? inboxViewModel({
           tally: inbox.data.tally,
           rows: Object.fromEntries(
             Object.entries(inbox.data.rows).map(([b, rs]) => {
-              const kept = inboxWithoutMuted(rs, muted, (r) => r.repo_full_name);
+              const kept = inboxWithoutMuted(rs, muted, (r) => r.repo_full_name).filter((r) => !filtering || matchesFilters(r, qf, accountOf, now));
               return [b, b === "NeedsMe" && !bucketView ? needsFilter(kept) : kept];
             }),
           ) as typeof inbox.data.rows,
@@ -414,7 +431,7 @@
     {/if}
 
     {#if search && queryStore}
-      <FilterChips {search} store={queryStore} rows={allRows} {resultCount} />
+      <FilterChips {search} store={queryStore} rows={allRows} {resultCount} accounts={signedIn} />
     {/if}
 
     {#if error}
@@ -553,6 +570,9 @@
           </span>
           <span class="sub">
             <span data-testid="row-ref">{r.repo_full_name}#{r.number}</span>
+            {#if multiAccount}
+              <span class="acct" data-testid="row-account" title="GitHub account">{accountOf(r.repo_full_name.split("/")[0]) ?? "?"}</span>
+            {/if}
             <span aria-hidden="true">·</span>
             <span data-testid="row-author">{r.author_login ?? "unknown"}</span>
             {#if item.bucket === "NeedsMe"}
@@ -590,6 +610,7 @@
 {/snippet}
 
 <style>
+  .acct { font: var(--t-chip); padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); }
   .fresh {
     display: inline-flex;
     align-items: center;

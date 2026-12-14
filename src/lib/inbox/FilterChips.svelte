@@ -12,6 +12,7 @@
     store,
     rows = [],
     resultCount = null,
+    accounts = [],
   }: {
     search: SearchChips;
     store: QueryStore;
@@ -19,6 +20,8 @@
     rows?: readonly SuggestRow[];
     /** PRs the current query leaves in the list. */
     resultCount?: number | null;
+    /** Signed-in account logins; `account:` is suggested only with two or more. */
+    accounts?: readonly string[];
   } = $props();
 
   let chipState = $state<SearchState>({ open: false, text: "", pills: [] });
@@ -26,7 +29,7 @@
 
   let active = $state(0);
   let dismissed = $state(false);
-  const sug = $derived(suggest(chipState.text, rows));
+  const sug = $derived(suggest(chipState.text, rows, accounts));
   const showSug = $derived(chipState.open && !dismissed && sug.items.length > 0);
   $effect(() => {
     void chipState.text;

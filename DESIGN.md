@@ -203,7 +203,7 @@ replies in my threads, re-review, mention, review/CI flip/new conflict on my PR)
 default; configurable), muted bots never count. Item returns with dashed "back · new activity"; opening it lands on
 "Changed since you last looked". Irrelevant activity updates Done silently.
 
-**Accounts** — Settings has a *GitHub accounts* card. gh's active account is listed as always on; every other signed-in account has a *Sync <login>* switch, off by default. With two or more accounts an *Org owners* list lets an org be handed to another account (it turns off until re-enabled).
+**Accounts** — Settings has a *GitHub accounts* card. gh's active account is listed as always on; every other signed-in account has a *Sync <login>* switch, off by default. With two or more accounts an *Org owners* list lets an org be handed to another account (it turns off until re-enabled). With two or more accounts each inbox row carries a small account pill after the repo reference, `account:` joins the search keys, and the wizard's org step shows the extra accounts' switches with each org's owner.
 
 **Worktree (w)** — pre-check clone mapping (unmapped → disabled with reason + *Clone it here* / *Locate clone…* / copy
 `gh repo clone …`). Confirm popover pre-fills `<repo>.worktrees/pr-<n>` next to the clone (clones live at `<root>/<org>/<repo>`, root default `~/code`), editable,

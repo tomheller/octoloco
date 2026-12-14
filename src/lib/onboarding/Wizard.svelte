@@ -25,6 +25,8 @@
     onretryfailed = () => {},
     onrecheck = () => {},
     ontoggleorg = () => {},
+    accounts = [],
+    onaccount = () => {},
     onscan = () => {},
     onsync = () => {},
     onfinish = () => {},
@@ -54,6 +56,9 @@
     onretryfailed?: (ssh: boolean) => void;
     onrecheck?: () => void;
     ontoggleorg?: (login: string, on: boolean) => void;
+    /** The gh accounts; with two or more, extras can be switched on here. */
+    accounts?: Array<{ login: string; active: boolean; enabled: boolean; signed_in: boolean; orgs: string[] }>;
+    onaccount?: (login: string, on: boolean) => void;
     onscan?: () => void;
     onsync?: () => void;
     onfinish?: () => void;
@@ -102,12 +107,30 @@
       {/if}
       <button type="button" onclick={onrecheck}>Check again</button>
     {:else if current.id === "orgs"}
+      {#if accounts.filter((a) => a.signed_in).length > 1}
+        <div class="accts" data-testid="wizard-accounts">
+          <p class="hint">More than one GitHub account is signed in. Only the active one syncs unless you switch another on; its orgs then appear below.</p>
+          {#each accounts.filter((a) => a.signed_in) as a (a.login)}
+            {#if a.active}
+              <span class="acct-row"><b>{a.login}</b> active in gh, always on</span>
+            {:else}
+              <label class="acct-row">
+                <input type="checkbox" checked={a.enabled} onchange={(e) => onaccount(a.login, e.currentTarget.checked)} />
+                Sync <b>{a.login}</b>
+              </label>
+            {/if}
+          {/each}
+        </div>
+      {/if}
       <ul>
         {#each orgs as o (o.login)}
           <li>
             <label>
               <input type="checkbox" checked={o.enabled} onchange={(e) => ontoggleorg(o.login, e.currentTarget.checked)} />
               {o.login}
+              {#if accounts.filter((a) => a.signed_in).length > 1}
+                <span class="owner" data-testid="org-account">{accounts.find((a) => a.orgs.some((x) => x.toLowerCase() === o.login.toLowerCase()))?.login ?? ""}</span>
+              {/if}
             </label>
           </li>
         {/each}
@@ -219,5 +242,8 @@
   .summary li { font-size: 12px; background: transparent !important; padding: 0 !important; min-height: 0 !important; display: block !important; }
   .summary .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .summary .note { font-size: 12px; opacity: 0.85; }
+  .accts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .acct-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .owner { margin-left: 8px; font-size: 11.5px; color: var(--muted); }
   .primary { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 600; }
 </style>

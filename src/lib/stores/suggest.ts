@@ -43,7 +43,7 @@ function count(map: Map<string, number>, k: string | null | undefined) {
 }
 
 /** Suggestions for the last word of `text`. Empty when the text ends in a space. */
-export function suggest(text: string, rows: readonly SuggestRow[]): Suggestions {
+export function suggest(text: string, rows: readonly SuggestRow[], accounts: readonly string[] = []): Suggestions {
   const none: Suggestions = { word: "", heading: "", items: [] };
   const m = /(\S+)$/.exec(text);
   if (!m || text.endsWith('"')) return none;
@@ -52,7 +52,8 @@ export function suggest(text: string, rows: readonly SuggestRow[]): Suggestions 
 
   if (colon < 0) {
     const w = word.toLowerCase();
-    const items = KEYS.filter(([k]) => k.startsWith(w) && k !== w).map(([k, hint]) => ({ insert: k, label: k, meta: hint }));
+    const keys = accounts.length > 1 ? [...KEYS.slice(0, 2), ["account:", "the gh account that owns the org"] as [string, string], ...KEYS.slice(2)] : KEYS;
+    const items = keys.filter(([k]) => k.startsWith(w) && k !== w).map(([k, hint]) => ({ insert: k, label: k, meta: hint }));
     return items.length ? { word, heading: "Keys", items: items.slice(0, MAX) } : none;
   }
 
@@ -62,6 +63,7 @@ export function suggest(text: string, rows: readonly SuggestRow[]): Suggestions 
   if (key === "author") for (const r of rows) count(tally, r.author_login);
   else if (key === "repo") for (const r of rows) count(tally, r.repo_full_name);
   else if (key === "org") for (const r of rows) count(tally, r.repo_full_name.split("/")[0]);
+  else if (key === "account" && accounts.length > 1) for (const a of accounts) tally.set(a, 0);
   else if (key === "reason") for (const c of REASON_CODES) tally.set(c.toLowerCase().replace(/_/g, "-"), 0);
   else return none;
 

@@ -12,7 +12,7 @@
   import Palette, { type PaletteAction } from "./lib/palette/Palette.svelte";
   import Manager from "./lib/worktree/Manager.svelte";
   import { WORKTREES_KEY, removeMessage, tauriWorktrees, type WorktreesApi } from "./lib/worktree/wiring";
-  import type { WorktreeInfo_Serialize } from "./lib/bindings";
+  import type { AccountInfo, WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
   import { planFor, type OpenPlan } from "./lib/worktree/openFlow";
   import { batchAdvice, clearFailure, isFailure, MESSAGES as CLONE_MESSAGES, recordFailure, stopsBatch } from "./lib/repos/failures";
@@ -182,6 +182,26 @@
   );
   /** Stored orgs as list_orgs last returned them; null until known. */
   let orgs = $state<Org[] | null>(null);
+  /** The gh accounts and their orgs; rows are marked with theirs when there are two or more. */
+  let accounts = $state<AccountInfo[]>([]);
+  async function loadAccounts() {
+    try {
+      const r = await api.listAccounts();
+      if ("ok" in r && Array.isArray(r.ok)) accounts = r.ok;
+    } catch {
+      // keep what we had
+    }
+  }
+  async function switchAccount(login: string, on: boolean) {
+    const r = await api.setAccountEnabled(login, on);
+    if (!("ok" in r)) return;
+    if (on) await api.refreshOrgs();
+    await Promise.all([loadAccounts(), loadOrgs()]);
+  }
+  $effect(() => {
+    void view; // a switch in Settings shows up when the user comes back
+    void loadAccounts();
+  });
 
   // The central keymap (U5), attached to window on mount; screens register
   // their bindings on it. The inbox store loads through the Api wrapper only.
@@ -571,6 +591,8 @@
       ghDetail={ghPanel({ phase: ghPhase, result: gh, formatTime }).title}
       orgs={(orgs ?? []).map((o) => ({ login: o.login, enabled: o.enabled }))}
       folders={wizardFolders}
+      {accounts}
+      onaccount={switchAccount}
       syncDone={lastFinished !== null}
       syncDetail={syncRunView(run, formatTime).headline}
       syncProgress={run.phase === "syncing" && run.total ? { done: run.done, total: run.total } : null}
@@ -646,6 +668,7 @@
       {online}
       {rateLimited}
       inbox={scopedInbox}
+      {accounts}
       {keymap}
       {now}
       bucketView={inboxBucketView}

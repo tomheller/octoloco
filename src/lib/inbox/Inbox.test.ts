@@ -498,6 +498,55 @@ describe("search suggestions in the inbox", () => {
     expect(opts.map((o) => o.textContent)).toEqual([expect.stringContaining("priyar")]);
     await fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(screen.getByTestId("filter-pill").textContent).toContain("priyar"));
-    expect(screen.getByTestId("search-count").textContent).toContain("results");
+    // The filter now narrows the list: the count is of the rows that match.
+    expect(screen.getByTestId("search-count").textContent).toMatch(/^\d+ results? · searched locally/);
+  });
+});
+
+describe("multiple accounts in the inbox", () => {
+  function twoAccounts() {
+    const api = mockApi();
+    api.accounts = [
+      { login: "tom", active: true, enabled: false, signed_in: true, orgs: ["acme"] },
+      { login: "tom-work", active: false, enabled: true, signed_in: true, orgs: ["corp"] },
+    ];
+    api.inbox = {
+      rows: {
+        NeedsMe: [inboxRow({ node_id: "A", repo_full_name: "acme/web", title: "Personal PR" }), inboxRow({ node_id: "B", repo_full_name: "corp/api", title: "Work PR" })],
+        Pinned: [],
+        Waiting: [],
+        Done: [],
+      },
+      tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 },
+    };
+    return api;
+  }
+
+  it("marks each row with its account, and account: narrows the list", async () => {
+    render(App, { api: twoAccounts() });
+    await waitFor(() => expect(screen.getAllByTestId("row-account").map((e) => e.textContent).sort()).toEqual(["tom", "tom-work"]));
+    await fireEvent.keyDown(window, { key: "/" });
+    const input = (await screen.findByTestId("search-input")) as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "account:tom-work" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.getAllByTestId("row-title").map((e) => e.textContent)).toEqual(["Work PR"]));
+    expect(screen.getByTestId("search-count").textContent).toContain("1 result");
+  });
+
+  it("account: is suggested only with two accounts", async () => {
+    render(App, { api: twoAccounts() });
+    await waitFor(() => expect(screen.getAllByTestId("row-account").length).toBe(2));
+    await fireEvent.keyDown(window, { key: "/" });
+    const input = (await screen.findByTestId("search-input")) as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "acc" } });
+    expect((await screen.findAllByTestId("search-suggestion")).map((o) => o.textContent)).toEqual([expect.stringContaining("account:")]);
+  });
+
+  it("with one account there is no marker", async () => {
+    const api = twoAccounts();
+    api.accounts = [api.accounts[0]];
+    render(App, { api });
+    await waitFor(() => expect(screen.getAllByTestId("row-title").length).toBe(2));
+    expect(screen.queryByTestId("row-account")).toBeNull();
   });
 });

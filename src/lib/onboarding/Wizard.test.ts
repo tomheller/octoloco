@@ -120,3 +120,29 @@ describe("wizard clone failures", () => {
     expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
   });
 });
+
+describe("wizard accounts", () => {
+  const two = [
+    { login: "tom", active: true, enabled: false, signed_in: true, orgs: ["acme"] },
+    { login: "tom-work", active: false, enabled: false, signed_in: true, orgs: ["corp"] },
+  ];
+  it("with two accounts the orgs step offers a switch for the extra one and labels each org's owner", async () => {
+    const { fireEvent, render, screen } = await import("@testing-library/svelte");
+    const W = (await import("./Wizard.svelte")).default;
+    const got: Array<[string, boolean]> = [];
+    render(W, { ghOk: true, accounts: two, orgs: [{ login: "acme", enabled: true }, { login: "corp", enabled: false }], onaccount: (l: string, on: boolean) => got.push([l, on]) });
+    await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByTestId("wizard-accounts").textContent).toContain("always on");
+    expect(screen.getAllByTestId("org-account").map((e) => e.textContent)).toEqual(["tom", "tom-work"]);
+    await fireEvent.click(screen.getByRole("checkbox", { name: /Sync tom-work/ }));
+    expect(got).toEqual([["tom-work", true]]);
+  });
+  it("with one account nothing about accounts shows", async () => {
+    const { fireEvent, render, screen } = await import("@testing-library/svelte");
+    const W = (await import("./Wizard.svelte")).default;
+    render(W, { ghOk: true, accounts: [two[0]], orgs: [{ login: "acme", enabled: true }] });
+    await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.queryByTestId("wizard-accounts")).toBeNull();
+    expect(screen.queryByTestId("org-account")).toBeNull();
+  });
+});

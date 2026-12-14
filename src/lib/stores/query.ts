@@ -1,5 +1,5 @@
 // Search query store (U14; #90): the search box text parsed into filter
-// chips for repo, org, label, author, reason, age and stale, plus free text.
+// chips for repo, org, account, label, author, reason, age and stale, plus free text.
 //
 //   repo:acme/api  org:acme  label:"needs review"  author:tosca
 //   reason:ci-failing  age:>3d  age:<12h  is:stale  stale:false  fix login
@@ -42,6 +42,8 @@ export interface QueryFilters {
   text: string;
   repo: string[];
   org: string[];
+  /** The gh account that owns the PR's org. */
+  account: string[];
   label: string[];
   author: string[];
   reason: ReasonCode[];
@@ -52,7 +54,7 @@ export interface QueryFilters {
   invalid: string[];
 }
 
-export type ChipKey = "repo" | "org" | "label" | "author" | "reason" | "age" | "stale";
+export type ChipKey = "repo" | "org" | "account" | "label" | "author" | "reason" | "age" | "stale";
 
 export interface Chip {
   key: ChipKey;
@@ -70,10 +72,10 @@ const REPO_NAME = /^[A-Za-z0-9._-]{1,100}$/;
 const AGE = /^(>=|<=|>|<)?(\d{1,5})(h|d|w)$/i;
 const UNIT_HOURS = { h: 1, d: 24, w: 168 } as const;
 const MAX_AGE_HOURS = 24 * 365 * 20;
-const BARE_KEY = /^(repo|org|label|author|reason|age|stale):$/i;
+const BARE_KEY = /^(repo|org|account|label|author|reason|age|stale):$/i;
 
 export function emptyFilters(): QueryFilters {
-  return { text: "", repo: [], org: [], label: [], author: [], reason: [], age: null, stale: null, invalid: [] };
+  return { text: "", repo: [], org: [], account: [], label: [], author: [], reason: [], age: null, stale: null, invalid: [] };
 }
 
 export interface Token {
@@ -165,6 +167,7 @@ export function parseQuery(input: unknown): QueryFilters {
           break;
         }
         case "org":
+        case "account":
         case "author": {
           const l = parseLogin(t.value);
           if (l) pushUnique(f[t.key], l);
@@ -229,7 +232,7 @@ function reasonValue(r: ReasonCode): string {
 export function chips(f: unknown): Chip[] {
   const ff = normalize(f) ?? emptyFilters();
   const out: Chip[] = [];
-  for (const key of ["repo", "org", "label", "author"] as const) {
+  for (const key of ["repo", "org", "account", "label", "author"] as const) {
     for (const v of ff[key]) out.push({ key, value: v, label: `${key}: ${v}` });
   }
   for (const r of ff.reason) out.push({ key: "reason", value: reasonValue(r), label: `reason: ${r.toLowerCase().replace(/_/g, " ")}` });
@@ -277,6 +280,7 @@ export function normalize(v: unknown): QueryFilters | null {
     text: typeof v.text === "string" ? parseQuery(v.text).text : "",
     repo: list(v.repo, parseRepo),
     org: list(v.org, parseLogin),
+    account: list(v.account, parseLogin),
     label: list(v.label, parseLabel),
     author: list(v.author, parseLogin),
     reason: list(v.reason, parseReason),
@@ -384,6 +388,7 @@ export function createQueryStore(initialText: unknown = ""): QueryStore {
         ...f,
         repo: [...f.repo, ...one.repo],
         org: [...f.org, ...one.org],
+        account: [...f.account, ...one.account],
         label: [...f.label, ...one.label],
         author: [...f.author, ...one.author],
         reason: [...f.reason, ...one.reason],
@@ -402,6 +407,7 @@ export function createQueryStore(initialText: unknown = ""): QueryStore {
         ...f,
         repo: key === "repo" ? drop(f.repo, parseRepo) : f.repo,
         org: key === "org" ? drop(f.org, parseLogin) : f.org,
+        account: key === "account" ? drop(f.account, parseLogin) : f.account,
         label: key === "label" ? drop(f.label, parseLabel) : f.label,
         author: key === "author" ? drop(f.author, parseLogin) : f.author,
         reason: key === "reason" ? drop(f.reason, parseReason) : f.reason,
@@ -418,4 +424,47 @@ export function createQueryStore(initialText: unknown = ""): QueryStore {
       return true;
     },
   };
+}
+
+/** The row fields a search can match. */
+export interface SearchRow {
+  repo_full_name: string;
+  number: number;
+  title: string;
+  author_login: string | null;
+  reason: string;
+  is_stale: boolean;
+  remote_updated_at: string;
+  labels?: string[];
+}
+
+/**
+ * True when a row passes the filters. Values of one key are alternatives
+ * (OR); different keys all have to hold (AND). `accountOf` names the gh
+ * account that owns an org (null when unknown, which never matches).
+ */
+export function matchesFilters(row: SearchRow, f: QueryFilters, accountOf: (org: string) => string | null, nowMs: number): boolean {
+  const lc = (x: string) => x.toLowerCase();
+  const any = (wanted: string[], have: string | null | undefined) => wanted.length === 0 || (have != null && wanted.some((w) => lc(w) === lc(have)));
+  const org = row.repo_full_name.split("/")[0] ?? "";
+  if (!any(f.repo, row.repo_full_name)) return false;
+  if (!any(f.org, org)) return false;
+  if (!any(f.account, accountOf(org))) return false;
+  if (!any(f.author, row.author_login)) return false;
+  if (f.label.length && !f.label.some((l) => (row.labels ?? []).some((x) => lc(x) === lc(l)))) return false;
+  if (f.reason.length && !f.reason.includes(row.reason as ReasonCode)) return false;
+  if (f.stale !== null && row.is_stale !== f.stale) return false;
+  if (f.age) {
+    const t = Date.parse(row.remote_updated_at);
+    if (!Number.isFinite(t)) return false;
+    const hours = (nowMs - t) / 3_600_000;
+    const { op, hours: h } = f.age;
+    const ok = op === ">" ? hours > h : op === ">=" ? hours >= h : op === "<" ? hours < h : hours <= h;
+    if (!ok) return false;
+  }
+  if (f.text) {
+    const hay = lc(`${row.title} ${row.repo_full_name}#${row.number} ${row.author_login ?? ""}`);
+    if (!f.text.split(" ").every((w) => hay.includes(lc(w)))) return false;
+  }
+  return true;
 }
