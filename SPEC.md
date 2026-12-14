@@ -58,6 +58,9 @@ Write each requirement as one row under its section, in this format. The fence k
 - S14 [approved, must] One transaction covers each PR batch; `pr_derived` is recomputed after each sync transaction. | gate: src-tauri/src/sync/tx_tests.rs
 - S15 [approved, aim] Repos with `is_ignored = 1` are excluded; huge orgs get `-repo:org/x` qualifiers from the ignore list. | gate: src-tauri/src/sync/discovery_tests.rs
 - S16 [approved, aim] Discovery excludes ignored repos and injects `-repo:` qualifiers; users toggle ignore per-repo in the Workspaces view. | gate: src-tauri/src/sync/discovery_tests.rs | serves: S15, U32
+- S18 [approved, must] Extra gh accounts are opt-in: only gh's active account syncs until another is enabled in Settings; an org belongs to exactly one account (the first to list it, changeable), and turning an account off turns its orgs off. | gate: src-tauri/src/commands/accounts.rs | serves: S5
+- S19 [approved, must] Each sync step runs as the account that owns the data: an enabled extra account's orgs, PR detail, closure sweep, org list, repo catalog and clone use that account's token, read with `gh auth token --user` on demand and kept in memory only (never stored, logged, or on a command line); an account whose token cannot be read is skipped, never run as another account. | gate: src-tauri/src/commands/routing_tests.rs | serves: S18
+- S20 [approved, must] Each PR is judged (reasons, buckets, resurfacing, notifications) with its owning account's login as "me" when that account is an enabled extra, else the single `me`. | gate: src-tauri/src/db/multi_account_tests.rs | serves: S18
 - S17 [approved, must] A repo catalog pass stores every repo of each enabled org (not only repos with open PRs), best effort and at most every six hours; it never fails PR sync. | gate: src-tauri/src/commands/repo_catalog.rs | serves: W12
 
 ## I · Inbox

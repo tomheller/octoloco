@@ -26,6 +26,7 @@ import {
   type StoredGhStatus_Serialize,
   type Org,
   type PrDetailView_Serialize,
+  type AccountInfo,
   type OrgsError,
   type SavedFilterError,
   type SavedFilterRow,
@@ -68,6 +69,9 @@ export interface Api {
   /** Starts one sync now; refusals are outcomes, not errors. */
   refresh(): Promise<Result<TriggerOutcome, never>>;
   /** Stored orgs, from the local database only. */
+  listAccounts(): Promise<Result<AccountInfo[], OrgsError>>;
+  setAccountEnabled(login: string, enabled: boolean): Promise<Result<null, OrgsError>>;
+  setOrgAccount(org: string, account: string): Promise<Result<null, OrgsError>>;
   listOrgs(): Promise<Result<Org[], OrgsError>>;
   /**
    * Starts fetching the viewer's orgs through gh in the background and
@@ -243,6 +247,9 @@ export const tauriApi: Api = {
   getGhStatus: () => call(() => commands.getGhStatus(), GH_STATUS_CODES),
   refreshGhStatus: () => call(async () => (await commands.refreshGhStatus(), null), [] as never[]),
   refresh: () => call(() => commands.refresh(), [] as never[]),
+  listAccounts: () => call(() => commands.listAccounts(), ORGS_CODES),
+  setAccountEnabled: (login, enabled) => call(async () => (await commands.setAccountEnabled(login, enabled), null), ORGS_CODES),
+  setOrgAccount: (org, account) => call(async () => (await commands.setOrgAccount(org, account), null), ORGS_CODES),
   listOrgs: () => call(() => commands.listOrgs(), ORGS_CODES),
   refreshOrgs: () => call(() => commands.refreshOrgs(), ORGS_CODES),
   setOrgEnabled: (login, enabled) => call(() => commands.setOrgEnabled(login, enabled), ORGS_CODES),

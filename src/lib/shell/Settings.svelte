@@ -7,6 +7,7 @@
   import { commands, type ConfiguredCommand, type SettingsView } from "../bindings";
   import { ghPanel, type GhPhase } from "../status/ghPanel";
   import type { GhResultIn } from "../status/pill";
+  import Accounts from "./Accounts.svelte";
   import NotifySettings from "./NotifySettings.svelte";
   import { createThemeSettings, THEME_OPTIONS } from "../themeSettings";
 
@@ -238,6 +239,8 @@
       {/if}
     </div>
   </form>
+
+  <Accounts {api} />
 
   <div class="card" id="settings-github">
   <h2>GitHub</h2>

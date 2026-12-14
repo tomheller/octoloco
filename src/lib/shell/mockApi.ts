@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError } from "../bindings";
+import type { AccountInfo, RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -133,6 +133,9 @@ export interface MockApi extends Api {
   listOrgsImpl: () => Promise<OrgsR>;
   refreshOrgsImpl: () => Promise<OrgsR>;
   setOrgEnabledImpl: (login: string, enabled: boolean) => Promise<SetR>;
+  /** The mock's signed-in accounts. */
+  accounts: AccountInfo[];
+  accountCalls: Array<["enable" | "disable", string] | ["org", string, string]>;
   /** The mock's workspace repos with their stored mute, as list_workspace_repos reads them. */
   workspaceRepos: WorkspaceRepo[];
   /** Repos by workspace id; a workspace not listed here gets workspaceRepos. */
@@ -393,6 +396,8 @@ export function mockApi(
       }
       return { ok: m.db.map((o) => ({ ...o })) };
     },
+    accounts: [],
+    accountCalls: [],
     setOrgEnabledImpl: async (login, enabled) => {
       const hit = m.db.filter((o) => o.login.toLowerCase() === login.toLowerCase());
       if (hit.length === 0) return { error: "UnknownOrg" as OrgsError };
@@ -431,6 +436,22 @@ export function mockApi(
     },
     emitGhStatus: (s) => [...ghCbs].forEach((cb) => cb(s)),
     emitOrgsRefreshed: (r) => [...orgsCbs].forEach((cb) => cb(r)),
+    async listAccounts() {
+      return { ok: m.accounts.map((a) => ({ ...a })) };
+    },
+    async setAccountEnabled(login, enabled) {
+      m.accountCalls.push([enabled ? "enable" : "disable", login]);
+      const a = m.accounts.find((x) => x.login === login);
+      if (!a) return { error: "NotAuthenticated" };
+      a.enabled = enabled;
+      return { ok: null };
+    },
+    async setOrgAccount(org, account) {
+      m.accountCalls.push(["org", org, account]);
+      for (const a of m.accounts) a.orgs = a.orgs.filter((o) => o !== org);
+      m.accounts.find((x) => x.login === account)?.orgs.push(org);
+      return { ok: null };
+    },
     async setOrgEnabled(login, enabled) {
       m.calls.setOrgEnabled.push([login, enabled]);
       return m.setOrgEnabledImpl(login, enabled);
