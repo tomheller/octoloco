@@ -1,3 +1,9 @@
+/* Variable fonts are bundled (main.ts); the token names stay the fallbacks. */
+:root {
+  --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+}
+
 /* Global base. Colours come only from design/tokens.css variables. */
 html,
 body {
@@ -6,4 +12,42 @@ body {
   background: var(--bg);
   color: var(--text);
   font: var(--t-body);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Mono is for repo#num, SHAs, paths, sizes and kbd: tabular numerals. */
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* One focus ring for every keyboard-focusable control (--needs doubles as the focus ring). */
+:focus-visible {
+  outline: 2px solid var(--needs);
+  outline-offset: 1px;
+}
+
+/* Reduced motion: opacity-only transitions (DESIGN.md "Responsive"). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-property: opacity !important;
+  }
 }
