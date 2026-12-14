@@ -2,7 +2,7 @@
 
 Our house rules for agentic development.
 
-Inherits Pullboard standard doctrine version 1.
+
 
 ## W · Writing
 

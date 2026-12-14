@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pullboard gate for Octoloco. Tolerant of the pre-scaffold state.
+# Gate for Octoloco (run by CI). Tolerant of the pre-scaffold state.
 set -euo pipefail
 
 # Runner jobs get a private HOME and a minimal PATH, but rustup and cargo keep
