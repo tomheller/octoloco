@@ -83,6 +83,7 @@
 
 {#if blocked}
   <div class="banner" role="alert" data-testid="blocked-banner">
+    <Icon name="warn" size={16} />
     {#if blockedBySignIn}
       <span>Sign in to GitHub to sync.</span>
     {/if}
@@ -225,19 +226,24 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--s-3);
-    padding: 6px var(--s-4);
+    gap: var(--s-2) var(--s-3);
+    padding: 10px var(--s-4);
     background: var(--attn-bg);
     color: var(--attn-fg);
-    font: var(--t-chip);
+    font: var(--t-body);
+    font-weight: 500;
     border-bottom: 1px solid var(--border);
   }
   .banner button {
-    font: inherit;
-    color: inherit;
-    text-decoration: underline;
-    background: transparent;
-    border: 0;
+    margin-left: auto;
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid currentColor;
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--attn-fg);
+    font: var(--t-chip);
+    font-weight: 600;
     cursor: pointer;
   }
   .avatar {

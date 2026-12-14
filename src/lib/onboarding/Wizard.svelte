@@ -68,6 +68,13 @@
     <h3>{current.title}</h3>
     {#if current.id === "gh"}
       <p data-testid="gh-detail">{ghDetail}</p>
+      {#if !ghOk}
+        <div class="tip">
+          <span class="tip-h"><Icon name="warn" size={14} />If not signed in</span>
+          <code class="cmd">gh auth login</code>
+          <span class="tip-b">Run it in a terminal, then check again.</span>
+        </div>
+      {/if}
       <button type="button" onclick={onrecheck}>Check again</button>
     {:else if current.id === "orgs"}
       <ul>
@@ -135,5 +142,9 @@
   .nav { display: flex; justify-content: space-between; gap: var(--s-2); }
   .nav button:only-child { margin-left: auto; }
   .nav button { align-self: auto; }
+  .tip { padding: 12px; border-radius: 10px; background: var(--attn-bg); display: flex; flex-direction: column; gap: 8px; }
+  .tip-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--attn-fg); }
+  .tip .cmd { display: block; padding: 6px 8px; border-radius: var(--r-sm); background: var(--surface); }
+  .tip-b { font-size: 12px; color: var(--text-2); }
   .primary { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 600; }
 </style>

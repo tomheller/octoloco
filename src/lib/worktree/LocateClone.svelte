@@ -73,3 +73,16 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  .locate-clone { display: flex; flex-direction: column; gap: var(--s-2); font: var(--t-body); color: var(--text); }
+  button { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text-2); font: var(--t-chip); font-weight: 500; cursor: pointer; align-self: flex-start; }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  #worktree-reason { margin: 0; color: var(--text-2); font-size: 12px; }
+  .banner { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-pop, none); }
+  .banner p { margin: 0; color: var(--text-2); }
+  code { display: block; margin-top: var(--s-1); padding: 6px 8px; border-radius: var(--r-sm); background: var(--bg); font: var(--t-mono); color: var(--text); }
+  input { height: 32px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-mono); }
+  .banner button { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 600; }
+  [role="alert"] { margin: 0; color: var(--fail-fg); }
+</style>

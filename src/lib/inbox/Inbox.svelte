@@ -798,6 +798,9 @@
     background: var(--attn-bg);
     color: var(--attn-fg);
   }
+  .banner strong {
+    font-weight: 600;
+  }
   .banner .body,
   .zero-state .body {
     display: block;
