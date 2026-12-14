@@ -15,6 +15,7 @@
   import type { WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
   import { planFor, type OpenPlan } from "./lib/worktree/openFlow";
+  import OrgFailures from "./lib/status/OrgFailures.svelte";
   import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
   import { firstRunDone, markFirstRunDone } from "./lib/onboarding/firstRun";
   import { commands } from "./lib/bindings";
@@ -522,6 +523,7 @@
       folders={wizardFolders}
       syncDone={lastFinished !== null}
       syncDetail={syncRunView(run, formatTime).headline}
+      syncProgress={run.phase === "syncing" && run.total ? { done: run.done, total: run.total } : null}
       onrecheck={() => loadStatus().catch(() => {})}
       ontoggleorg={toggleOrg}
       onscan={scanForWizard}
@@ -574,6 +576,10 @@
     {/key}
     {#if scopeError}<p role="alert">{scopeError}</p>{/if}
   {:else}
+    <OrgFailures
+      orgs={lastFinished?.result?.orgs ?? []}
+      onretry={() => void api.refresh().catch(() => {})}
+    />
     <Inbox
       bind:this={inboxScreen}
       muted={mutedRepos}

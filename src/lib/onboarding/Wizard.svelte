@@ -14,6 +14,7 @@
     folders = [],
     syncDone = false,
     syncDetail = "Waiting for an enabled org",
+    syncProgress = null,
     onrecheck = () => {},
     ontoggleorg = () => {},
     onscan = () => {},
@@ -27,6 +28,8 @@
     folders?: CloneFolder[];
     syncDone?: boolean;
     syncDetail?: string;
+    /** Orgs finished of orgs in the running first sync; null when none is running. */
+    syncProgress?: { done: number; total: number } | null;
     onrecheck?: () => void;
     ontoggleorg?: (login: string, on: boolean) => void;
     onscan?: () => void;
@@ -100,6 +103,13 @@
       {/if}
     {:else}
       <p data-testid="sync-detail">{syncDetail}</p>
+      {#if syncProgress}
+        {@const pct = Math.min(100, Math.round((syncProgress.done / Math.max(1, syncProgress.total)) * 100))}
+        <div class="prog">
+          <span class="prog-h"><span>Caching open pull requests</span><b>{pct}%</b></span>
+          <span class="bar" role="progressbar" aria-label="First sync" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100"><span style="width: {pct}%"></span></span>
+        </div>
+      {/if}
       <button type="button" onclick={onsync}>Start sync</button>
     {/if}
   </div>
@@ -146,5 +156,10 @@
   .tip-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--attn-fg); }
   .tip .cmd { display: block; padding: 6px 8px; border-radius: var(--r-sm); background: var(--surface); }
   .tip-b { font-size: 12px; color: var(--text-2); }
+  .prog { display: flex; flex-direction: column; gap: 6px; }
+  .prog-h { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); }
+  .prog-h b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bar { display: block; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--primary); }
   .primary { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 600; }
 </style>

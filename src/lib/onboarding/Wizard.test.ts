@@ -49,3 +49,13 @@ describe("U7: first-run wizard", () => {
     expect(finished).toBe(1);
   });
 });
+
+describe("first sync progress", () => {
+  it("shows a progress bar from the running sync's counts", async () => {
+    const { fireEvent, render, screen } = await import("@testing-library/svelte");
+    const W = (await import("./Wizard.svelte")).default;
+    render(W, { ghOk: true, orgs: [{ login: "acme", enabled: true }], syncProgress: { done: 1, total: 4 } });
+    for (let i = 0; i < 3; i++) await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("progressbar", { name: "First sync" }).getAttribute("aria-valuenow")).toBe("25");
+  });
+});
