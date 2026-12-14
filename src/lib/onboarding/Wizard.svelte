@@ -15,6 +15,11 @@
     syncDone = false,
     syncDetail = "Waiting for an enabled org",
     syncProgress = null,
+    codeRoot = "~/code",
+    pendingClones = 0,
+    cloneProgress = null,
+    onroot = () => {},
+    onclonepending = () => {},
     onrecheck = () => {},
     ontoggleorg = () => {},
     onscan = () => {},
@@ -30,6 +35,14 @@
     syncDetail?: string;
     /** Orgs finished of orgs in the running first sync; null when none is running. */
     syncProgress?: { done: number; total: number } | null;
+    /** Where clones go: <code root>/<org>/<repo>. */
+    codeRoot?: string;
+    /** After the first sync: repos with open PRs that are not cloned yet. */
+    pendingClones?: number;
+    /** Clones finished of clones started, while "Clone them" runs. */
+    cloneProgress?: { done: number; total: number } | null;
+    onroot?: (root: string) => void;
+    onclonepending?: () => void;
     onrecheck?: () => void;
     ontoggleorg?: (login: string, on: boolean) => void;
     onscan?: () => void;
@@ -91,6 +104,10 @@
         {/each}
       </ul>
     {:else if current.id === "clones"}
+      <label class="root">Code root
+        <input type="text" value={codeRoot} onchange={(e) => onroot(e.currentTarget.value.trim())} aria-describedby="wiz-root-hint" />
+      </label>
+      <p id="wiz-root-hint" class="hint" data-testid="wizard-root-hint">New clones go to {codeRoot}/&lt;org&gt;/&lt;repo&gt;; worktrees go next to each clone in &lt;repo&gt;.worktrees.</p>
       <button type="button" onclick={onscan}>Scan clone folders</button>
       {#if folders.length === 0}
         <p>No folders scanned yet.</p>
@@ -111,6 +128,16 @@
         </div>
       {/if}
       <button type="button" onclick={onsync}>Start sync</button>
+      {#if syncDone && (pendingClones > 0 || cloneProgress)}
+        <div class="clones" data-testid="wizard-clones">
+          {#if cloneProgress}
+            <span>Cloned {cloneProgress.done} of {cloneProgress.total}…</span>
+          {:else}
+            <span>{pendingClones} repo{pendingClones === 1 ? "" : "s"} with open PRs {pendingClones === 1 ? "is" : "are"} not cloned yet.</span>
+            <button type="button" data-testid="wizard-clone-them" onclick={onclonepending}>Clone {pendingClones === 1 ? "it" : "them"}</button>
+          {/if}
+        </div>
+      {/if}
     {/if}
   </div>
 
@@ -161,5 +188,9 @@
   .prog-h b { font-weight: 600; font-variant-numeric: tabular-nums; }
   .bar { display: block; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--primary); }
+  .root { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .root input { height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border-2); font-family: var(--font-mono); font-size: 12px; color: var(--text); background: var(--surface); }
+  .hint { font-size: 12px; color: var(--muted); }
+  .clones { display: flex; align-items: center; gap: var(--s-3); padding: 10px 12px; border-radius: 10px; background: var(--needs-bg); color: var(--needs-fg); font-size: 12.5px; }
   .primary { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 600; }
 </style>

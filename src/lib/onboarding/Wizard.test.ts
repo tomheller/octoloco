@@ -59,3 +59,37 @@ describe("first sync progress", () => {
     expect(screen.getByRole("progressbar", { name: "First sync" }).getAttribute("aria-valuenow")).toBe("25");
   });
 });
+
+describe("wizard code root and clones", () => {
+  it("the clones step shows the code root and saves an edited one", async () => {
+    const { fireEvent, render, screen } = await import("@testing-library/svelte");
+    const W = (await import("./Wizard.svelte")).default;
+    const saved: string[] = [];
+    render(W, { ghOk: true, orgs: [{ login: "acme", enabled: true }], codeRoot: "~/code", onroot: (r: string) => saved.push(r) });
+    for (let i = 0; i < 2; i++) await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByTestId("wizard-root-hint").textContent).toContain("~/code/<org>/<repo>");
+    await fireEvent.change(screen.getByLabelText("Code root"), { target: { value: " /src " } });
+    expect(saved).toEqual(["/src"]);
+  });
+
+  it("after the first sync it offers to clone the repos with open PRs, and shows progress", async () => {
+    const { fireEvent, render, screen } = await import("@testing-library/svelte");
+    const W = (await import("./Wizard.svelte")).default;
+    let cloned = 0;
+    const { rerender } = render(W, { ghOk: true, orgs: [{ login: "acme", enabled: true }], syncDone: true, pendingClones: 3, onclonepending: () => cloned++ });
+    for (let i = 0; i < 3; i++) await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByTestId("wizard-clones").textContent).toContain("3 repos with open PRs are not cloned yet");
+    await fireEvent.click(screen.getByTestId("wizard-clone-them"));
+    expect(cloned).toBe(1);
+    await rerender({ cloneProgress: { done: 1, total: 3 } });
+    expect(screen.getByTestId("wizard-clones").textContent).toContain("Cloned 1 of 3");
+  });
+
+  it("nothing to clone: no clone prompt", async () => {
+    const { fireEvent, render, screen } = await import("@testing-library/svelte");
+    const W = (await import("./Wizard.svelte")).default;
+    render(W, { ghOk: true, orgs: [{ login: "acme", enabled: true }], syncDone: true, pendingClones: 0 });
+    for (let i = 0; i < 3; i++) await fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.queryByTestId("wizard-clones")).toBeNull();
+  });
+});

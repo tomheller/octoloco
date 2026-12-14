@@ -103,6 +103,37 @@
     wizardDone = true;
     view = "inbox";
   }
+  let wizardRoot = $state("~/code");
+  let wizardPending = $state(0);
+  let wizardCloning = $state<{ done: number; total: number } | null>(null);
+  async function loadWizardClones() {
+    const [st, rp] = await Promise.all([api.getSettings(), api.listRepos()]);
+    if ("ok" in st) wizardRoot = st.ok.worktree_root;
+    if ("ok" in rp) wizardPending = rp.ok.filter((r) => !r.local_path && !r.is_archived && r.open_prs > 0).length;
+  }
+  async function saveWizardRoot(root: string) {
+    if (!root) return;
+    const st = await api.getSettings();
+    if (!("ok" in st)) return;
+    const r = await api.setSettings({ ...st.ok, worktree_root: root });
+    if ("ok" in r) wizardRoot = root;
+  }
+  async function clonePending() {
+    const rp = await api.listRepos();
+    if (!("ok" in rp)) return;
+    const todo = rp.ok.filter((r) => !r.local_path && !r.is_archived && r.open_prs > 0);
+    wizardCloning = { done: 0, total: todo.length };
+    for (const r of todo) {
+      await api.cloneRepo(r.repo_id);
+      wizardCloning = { done: (wizardCloning?.done ?? 0) + 1, total: todo.length };
+    }
+    wizardCloning = null;
+    await loadWizardClones();
+  }
+  $effect(() => {
+    void lastFinished; // after the first sync the catalog has repos to clone
+    if (showWizard) void loadWizardClones();
+  });
   async function scanForWizard() {
     try {
       const r = await scanClones();
@@ -527,6 +558,11 @@
       syncDone={lastFinished !== null}
       syncDetail={syncRunView(run, formatTime).headline}
       syncProgress={run.phase === "syncing" && run.total ? { done: run.done, total: run.total } : null}
+      codeRoot={wizardRoot}
+      pendingClones={wizardPending}
+      cloneProgress={wizardCloning}
+      onroot={(r) => void saveWizardRoot(r)}
+      onclonepending={() => void clonePending()}
       onrecheck={() => loadStatus().catch(() => {})}
       ontoggleorg={toggleOrg}
       onscan={scanForWizard}
