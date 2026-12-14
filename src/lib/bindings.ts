@@ -113,8 +113,11 @@ export const commands = {
 	/**  Opens worktree `path` in the configured editor or terminal. */
 	launchWorktree: (path: string, target: ConfiguredCommand, options?: InvokeOptions) => __TAURI_INVOKE<null>("launch_worktree", { path, target }, options),
 	listRepos: (options?: InvokeOptions) => __TAURI_INVOKE<RepoInfo_Serialize[]>("list_repos", undefined, options),
-	/**  Clones a repo into the code root, emitting `repos://clone`. */
-	cloneRepo: (repoId: number, options?: InvokeOptions) => __TAURI_INVOKE<string>("clone_repo", { repoId }, options),
+	/**
+	 *  Clones a repo into the code root, emitting `repos://clone`. `ssh` clones
+	 *  over `git@github.com:` instead of https, for people who sign in with a key.
+	 */
+	cloneRepo: (repoId: number, ssh: boolean, options?: InvokeOptions) => __TAURI_INVOKE<string>("clone_repo", { repoId, ssh }, options),
 	/**  Cancels the clone in flight for `repo_id`; no-op when none. */
 	cancelCloneRepo: (repoId: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_clone_repo", { repoId }, options),
 };
@@ -679,8 +682,16 @@ export type RepoCommandError = "UnknownRepo" |
 "InvalidRoot" | 
 /**  The repo is already cloned, or something else is at the target. */
 "Exists" | "Cancelled" | "GitMissing" | 
-/**  git could not clone it (private, no credentials, offline). */
-"CloneFailed" | "Database";
+/**  git could not clone it for a reason it did not make clear. */
+"CloneFailed" | 
+/**  git has no usable credentials for GitHub. */
+"CloneAuth" | 
+/**  The repo does not exist or this account cannot see it. */
+"CloneNotFound" | 
+/**  GitHub could not be reached. */
+"CloneNetwork" | 
+/**  The disk is full. */
+"CloneDisk" | "Database";
 
 /**  Why the command failed; never includes a supplied value. */
 export type RepoIgnoreError = "UnknownRepo" | "Database";

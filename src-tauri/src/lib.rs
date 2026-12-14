@@ -149,6 +149,8 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
     let db = Arc::new(db::Db::open(&dir.join("octoloco.db"))?);
+    // A crash mid-clone leaves a partial folder; remove it.
+    commands::repos::clean_partial_clones(&db);
     // Tray (native menu): first model now, refreshed after every sync.
     let tray = commands::tray::start_tray(app, &db)?;
     app.manage(commands::tray::TrayHandle {

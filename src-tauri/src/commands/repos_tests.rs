@@ -160,7 +160,7 @@ fn a_cancelled_or_failed_clone_leaves_no_folder_and_no_mapping() {
         |_| "/no/such/repo".into(),
         |_| {},
     );
-    assert_eq!(failed, Err(RepoCommandError::CloneFailed));
+    assert_eq!(failed, Err(RepoCommandError::CloneNotFound));
     assert!(!t.root.join("acme").join("api").exists());
     assert_eq!(list_repos_with(&t.db).unwrap()[0].local_path, None);
 }

@@ -24,6 +24,90 @@ pub enum CloneError {
     Path,
     #[error("git clone failed")]
     Failed,
+    /// No credentials for GitHub, or they were refused.
+    #[error("git has no usable credentials")]
+    Auth,
+    /// The repo does not exist or the account cannot see it.
+    #[error("the repo was not found or is not accessible")]
+    NotFound,
+    /// GitHub could not be reached.
+    #[error("GitHub could not be reached")]
+    Network,
+    /// The disk is full.
+    #[error("no space left on the disk")]
+    Disk,
+}
+
+/// Reads git's last error lines into a reason; `Failed` when none matches.
+/// Order matters: a full disk and missing credentials are stated plainly by
+/// git, while "unable to access" alone is only a network failure.
+pub fn classify(stderr: &str) -> CloneError {
+    let t = stderr.to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| t.contains(n));
+    if has(&["no space left"]) {
+        CloneError::Disk
+    } else if has(&[
+        "authentication failed",
+        "could not read username",
+        "could not read password",
+        "terminal prompts disabled",
+        "permission denied (publickey)",
+        "invalid username or password",
+        "error: 401",
+    ]) {
+        CloneError::Auth
+    } else if has(&[
+        "repository not found",
+        "does not exist",
+        "error: 403",
+        "error: 404",
+        "access denied",
+    ]) {
+        CloneError::NotFound
+    } else if has(&[
+        "could not resolve host",
+        "unable to access",
+        "timed out",
+        "connection refused",
+        "network is unreachable",
+        "early eof",
+        "failed to connect",
+    ]) {
+        CloneError::Network
+    } else {
+        CloneError::Failed
+    }
+}
+
+/// The sibling folder a clone is made in before it is renamed into place, so
+/// the real path is only ever absent or complete, even after a crash.
+pub const PARTIAL_SUFFIX: &str = ".octoloco-partial";
+
+fn partial_of(target: &Path) -> Option<std::path::PathBuf> {
+    let name = target.file_name()?.to_str()?;
+    Some(target.with_file_name(format!("{name}{PARTIAL_SUFFIX}")))
+}
+
+/// Removes leftover partial clones (an app crash mid-clone) under `root`'s
+/// org folders. Only folders ending in [`PARTIAL_SUFFIX`] are touched.
+pub fn clean_partials(root: &Path) -> usize {
+    let mut n = 0;
+    let Ok(orgs) = std::fs::read_dir(root) else {
+        return 0;
+    };
+    for org in orgs.flatten() {
+        let Ok(entries) = std::fs::read_dir(org.path()) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            if e.file_name().to_string_lossy().ends_with(PARTIAL_SUFFIX)
+                && std::fs::remove_dir_all(e.path()).is_ok()
+            {
+                n += 1;
+            }
+        }
+    }
+    n
 }
 
 /// Clones `url` into `target` (which must not exist; its parent is created),
@@ -40,6 +124,9 @@ pub fn clone_streaming(
     }
     let parent = target.parent().ok_or(CloneError::Path)?;
     std::fs::create_dir_all(parent).map_err(|_| CloneError::Path)?;
+    let partial = partial_of(target).ok_or(CloneError::Path)?;
+    // A leftover from a crashed clone is ours to remove.
+    let _ = std::fs::remove_dir_all(&partial);
     let mut cmd = git.command(
         parent,
         &[
@@ -47,7 +134,7 @@ pub fn clone_streaming(
             "--progress".as_ref(),
             "--".as_ref(),
             url.as_ref(),
-            target.as_os_str(),
+            partial.as_os_str(),
         ],
     );
     cmd.stdin(Stdio::null())
@@ -65,6 +152,14 @@ pub fn clone_streaming(
         }
     });
 
+    let mut tail: Vec<String> = Vec::new();
+    let mut on_line = |l: String| {
+        tail.push(l.clone());
+        if tail.len() > 6 {
+            tail.remove(0);
+        }
+        on_line(l);
+    };
     let mut pending: Vec<u8> = Vec::new();
     let emit = |bytes: &[u8], pending: &mut Vec<u8>, on_line: &mut dyn FnMut(String)| {
         for &b in bytes {
@@ -103,13 +198,22 @@ pub fn clone_streaming(
         cancelled = cancel.load(Ordering::SeqCst);
     }
     if cancelled {
-        let _ = std::fs::remove_dir_all(target);
+        let _ = std::fs::remove_dir_all(&partial);
         return Err(CloneError::Cancelled);
     }
     if !status.success() {
-        let _ = std::fs::remove_dir_all(target);
-        return Err(CloneError::Failed);
+        let _ = std::fs::remove_dir_all(&partial);
+        return Err(classify(&tail.join("\n")));
     }
+    // Rename into place; something that appeared meanwhile is never overwritten.
+    if target.exists() {
+        let _ = std::fs::remove_dir_all(&partial);
+        return Err(CloneError::Exists);
+    }
+    std::fs::rename(&partial, target).map_err(|_| {
+        let _ = std::fs::remove_dir_all(&partial);
+        CloneError::Path
+    })?;
     Ok(())
 }
 
@@ -162,8 +266,83 @@ mod tests {
             &AtomicBool::new(false),
             |_| {},
         );
-        assert_eq!(got, Err(CloneError::Failed));
+        assert_eq!(got, Err(CloneError::NotFound));
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn git_messages_are_classified() {
+        use CloneError::*;
+        for (text, want) in [
+            (
+                "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+                Auth,
+            ),
+            (
+                "remote: Invalid username or password.\nfatal: Authentication failed for 'https://github.com/a/b.git/'",
+                Auth,
+            ),
+            ("git@github.com: Permission denied (publickey).", Auth),
+            (
+                "remote: Repository not found.\nfatal: repository 'https://github.com/a/b.git/' not found",
+                NotFound,
+            ),
+            (
+                "fatal: unable to access 'https://github.com/a/b.git/': The requested URL returned error: 403",
+                NotFound,
+            ),
+            (
+                "fatal: unable to access 'https://github.com/a/b.git/': Could not resolve host: github.com",
+                Network,
+            ),
+            ("fatal: write error: No space left on device", Disk),
+            ("something else entirely", Failed),
+        ] {
+            assert_eq!(classify(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_clone_is_made_in_a_partial_sibling_and_renamed_into_place() {
+        let f = Fixture::new("clone-partial");
+        let url = f.dir.join("remote.git");
+        let target = f.dir.join("out").join("acme").join("web");
+        clone_streaming(
+            &Git::system(),
+            url.to_str().unwrap(),
+            &target,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert!(target.join(".git").exists());
+        assert!(!partial_of(&target).unwrap().exists());
+    }
+
+    #[test]
+    fn a_crash_leftover_is_replaced_on_the_next_clone_and_cleaned_on_start() {
+        let f = Fixture::new("clone-leftover");
+        let url = f.dir.join("remote.git");
+        let root = f.dir.join("out");
+        let target = root.join("acme").join("web");
+        let stale = partial_of(&target).unwrap();
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join("junk"), "x").unwrap();
+        // The real path is untouched by the leftover; start-up removes it.
+        assert!(!target.exists());
+        assert_eq!(clean_partials(&root), 1);
+        assert!(!stale.exists());
+        // And a leftover met at clone time is simply replaced.
+        std::fs::create_dir_all(&stale).unwrap();
+        clone_streaming(
+            &Git::system(),
+            url.to_str().unwrap(),
+            &target,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert!(target.join(".git").exists() && !target.join("junk").exists());
     }
 
     #[test]

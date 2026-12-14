@@ -50,8 +50,16 @@ pub enum RepoCommandError {
     Exists,
     Cancelled,
     GitMissing,
-    /// git could not clone it (private, no credentials, offline).
+    /// git could not clone it for a reason it did not make clear.
     CloneFailed,
+    /// git has no usable credentials for GitHub.
+    CloneAuth,
+    /// The repo does not exist or this account cannot see it.
+    CloneNotFound,
+    /// GitHub could not be reached.
+    CloneNetwork,
+    /// The disk is full.
+    CloneDisk,
     Database,
 }
 
@@ -72,6 +80,10 @@ impl From<CloneError> for RepoCommandError {
             CloneError::Spawn => Self::GitMissing,
             CloneError::Path => Self::InvalidRoot,
             CloneError::Failed => Self::CloneFailed,
+            CloneError::Auth => Self::CloneAuth,
+            CloneError::NotFound => Self::CloneNotFound,
+            CloneError::Network => Self::CloneNetwork,
+            CloneError::Disk => Self::CloneDisk,
         }
     }
 }
@@ -207,7 +219,16 @@ pub fn list_repos(db: State<'_, Arc<Db>>) -> Result<Vec<RepoInfo>, RepoCommandEr
     list_repos_with(&db)
 }
 
-/// Clones a repo into the code root, emitting `repos://clone`.
+/// Removes partial clones an earlier crash left under the code root; the
+/// start-up step.
+pub fn clean_partial_clones(db: &Db) {
+    if let Ok(root) = code_root(db) {
+        crate::git::clone::clean_partials(&root);
+    }
+}
+
+/// Clones a repo into the code root, emitting `repos://clone`. `ssh` clones
+/// over `git@github.com:` instead of https, for people who sign in with a key.
 #[tauri::command]
 #[specta::specta]
 pub async fn clone_repo(
@@ -215,6 +236,7 @@ pub async fn clone_repo(
     db: State<'_, Arc<Db>>,
     cancels: State<'_, OpenCancels>,
     repo_id: i32,
+    ssh: bool,
 ) -> Result<String, RepoCommandError> {
     let flag = Arc::new(AtomicBool::new(false));
     cancels.insert(cancel_key(repo_id), Arc::clone(&flag))?;
@@ -224,7 +246,13 @@ pub async fn clone_repo(
             &db,
             repo_id,
             &flag,
-            |full| format!("https://github.com/{full}.git"),
+            move |full| {
+                if ssh {
+                    format!("git@github.com:{full}.git")
+                } else {
+                    format!("https://github.com/{full}.git")
+                }
+            },
             |e| {
                 let _ = e.emit(&app);
             },
