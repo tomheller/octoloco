@@ -15,6 +15,14 @@ pub fn check(args: &[String]) -> Result<(), GhError> {
         ["auth", "status"] => Ok(()),
         // The pin, allowed narrowly: exactly this, nothing after it.
         ["auth", "status", "--hostname", h] if instance_ok(h) => Ok(()),
+        // One account's token, for a call made as that account (read-only: it
+        // prints the token to the app, never changes the active account).
+        ["auth", "token", "--user", u] if super::discovery::login_ok(u) => Ok(()),
+        ["auth", "token", "--hostname", h, "--user", u]
+            if instance_ok(h) && super::discovery::login_ok(u) =>
+        {
+            Ok(())
+        }
         ["api", rest @ ..] => check_api(rest),
         _ => deny("command is not on the allow-list"),
     }

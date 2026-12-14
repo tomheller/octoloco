@@ -1,5 +1,6 @@
 //! gh integration: read-only by construction (see `allowlist`).
 
+pub mod accounts;
 pub mod allowlist;
 pub mod check;
 #[cfg(test)]
