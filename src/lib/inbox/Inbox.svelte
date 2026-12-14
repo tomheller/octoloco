@@ -200,6 +200,8 @@
       : null,
   );
   const title = $derived(bucketView ?? "Inbox");
+  /** Every cached row: the values the search box suggests come from these. */
+  const allRows = $derived(Object.values(inbox.data?.rows ?? {}).flat());
   const sections = $derived(
     vm
       ? vm.sections
@@ -211,6 +213,7 @@
       : [],
   );
   const collapsed = $derived(new Map(sections.map((s) => [s.bucket, s.collapsed])));
+  const resultCount = $derived(sections.reduce((n, sec) => n + sec.rows.length, 0));
   const items = $derived.by((): Item[] => {
     if (!vm) return [];
     const out: Item[] = inboxItems(sections, { row: ROW_H, header: HEADER_H });
@@ -411,7 +414,7 @@
     {/if}
 
     {#if search && queryStore}
-      <FilterChips {search} store={queryStore} />
+      <FilterChips {search} store={queryStore} rows={allRows} {resultCount} />
     {/if}
 
     {#if error}

@@ -5,11 +5,54 @@
   import { onMount } from "svelte";
   import type { SearchChips, SearchState } from "../stores/chips";
   import type { QueryStore } from "../stores/query";
+  import { applySuggestion, suggest, type SuggestRow } from "../stores/suggest";
 
-  let { search, store }: { search: SearchChips; store: QueryStore } = $props();
+  let {
+    search,
+    store,
+    rows = [],
+    resultCount = null,
+  }: {
+    search: SearchChips;
+    store: QueryStore;
+    /** The cached PRs; search values are suggested from them. */
+    rows?: readonly SuggestRow[];
+    /** PRs the current query leaves in the list. */
+    resultCount?: number | null;
+  } = $props();
 
   let chipState = $state<SearchState>({ open: false, text: "", pills: [] });
   let input: HTMLInputElement | undefined = $state();
+
+  let active = $state(0);
+  let dismissed = $state(false);
+  const sug = $derived(suggest(chipState.text, rows));
+  const showSug = $derived(chipState.open && !dismissed && sug.items.length > 0);
+  $effect(() => {
+    void chipState.text;
+    active = 0;
+    dismissed = false;
+  });
+
+  function pick(insert: string) {
+    store.setText(applySuggestion(chipState.text, insert));
+    input?.focus();
+  }
+
+  function onkey(e: KeyboardEvent) {
+    if (showSug && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      const n = sug.items.length;
+      active = (active + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+    } else if (showSug && (e.key === "Enter" || e.key === "Tab")) {
+      e.preventDefault();
+      pick(sug.items[active].insert);
+    } else if (e.key === "Escape") {
+      if (showSug) dismissed = true;
+      else search.close();
+    }
+  }
+
 
   onMount(() => search.subscribe((s) => (chipState = s)));
 
@@ -21,18 +64,42 @@
 {#if chipState.open || chipState.pills.length > 0}
   <div class="filters" data-testid="filter-chips">
     {#if chipState.open}
+      <div class="box">
       <input
         bind:this={input}
+        role="combobox"
+        aria-expanded={showSug}
+        aria-controls="search-suggestions"
+        aria-autocomplete="list"
         class="search"
         type="search"
         aria-label="Search"
         data-testid="search-input"
         value={chipState.text}
         oninput={(e) => store.setText(e.currentTarget.value)}
-        onkeydown={(e) => {
-          if (e.key === "Escape") search.close();
-        }}
+        onkeydown={onkey}
       />
+      {#if showSug}
+        <div class="sug" id="search-suggestions" role="listbox" aria-label="Suggestions" data-testid="search-suggestions">
+          <div class="sug-h">{sug.heading}</div>
+          {#each sug.items as it, i (it.insert)}
+            <div
+              class="opt"
+              role="option"
+              tabindex="-1"
+              aria-selected={i === active}
+              data-testid="search-suggestion"
+              onmousedown={(e) => {
+                e.preventDefault();
+                pick(it.insert);
+              }}
+            >
+              <span class="v">{it.label}</span><span class="m">{it.meta}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      </div>
     {/if}
     {#if chipState.pills.length > 0}
       <ul class="pills" aria-label="Active filters">
@@ -51,6 +118,9 @@
           </li>
         {/each}
       </ul>
+    {/if}
+    {#if chipState.open && resultCount !== null}
+      <span class="count" data-testid="search-count">{resultCount} {resultCount === 1 ? "result" : "results"} · searched locally</span>
     {/if}
   </div>
 {/if}
@@ -104,5 +174,52 @@
     background: none;
     color: var(--muted);
     cursor: pointer;
+  }
+  .box {
+    position: relative;
+  }
+  .sug {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 4px);
+    left: 0;
+    min-width: 320px;
+    padding: var(--s-1);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-pop);
+  }
+  .sug-h {
+    padding: 6px 10px 4px;
+    font: var(--t-label);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .opt {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--s-4);
+    padding: 6px 10px;
+    border-radius: var(--r-md);
+    font: var(--t-body);
+    cursor: pointer;
+  }
+  .opt[aria-selected="true"] {
+    background: var(--sel);
+  }
+  .opt .v {
+    font-weight: 500;
+  }
+  .opt .m {
+    color: var(--muted);
+    font: var(--t-label);
+  }
+  .count {
+    margin-left: auto;
+    color: var(--muted);
+    font: var(--t-label);
+    font-variant-numeric: tabular-nums;
   }
 </style>

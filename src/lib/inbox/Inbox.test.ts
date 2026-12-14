@@ -481,3 +481,23 @@ describe("U41: plain error sentences", () => {
     spy.mockRestore();
   });
 });
+
+describe("search suggestions in the inbox", () => {
+  it("typing author: offers logins from the cached rows; Enter completes the word", async () => {
+    const api = mockApi();
+    api.inbox = {
+      rows: { NeedsMe: [inboxRow({ node_id: "A", author_login: "priyar" }), inboxRow({ node_id: "B", author_login: "carol" })], Pinned: [], Waiting: [], Done: [] },
+      tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 },
+    };
+    render(App, { api });
+    await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));
+    await fireEvent.keyDown(window, { key: "/" });
+    const input = (await screen.findByTestId("search-input")) as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "author:p" } });
+    const opts = await screen.findAllByTestId("search-suggestion");
+    expect(opts.map((o) => o.textContent)).toEqual([expect.stringContaining("priyar")]);
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.getByTestId("filter-pill").textContent).toContain("priyar"));
+    expect(screen.getByTestId("search-count").textContent).toContain("results");
+  });
+});
