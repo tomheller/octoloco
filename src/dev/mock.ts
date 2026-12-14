@@ -26,5 +26,7 @@ const needs = [
 const wait = [R(201, "AWAITING_REVIEWERS", "WAITING"), R(202, "DRAFT", "WAITING", { is_draft: true })];
 api.inbox = { rows: { NeedsMe: q.get("zero") ? [] : needs, Pinned: [], Waiting: wait, Done: [R(301, "REVIEW_REQUESTED", "NEEDS_ME")] },
   tally: { needs_me: q.get("zero") ? 0 : needs.length, pinned: 0, waiting: 2, done: 1 } };
+const RP = (id: number, org: string, name: string, over: any = {}) => ({ repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false, local_path: null, clone_target: `/home/tom/code/${org}/${name}`, open_prs: 0, ...over });
+api.repos = [RP(1, "acme", "api", { local_path: "/home/tom/code/acme/api", open_prs: 5 }), RP(2, "acme", "web", { open_prs: 2 }), RP(3, "acme", "infra"), RP(4, "acme", "legacy-billing", { is_archived: true }), RP(5, "lumen", "docs"), RP(6, "lumen", "sdk", { local_path: "/home/tom/code/lumen/sdk" })];
 api.getPrDetailImpl = async (id: string) => ({ ok: prDetail({ summary: prSummary({ node_id: id, title: "Add billing page" }) }) });
 mount(App, { target: document.getElementById("app")!, props: { api } });

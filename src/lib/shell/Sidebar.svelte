@@ -143,6 +143,7 @@
     { label: "Snoozed", icon: "snooze", view: null },
     { label: "Waiting", icon: "pend", view: "Waiting" },
     { label: "Done", icon: "check", view: "Done" },
+    { label: "Repos", icon: "folder", view: "repos" },
     { label: "Worktrees", icon: "worktree", view: "worktrees" },
   ];
   function countFor(label: string): number | null {

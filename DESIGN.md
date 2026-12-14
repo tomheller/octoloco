@@ -203,8 +203,8 @@ replies in my threads, re-review, mention, review/CI flip/new conflict on my PR)
 default; configurable), muted bots never count. Item returns with dashed "back · new activity"; opening it lands on
 "Changed since you last looked". Irrelevant activity updates Done silently.
 
-**Worktree (w)** — pre-check clone mapping (unmapped → disabled with reason + *Locate clone…* / copy
-`gh repo clone …`). Confirm popover pre-fills `<root>/<repo>/pr-<n>-<slug>` (root default `~/worktrees`), editable,
+**Worktree (w)** — pre-check clone mapping (unmapped → disabled with reason + *Clone it here* / *Locate clone…* / copy
+`gh repo clone …`). Confirm popover pre-fills `<repo>.worktrees/pr-<n>` next to the clone (clones live at `<root>/<org>/<repo>`, root default `~/code`), editable,
 "fetch origin first", "then open in" remembered. Progress streams real git steps; Esc cancels and removes a
 half-created folder. Result: ↵ editor, ⇧T terminal, reveal. Existing path → reuse + fast-forward or choose another.
 Cleanup is only *suggested* (merged/closed), always confirmed, warns on uncommitted/unpushed work, keeps branches

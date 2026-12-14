@@ -33,7 +33,7 @@ Write each requirement as one row under its section, in this format. The fence k
 ## D · Data
 - D1 [approved, must] Remote data and local state live in separate tables; a re-sync never alters pr_local_state. | gate: src-tauri/src/db/local_state_tests.rs
 - D2 [approved, must] Migrations apply idempotently starting from docs/schema.sql. | gate: src-tauri/src/db/migrations_tests.rs
-- D3 [approved, aim] Settings have defaults and persist: stale_days, sync_interval_s, worktree_root, worktree_layout, muted_bots.
+- D3 [approved, aim] Settings have defaults and persist: stale_days, sync_interval_s, worktree_root (the code root, default ~/code), muted_bots.
 - D4 [approved, must] The DB opens with WAL, `foreign_keys=ON` and a busy timeout, in the Tauri app data dir. | gate: src-tauri/src/db/connection_tests.rs
 - D5 [approved, must] `v_inbox` takes `me` as a parameter and excludes events from muted bots. | gate: src-tauri/src/db/inbox_view_tests.rs
 - D6 [approved, must] Typed query modules cover repos, PRs, local state and settings, tested on an in-memory DB. | gate: src-tauri/src/db/queries_tests.rs
@@ -58,6 +58,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - S14 [approved, must] One transaction covers each PR batch; `pr_derived` is recomputed after each sync transaction. | gate: src-tauri/src/sync/tx_tests.rs
 - S15 [approved, aim] Repos with `is_ignored = 1` are excluded; huge orgs get `-repo:org/x` qualifiers from the ignore list. | gate: src-tauri/src/sync/discovery_tests.rs
 - S16 [approved, aim] Discovery excludes ignored repos and injects `-repo:` qualifiers; users toggle ignore per-repo in the Workspaces view. | gate: src-tauri/src/sync/discovery_tests.rs | serves: S15, U32
+- S17 [approved, must] A repo catalog pass stores every repo of each enabled org (not only repos with open PRs), best effort and at most every six hours; it never fails PR sync. | gate: src-tauri/src/commands/repo_catalog.rs | serves: W12
 
 ## I · Inbox
 - I1 [approved, must] Each open PR is classified NEEDS_ME / WAITING with one primary reason, per docs/sync-design.md section 2. | gate: src-tauri/src/inbox/derive_tests.rs
@@ -76,16 +77,18 @@ Write each requirement as one row under its section, in this format. The fence k
 - I14 [approved, aim] Users set local reminders for Waiting PRs; due reminders surface without changing the PR bucket or GitHub state. | gate: review
 
 ## W · Worktrees
-- W1 [approved, must] The main clone's working tree is never modified; worktrees are created under the configurable central root (default ~/worktrees). | gate: src-tauri/src/git/worktree_tests.rs
+- W1 [approved, must] The main clone's working tree is never modified; worktrees are created next to their clone, in `<repo>.worktrees/`. | gate: src-tauri/src/git/worktree_tests.rs
 - W2 [approved, must] A worktree is never removed without confirmation and a clean-status check. | gate: src-tauri/src/git/remove_tests.rs
 - W3 [approved, must] Clone roots are scanned, `git remote -v` is matched to `repo.full_name`, and `repo.local_path` is set. | gate: src-tauri/src/git/clone_scan_tests.rs
-- W4 [approved, must] `open_in_worktree` fetches `pull/<n>/head`, runs `git worktree add` under the root using `worktree_layout`, and records it. | gate: src-tauri/src/git/open_worktree_tests.rs
+- W4 [approved, must] `open_in_worktree` fetches `pull/<n>/head`, runs `git worktree add` at `<clone>.worktrees/pr-<n>`, and records it. | gate: src-tauri/src/git/open_worktree_tests.rs
 - W5 [approved, must] On startup, worktrees reconcile with `git worktree list --porcelain`. | gate: src-tauri/src/git/reconcile_tests.rs
 - W6 [approved, aim] Worktrees of merged or closed PRs are offered for cleanup, with confirmation and a dirty check. | serves: W2
 - W7 [approved, must] Git operations are integration-tested on temp repos: a bare remote, a clone and simulated PR refs. | gate: src-tauri/src/git/worktree_tests.rs
 - W8 [approved, must] Opening a worktree confirms path, origin fetch, and launch action; opening in editor is the default. | gate: review | serves: G3, W4
 - W9 [approved, must] Worktree creation streams real-time git progress; pressing Esc cancels and cleans up partial directories. | gate: review | serves: W4
-- W10 [approved, aim] Unmapped repositories offer a "Locate clone" directory picker and a `gh repo clone` helper in the UI. | gate: review | serves: W3
+- W10 [approved, aim] Unmapped repositories offer a "Locate clone" directory picker, a Clone button and the `gh repo clone` command in the UI. | gate: review | serves: W3
+- W11 [approved, must] The code root holds clones at `<root>/<org>/<repo>`; the Clone button runs `git clone` there with streamed progress, Esc cancels and removes the partial folder, and the result is stored as `repo.local_path`. | gate: src-tauri/src/commands/repos_tests.rs | serves: W10
+- W12 [approved, must] The Repos view lists every repo of the enabled orgs, cloned or not, with Clone and Clone all per org. | gate: src/lib/repos/Repos.test.ts | serves: W11
 
 ## U · UI
 - U1 [approved, must] Inbox view with Needs me, Pinned, Waiting and Done sections, reason chips and keyboard navigation. | gate: review

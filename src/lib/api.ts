@@ -46,6 +46,9 @@ import {
   type WorktreeProgress_Deserialize,
   type Workspace,
   type WorkspaceError,
+  type RepoCloneProgress_Deserialize,
+  type RepoCommandError,
+  type RepoInfo_Serialize,
 } from "./bindings";
 
 export type Result<T, E> = { ok: T } | { error: E | "Unknown" };
@@ -142,6 +145,14 @@ export interface Api {
   launchWorktree(path: string, target: ConfiguredCommand): Promise<Result<null, LaunchError>>;
   /** Maps a repo to its local clone (W10); the path must be a clone whose remote names the repo. */
   setRepoLocalPath(repoId: number, path: string): Promise<Result<null, ClonesError>>;
+  /** Every repo of the enabled orgs with its clone state (the Repos view). */
+  listRepos(): Promise<Result<RepoInfo_Serialize[], RepoCommandError>>;
+  /** Clones a repo to <root>/<org>/<repo>; progress arrives on onRepoClone. Returns the clone's path. */
+  cloneRepo(repoId: number): Promise<Result<string, RepoCommandError>>;
+  /** Cancels the clone in flight for `repoId`; the partial folder is removed. */
+  cancelCloneRepo(repoId: number): Promise<Result<null, never>>;
+  /** repos://clone: one step of a clone_repo. */
+  onRepoClone(cb: (p: RepoCloneProgress_Deserialize) => void): Promise<Unlisten>;
   /** worktree://progress: one step of an open_worktree. */
   onWorktreeProgress(cb: (p: WorktreeProgress_Deserialize) => void): Promise<Unlisten>;
   onSyncProgress(cb: (p: SyncProgress_Deserialize) => void): Promise<Unlisten>;
@@ -192,6 +203,16 @@ const WORKTREE_CODES: readonly WorktreeCommandError[] = [
   "NotLinked",
   "Cancelled",
   "Git",
+  "Database",
+];
+const REPO_CODES: readonly RepoCommandError[] = [
+  "UnknownRepo",
+  "InvalidName",
+  "InvalidRoot",
+  "Exists",
+  "Cancelled",
+  "GitMissing",
+  "CloneFailed",
   "Database",
 ];
 const SETTINGS_CODES: readonly SettingsError[] = ["InvalidEditor", "InvalidTerminal", "Database"];
@@ -256,6 +277,10 @@ export const tauriApi: Api = {
   cancelOpenWorktree: (prId) => call(async () => (await commands.cancelOpenWorktree(prId), null), []),
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),
   launchWorktree: (path, target) => call(() => commands.launchWorktree(path, target), LAUNCH_CODES),
+  listRepos: () => call(() => commands.listRepos(), REPO_CODES),
+  cloneRepo: (repoId) => call(() => commands.cloneRepo(repoId), REPO_CODES),
+  cancelCloneRepo: (repoId) => call(async () => (await commands.cancelCloneRepo(repoId), null), []),
+  onRepoClone: (cb) => events.reposClone.listen((e) => cb(e.payload)),
   onWorktreeProgress: (cb) => events.worktreeProgress.listen((e) => cb(e.payload)),
   onSyncProgress: (cb) => events.syncProgress.listen((e) => cb(e.payload)),
   onSyncDone: (cb) => events.syncDone.listen((e) => cb(e.payload)),

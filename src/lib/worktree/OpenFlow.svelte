@@ -21,7 +21,7 @@
     onready = () => {},
     onclose = () => {},
   }: {
-    api: Pick<Api, "openWorktree" | "cancelOpenWorktree" | "onWorktreeProgress" | "setRepoLocalPath">;
+    api: Pick<Api, "openWorktree" | "cancelOpenWorktree" | "onWorktreeProgress" | "setRepoLocalPath" | "cloneRepo" | "cancelCloneRepo">;
     prId: string;
     plan: OpenPlan;
     /** The PR's repo, for Locate clone (W10) when it has no local clone. */
@@ -35,6 +35,19 @@
   let steps = $state<ProgressStep[]>([]);
   let located = $state<OpenPlan>(plan);
   let failure = $state<string | null>(null);
+  let cloning = $state(false);
+  let cloneError = $state<string | null>(null);
+
+  /** Clone the repo into <root>/<org>/<repo>, then open the worktree next to it. */
+  async function cloneHere() {
+    if (cloning) return;
+    cloning = true;
+    cloneError = null;
+    const r = await api.cloneRepo(repoId);
+    cloning = false;
+    if ("ok" in r) await confirm(located);
+    else if (r.error !== "Cancelled") cloneError = r.error === "Exists" ? "Something is already at the clone folder; use Locate clone." : "The clone failed. Check your git access, or clone it by hand.";
+  }
   let unlisten: (() => void) | undefined;
 
   function stop() {
@@ -96,6 +109,12 @@
       }}
       onopen={() => void confirm(located)}
     />
+    <div class="clone-here">
+      <button type="button" class="primary" data-testid="clone-here" disabled={cloning} onclick={() => void cloneHere()}>{cloning ? "Cloning…" : "Clone it here"}</button>
+      {#if cloning}<button type="button" onclick={() => void api.cancelCloneRepo(repoId)}>Cancel clone</button>{/if}
+      <span class="muted">to {located.path.replace(/\.worktrees\/pr-\d+$/, "")}</span>
+      {#if cloneError}<p role="alert">{cloneError}</p>{/if}
+    </div>
     <button type="button" onclick={onclose}>Close</button>
   {:else if phase === "failed"}
     <p role="alert" data-testid="open-failed">The worktree could not be opened ({failure}).</p>
@@ -110,4 +129,7 @@
 
 <style>
   .open-flow { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--s-2); }
+  .clone-here { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-2) 0; }
+  .clone-here .primary { background: var(--primary); color: var(--on-primary); border: 0; border-radius: var(--r-md); height: 30px; padding: 0 var(--s-3); font-weight: 600; cursor: pointer; }
+  .muted { color: var(--muted); font: var(--t-mono); }
 </style>

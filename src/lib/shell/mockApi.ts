@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError } from "../bindings";
+import type { RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -103,6 +103,12 @@ export interface MockApi extends Api {
   setRepoLocalPathImpl: (repoId: number, path: string) => Promise<{ ok: null } | { error: ClonesError | "Unknown" }>;
   cancelOpenWorktreeCalls: string[];
   emitWorktreeProgress(p: WorktreeProgress_Deserialize): void;
+  repos: RepoInfo_Serialize[];
+  cloneRepoCalls: number[];
+  cancelCloneRepoCalls: number[];
+  /** What cloneRepo resolves to; the default maps the repo to its clone target. */
+  cloneRepoImpl: (repoId: number) => Promise<{ ok: string } | { error: RepoCommandError | "Unknown" }>;
+  emitRepoClone(p: RepoCloneProgress_Deserialize): void;
   /** Workspaces stored by this mock; create, rename and delete change it. */
   workspaces: Workspace[];
   createWorkspaceCalls: string[];
@@ -201,6 +207,7 @@ export function mockApi(
   const progressCbs: Array<(p: SyncProgress_Deserialize) => void> = [];
   const doneCbs: Array<(d: SyncDone_Deserialize) => void> = [];
   const ghCbs: Array<(s: StoredGhStatus_Deserialize) => void> = [];
+  const repoCloneCbs: Array<(p: RepoCloneProgress_Deserialize) => void> = [];
   const worktreeCbs: Array<(p: WorktreeProgress_Deserialize) => void> = [];
   const orgsCbs: Array<(r: OrgsRefreshed_Deserialize) => void> = [];
   const m: MockApi = {
@@ -484,6 +491,31 @@ export function mockApi(
       return () => worktreeCbs.splice(worktreeCbs.indexOf(cb), 1);
     },
     emitWorktreeProgress: (p) => worktreeCbs.forEach((cb) => cb(p)),
+    repos: [],
+    cloneRepoCalls: [],
+    cancelCloneRepoCalls: [],
+    cloneRepoImpl: async (repoId) => {
+      const r = m.repos.find((x) => x.repo_id === repoId);
+      if (!r) return { error: "UnknownRepo" };
+      r.local_path = r.clone_target;
+      return { ok: r.clone_target };
+    },
+    async listRepos() {
+      return { ok: m.repos.map((r) => ({ ...r })) };
+    },
+    async cloneRepo(repoId) {
+      m.cloneRepoCalls.push(repoId);
+      return m.cloneRepoImpl(repoId);
+    },
+    async cancelCloneRepo(repoId) {
+      m.cancelCloneRepoCalls.push(repoId);
+      return { ok: null };
+    },
+    async onRepoClone(cb) {
+      repoCloneCbs.push(cb);
+      return () => repoCloneCbs.splice(repoCloneCbs.indexOf(cb), 1);
+    },
+    emitRepoClone: (p) => repoCloneCbs.forEach((cb) => cb(p)),
     workspaces: [],
     createWorkspaceCalls: [],
     renameWorkspaceCalls: [],

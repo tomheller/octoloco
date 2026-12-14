@@ -15,6 +15,7 @@
   import type { WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
   import { planFor, type OpenPlan } from "./lib/worktree/openFlow";
+  import Repos from "./lib/repos/Repos.svelte";
   import OrgFailures from "./lib/status/OrgFailures.svelte";
   import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
   import { firstRunDone, markFirstRunDone } from "./lib/onboarding/firstRun";
@@ -238,7 +239,9 @@
     if (!row || openFlow) return;
     const r = await api.getSettings();
     if (!("ok" in r)) return;
-    const plan = planFor(row.repo_full_name, row.number, r.ok);
+    const repos = await api.listRepos();
+    const local = "ok" in repos ? (repos.ok.find((x) => x.repo_id === row.repo_id)?.local_path ?? null) : null;
+    const plan = planFor(row.repo_full_name, row.number, r.ok, local);
     if (plan) openFlow = { prId: row.node_id, plan, repoId: row.repo_id, repoFullName: row.repo_full_name };
   }
   /** The inbox no longer hosts the mute panel (U42), so the stored mutes are read here. */
@@ -543,6 +546,8 @@
     />
   {:else if view === "settings"}
     <Settings {api} {gh} {ghPhase} {formatTime} />
+  {:else if view === "repos"}
+    <Repos {api} />
   {:else if view === "worktrees"}
     <Manager {worktrees} isClean={async () => true} onremove={removeWorktreeByPath} />
   {:else if view === "orgs"}
