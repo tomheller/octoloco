@@ -217,6 +217,8 @@ pub struct AppSyncRunner {
     pub syncer: GhOrgSyncer<RealGhClient>,
     pub detail: GhDetailSyncer<RealGhClient>,
     pub sweep: SweepPhase<GhSweepSyncer<RealGhClient>>,
+    /// Throttles the repo catalog refresh that follows a run.
+    pub catalog: crate::commands::repo_catalog::CatalogClock,
     /// Emits through Tauri; refreshes the tray after `sync://done`.
     pub sink: crate::commands::tray::TrayRefreshSink<
         crate::commands::notify_sound::SoundSink<
@@ -239,6 +241,10 @@ impl SyncRunner for AppSyncRunner {
             &self.sink,
         )
         .await;
+        // Every repo of every org, for the Repos view; best effort, after the run.
+        if self.catalog.due() {
+            crate::commands::repo_catalog::refresh_catalog(&RealGhClient, &self.db).await;
+        }
         Ok(())
     }
 }

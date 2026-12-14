@@ -377,7 +377,30 @@ pub fn upsert_discovery(
     Ok(())
 }
 
+/// Stores every repo of an org's catalog (repos with no open PR included) in
+/// one transaction. PR rows and user fields (`is_ignored`, `local_path`) are
+/// untouched.
+pub fn upsert_repo_catalog(
+    conn: &Connection,
+    org_id: i64,
+    repos: &[RepoRow],
+    seen_at: &str,
+) -> DbResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    for r in repos {
+        upsert_repo(&tx, org_id, r, seen_at)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 impl Db {
+    /// Writes an org's repo catalog through the writer connection.
+    pub fn upsert_repo_catalog(&self, org_id: i64, repos: &[RepoRow]) -> DbResult<()> {
+        let now = now_iso();
+        self.write(|c| upsert_repo_catalog(c, org_id, repos, &now))
+    }
+
     /// Writes a discovery batch for `org_id`, through the writer connection.
     pub fn upsert_discovery(&self, org_id: i64, batch: &DiscoveryBatch) -> DbResult<()> {
         let now = now_iso();

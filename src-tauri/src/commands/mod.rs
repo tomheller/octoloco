@@ -18,6 +18,7 @@ mod notify_sound_tests;
 pub mod orgs;
 pub mod ping;
 pub mod reminders;
+pub mod repo_catalog;
 pub mod repo_ignore;
 pub mod repo_mute;
 pub mod retention;

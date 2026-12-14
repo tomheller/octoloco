@@ -158,6 +158,7 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         syncer: GhOrgSyncer(gh::client::RealGhClient),
         detail: GhDetailSyncer(gh::client::RealGhClient),
         sweep: SweepPhase::new(GhSweepSyncer(gh::client::RealGhClient)),
+        catalog: commands::repo_catalog::CatalogClock::default(),
         sink: commands::tray::TrayRefreshSink {
             // N14: a new Needs-me item plays the alert sound; N10 also
             // raises the native notification for it.
