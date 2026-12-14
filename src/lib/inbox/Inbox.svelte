@@ -22,6 +22,8 @@
   import { actorFromLogin } from "../ui/avatar";
   import { openExternal } from "../opener";
   import UndoToast from "./UndoToast.svelte";
+  import SnoozePopover from "./SnoozePopover.svelte";
+  import { lastSnooze, type SnoozeId } from "./snooze";
   import { REASONS, reasonChip, type ReasonCode } from "./viewModel";
   import type { UndoToken_Serialize } from "../bindings";
   import { inboxWithoutMuted } from "../workspaces/Mute.svelte";
@@ -46,7 +48,7 @@
   const KEY_HINTS: [string, string][] = [["j k", "move"], ["↵", "open"], ["e", "done"], ["s", "snooze"], ["p", "pin"], ["o", "browser"], ["w", "worktree"], ["⌘K", "commands"], ["?", "help"]];
   const ROW_H = 52;
   const HEADER_H = 34;
-  const EMPTY_H = 104;
+  const EMPTY_H = 280;
   const FALLBACK_VIEWPORT = 600;
 
   let {
@@ -59,6 +61,7 @@
     viewportHeight = null,
     onopen = () => {},
     onworktree = () => {},
+    ongowaiting = () => {},
     loadDetail,
     loadNote,
     saveNote,
@@ -90,6 +93,8 @@
     viewportHeight?: number | null;
     /** The row's Worktree action (w): the app starts the open-in-worktree flow for the selected PR. */
     onworktree?: (row: InboxRow) => void;
+    /** The inbox-zero "waiting on others" link (g w). */
+    ongowaiting?: () => void;
     /** Called once each time the detail slot opens a PR. */
     onopen?: (id: string) => void;
     /** get_pr_detail for the detail pane; the pane's default when absent. */
@@ -129,14 +134,24 @@
   let toast = $state<{ id: number; message: string; token: UndoToken_Serialize } | null>(null);
   let toastSeq = 0;
   type RowAction = "done" | "snooze" | "pin" | "open" | "worktree";
-  /** Tomorrow 09:00 local, as the UTC instant the backend stores (DESIGN.md "Snooze"). */
-  function tomorrowNine(from: number): string {
-    const d = new Date(from);
-    d.setDate(d.getDate() + 1);
-    d.setHours(9, 0, 0, 0);
-    return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+  /** The snooze picker, open over a row. */
+  let snoozing = $state<{ row: InboxRow; anchor: HTMLElement | undefined } | null>(null);
+  function openSnooze(r: InboxRow) {
+    const rowEl = [...document.querySelectorAll<HTMLElement>('[data-testid="inbox-row"]')].find((e) => e.dataset.id === r.node_id);
+    snoozing = { row: r, anchor: rowEl?.querySelector<HTMLElement>('[aria-label="Snooze"]') ?? rowEl };
   }
-  async function act(kind: RowAction, r: InboxRow) {
+  async function snoozeTo(r: InboxRow, until: string, id: SnoozeId) {
+    snoozing = null;
+    if (id !== "custom") {
+      try {
+        localStorage.setItem("octoloco.snooze.last", id);
+      } catch {
+        // storage unavailable: Enter repeats tomorrow
+      }
+    }
+    await act("snooze", r, until);
+  }
+  async function act(kind: RowAction, r: InboxRow, until?: string) {
     if (kind === "open") {
       void openExternal(r.url);
       return;
@@ -146,6 +161,10 @@
       onworktree(r);
       return;
     }
+    if (kind === "snooze" && until === undefined) {
+      openSnooze(r);
+      return;
+    }
     if (!actionsApi) return;
     const ref = `${r.repo_full_name}#${r.number}`;
     const res =
@@ -153,12 +172,12 @@
         ? await actionsApi.markDone(r.node_id)
         : kind === "pin"
           ? await (r.pinned ? actionsApi.unpin(r.node_id) : actionsApi.pin(r.node_id))
-          : await actionsApi.snooze(r.node_id, tomorrowNine(now));
+          : await actionsApi.snooze(r.node_id, until!);
     if (!("ok" in res)) return;
     const message =
       kind === "done" ? `Done · ${ref} — comes back on new activity`
       : kind === "pin" ? `${r.pinned ? "Unpinned" : "Pinned"} · ${ref}`
-      : `Snoozed · ${ref} — back tomorrow 09:00`;
+      : `Snoozed · ${ref} — back ${new Date(until!).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
     toast = { id: ++toastSeq, message, token: res.ok };
     await refreshInbox();
   }
@@ -223,6 +242,7 @@
     for (const r of inbox.data?.rows.Waiting ?? []) m.set(r.reason, (m.get(r.reason) ?? 0) + 1);
     return [...m].map(([code, n]) => ({ ...reasonChip(code), n }));
   });
+  const waitingCount = $derived(inbox.data?.tally.waiting ?? 0);
   /** "Today N of M cleared": the Done tally against everything that was ever asked of me. */
   const progress = $derived.by(() => {
     const t = inbox.data?.tally;
@@ -411,6 +431,15 @@
         {/each}
       </div>
     {/if}
+    {#if snoozing}
+      <SnoozePopover
+        anchor={snoozing.anchor}
+        {now}
+        last={lastSnooze(typeof localStorage === "undefined" ? null : localStorage)}
+        onpick={(until, id) => void snoozeTo(snoozing!.row, until, id)}
+        onclose={() => (snoozing = null)}
+      />
+    {/if}
     {#if toast}
       {#key toast.id}
         <div class="toast-host">
@@ -456,11 +485,16 @@
     </div>
   {:else if item.kind === "empty"}
     <div class="zero-state" data-testid="inbox-zero">
-      <span class="rings"><Icon name="check" size={18} /></span>
-      <span>
+      <span class="rings" aria-hidden="true"><span class="ring r1"></span><span class="ring r2"></span><span class="core"><Icon name="check" size={26} /></span></span>
+      <span class="zero-text">
         <strong>{item.title}</strong>
         <span class="body">{item.body}</span>
       </span>
+      {#if waitingCount > 0}
+        <button type="button" class="next-up" onclick={() => ongowaiting()}>
+          <Icon name="pend" size={14} />{waitingCount} waiting on others<Kbd keys="g w" />
+        </button>
+      {/if}
     </div>
   {:else}
     {@const r = item.view.row}
@@ -767,18 +801,57 @@
   .zero-state {
     height: 100%;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: var(--s-3);
-    padding: 0 var(--s-4);
+    justify-content: center;
+    gap: var(--s-4);
+    text-align: center;
     color: var(--text-2);
   }
+  .zero-text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-1);
+  }
+  .zero-text strong {
+    font: var(--t-title);
+    color: var(--text);
+  }
   .rings {
+    position: relative;
+    width: 96px;
+    height: 96px;
     display: inline-flex;
-    padding: var(--s-2);
+    align-items: center;
+    justify-content: center;
+    color: var(--ok-fg);
+  }
+  .ring {
+    position: absolute;
     border: 1px solid var(--border-2);
     border-radius: var(--r-pill);
-    box-shadow: 0 0 0 var(--s-1) var(--bg), 0 0 0 calc(var(--s-1) + 1px) var(--border);
-    color: var(--ok-fg);
+  }
+  .r1 { inset: 0; opacity: 0.5; }
+  .r2 { inset: 14px; }
+  .core {
+    display: inline-flex;
+  }
+  .next-up {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    height: 30px;
+    padding: 0 var(--s-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    color: var(--text-2);
+    font: var(--t-chip);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .next-up:hover {
+    background: var(--hover);
   }
   .row {
     height: 100%;

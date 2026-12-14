@@ -582,6 +582,7 @@
       {now}
       bucketView={inboxBucketView}
       onworktree={() => void startOpenFlow()}
+      ongowaiting={() => (view = "Waiting")}
       loadDetail={(id) => api.getPrDetail(id)}
       loadNote={(id) => api.getPrNote(id)}
       saveNote={(id, body) => api.setPrNote(id, body)}
