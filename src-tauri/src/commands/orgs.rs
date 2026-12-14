@@ -140,6 +140,34 @@ pub async fn refresh_orgs_with<C: GhClient + OrgsClient>(
     list_orgs_with(db, gh)
 }
 
+/// Refreshes the primary account's orgs, then each enabled extra account's
+/// (as that account). An org another account already owns stays with it.
+/// The primary's result is the call's result; an extra that cannot be
+/// reached is skipped.
+pub async fn refresh_all_orgs<S: crate::commands::routing::ClientSource>(
+    db: &Db,
+    src: &S,
+) -> Result<Vec<Org>, OrgsError>
+where
+    S::Client: OrgsClient,
+{
+    let primary = refresh_orgs_with(db, &src.primary()).await;
+    for a in db
+        .list_accounts()
+        .map_err(db_err)?
+        .into_iter()
+        .filter(|a| a.enabled)
+    {
+        if let Ok(c) = src.for_account(&a.login).await {
+            let _ = refresh_orgs_with(db, &c).await;
+        }
+    }
+    match primary {
+        Ok(_) => list_orgs_with(db, &RealGhClient),
+        Err(e) => Err(e),
+    }
+}
+
 /// `orgs://refreshed`: a background org refresh finished. Carries only
 /// whether it succeeded and, if not, its typed code; the UI re-reads the
 /// orgs with `list_orgs`.
@@ -185,7 +213,7 @@ where
 {
     let bg = Arc::clone(db);
     refresh_in_background(
-        async move { refresh_orgs_with(&bg, &RealGhClient).await },
+        async move { refresh_all_orgs(&bg, &crate::commands::routing::SystemClients).await },
         sink,
         spawn,
     );

@@ -14,10 +14,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::commands::sync::{GhDetailSyncer, GhOrgSyncer, GhSweepSyncer, SweepPhase, run_sync};
+use crate::commands::routing::{Routed, SystemClients};
+use crate::commands::sync::{SweepPhase, run_sync};
 use crate::db::Db;
 use crate::events::TauriSink;
-use crate::gh::client::RealGhClient;
 use crate::settings::{self, Settings};
 use crate::sync::scheduler::{
     Clock, Refused, Scheduler, SnoozeWaker, SyncRunner, SystemClock, Trigger,
@@ -214,9 +214,9 @@ impl SharedClock {
 /// future is provably `Send`.
 pub struct AppSyncRunner {
     pub db: Arc<Db>,
-    pub syncer: GhOrgSyncer<RealGhClient>,
-    pub detail: GhDetailSyncer<RealGhClient>,
-    pub sweep: SweepPhase<GhSweepSyncer<RealGhClient>>,
+    pub syncer: Routed<SystemClients>,
+    pub detail: Routed<SystemClients>,
+    pub sweep: SweepPhase<Routed<SystemClients>>,
     /// Throttles the repo catalog refresh that follows a run.
     pub catalog: crate::commands::repo_catalog::CatalogClock,
     /// Emits through Tauri; refreshes the tray after `sync://done`.
@@ -243,7 +243,7 @@ impl SyncRunner for AppSyncRunner {
         .await;
         // Every repo of every org, for the Repos view; best effort, after the run.
         if self.catalog.due() {
-            crate::commands::repo_catalog::refresh_catalog(&RealGhClient, &self.db).await;
+            crate::commands::repo_catalog::refresh_catalog_routed(&SystemClients, &self.db).await;
         }
         Ok(())
     }

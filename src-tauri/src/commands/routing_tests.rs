@@ -1,0 +1,215 @@
+//! Each sync step runs as the account that owns the data. Two accounts:
+//! `tom` (primary, not enabled as an extra) owns acme/PR1, and the enabled
+//! extra `tom-work` owns corp/PR2. A fake client source records which
+//! account made each call, so a call with the wrong account fails a test.
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::Value;
+
+use super::routing::*;
+use crate::commands::sync::{DetailSyncer, OrgSyncer};
+use crate::db::Db;
+use crate::gh::{client::GhClient, error::GhError};
+use crate::sync::discovery::enabled_orgs;
+
+type Log = Arc<Mutex<Vec<(String, String)>>>;
+
+#[derive(Clone)]
+struct Fake {
+    who: String,
+    log: Log,
+}
+
+impl Fake {
+    fn note(&self, what: String) -> GhError {
+        self.log.lock().unwrap().push((self.who.clone(), what));
+        // Calls fail on purpose: only who made them matters here.
+        GhError::Network("fake".into())
+    }
+}
+
+impl GhClient for Fake {
+    async fn auth_status(&self) -> Result<String, GhError> {
+        Err(self.note("auth".into()))
+    }
+    async fn viewer(&self) -> Result<Value, GhError> {
+        Err(self.note("viewer".into()))
+    }
+    async fn graphql(&self, q: &str, v: &[(&str, &str)]) -> Result<Value, GhError> {
+        Err(self.note(format!("{q} {v:?}")))
+    }
+    async fn rate_limit(&self) -> Result<Value, GhError> {
+        Err(self.note("rate".into()))
+    }
+    async fn my_teams(&self, _p: u32) -> Result<Value, GhError> {
+        Err(self.note("teams".into()))
+    }
+}
+
+struct Src {
+    log: Log,
+    unreachable: Vec<&'static str>,
+}
+
+impl ClientSource for Src {
+    type Client = Fake;
+    fn primary(&self) -> Fake {
+        Fake {
+            who: "primary".into(),
+            log: self.log.clone(),
+        }
+    }
+    async fn for_account(&self, login: &str) -> Result<Fake, GhError> {
+        if self.unreachable.contains(&login) {
+            return Err(GhError::NotAuthenticated);
+        }
+        Ok(Fake {
+            who: login.into(),
+            log: self.log.clone(),
+        })
+    }
+}
+
+struct TestDb(Db, std::path::PathBuf);
+impl std::ops::Deref for TestDb {
+    type Target = Db;
+    fn deref(&self) -> &Db {
+        &self.0
+    }
+}
+impl Drop for TestDb {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.1);
+    }
+}
+
+fn fixture(tag: &str) -> TestDb {
+    let dir = std::env::temp_dir().join(format!("octoloco-route-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = Db::open(&dir.join("t.db")).unwrap();
+    db.write(|c| {
+        c.execute_batch(
+            "INSERT INTO account (id, login, enabled) VALUES (1, 'tom', 0), (2, 'tom-work', 1);
+             INSERT INTO org (id, account_id, login, enabled) VALUES (1, 1, 'acme', 1), (2, 2, 'corp', 1);
+             INSERT INTO repo (id, org_id, name, full_name) VALUES (1, 1, 'r', 'acme/r'), (2, 2, 'r', 'corp/r');
+             INSERT INTO pull_request (node_id, repo_id, number, title, url, author_login, state,
+                 created_at, remote_updated_at, summary_fetched_at)
+               VALUES ('PR_AAAA', 1, 1, 't', 'u', 'tom', 'OPEN', 't', 't', 't'),
+                      ('PR_BBBB', 2, 1, 't', 'u', 'tom-work', 'OPEN', 't', 't', 't');",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    TestDb(db, dir)
+}
+
+fn calls(log: &Log) -> Vec<(String, String)> {
+    log.lock().unwrap().clone()
+}
+
+#[tokio::test]
+async fn each_org_is_synced_as_its_own_account() {
+    let db = fixture("orgs");
+    let log: Log = Default::default();
+    let r = Routed(Src {
+        log: log.clone(),
+        unreachable: vec![],
+    });
+    for org in enabled_orgs(&db).unwrap() {
+        let _ = r.sync_org(&db, &org).await;
+    }
+    let who: Vec<(String, bool)> = calls(&log)
+        .into_iter()
+        .map(|(w, q)| (w, q.contains("org:acme") || q.contains("acme")))
+        .collect();
+    // acme went out as the primary, corp as tom-work, never the other way.
+    assert!(who.iter().any(|(w, acme)| w == "primary" && *acme));
+    assert!(
+        who.iter().all(|(w, acme)| (w == "primary") == *acme),
+        "{who:?}"
+    );
+    assert!(who.iter().any(|(w, _)| w == "tom-work"));
+}
+
+#[tokio::test]
+async fn detail_fetches_each_prs_by_its_own_account() {
+    let db = fixture("detail");
+    let log: Log = Default::default();
+    let r = Routed(Src {
+        log: log.clone(),
+        unreachable: vec![],
+    });
+    let _ = r.sync_details(&db, "2026-01-01T00:00:00Z").await.unwrap();
+    for (who, what) in calls(&log) {
+        match who.as_str() {
+            "primary" => assert!(
+                what.contains("PR_AAAA") && !what.contains("PR_BBBB"),
+                "{what}"
+            ),
+            "tom-work" => assert!(
+                what.contains("PR_BBBB") && !what.contains("PR_AAAA"),
+                "{what}"
+            ),
+            other => panic!("unexpected account {other}"),
+        }
+    }
+    let who: Vec<String> = calls(&log).into_iter().map(|(w, _)| w).collect();
+    assert!(who.contains(&"primary".to_string()) && who.contains(&"tom-work".to_string()));
+}
+
+#[tokio::test]
+async fn an_account_whose_token_cannot_be_read_is_skipped_not_run_as_another() {
+    let db = fixture("token");
+    let log: Log = Default::default();
+    let r = Routed(Src {
+        log: log.clone(),
+        unreachable: vec!["tom-work"],
+    });
+    let run = r.sync_details(&db, "2026-01-01T00:00:00Z").await.unwrap();
+    // The primary's PRs still synced; tom-work's were never fetched with its token missing.
+    assert!(calls(&log).iter().all(|(w, _)| w == "primary"));
+    assert!(
+        run.batches
+            .iter()
+            .any(|b| b.ids.is_empty() && b.result.is_err())
+    );
+    // And the org of the unreachable account fails with NotAuthenticated, not a wrong-account call.
+    let org = enabled_orgs(&db)
+        .unwrap()
+        .into_iter()
+        .find(|o| o.login == "corp")
+        .unwrap();
+    let err = r.sync_org(&db, &org).await.unwrap_err();
+    assert!(
+        err.to_string().contains("authenticated")
+            || format!("{err:?}").contains("NotAuthenticated")
+    );
+}
+
+#[test]
+fn scopes_split_prs_between_the_primary_and_each_extra() {
+    use crate::sync::scope::{Scope, covers};
+    let db = fixture("scope");
+    db.read(|c| {
+        assert!(covers(c, Scope::Primary, "PR_AAAA")? && !covers(c, Scope::Primary, "PR_BBBB")?);
+        assert!(
+            covers(c, Scope::Account(2), "PR_BBBB")? && !covers(c, Scope::Account(2), "PR_AAAA")?
+        );
+        assert!(covers(c, Scope::All, "PR_AAAA")? && covers(c, Scope::All, "PR_BBBB")?);
+        Ok(())
+    })
+    .unwrap();
+    // Turning the extra off hands its PRs back to the primary scope.
+    db.write(|c| {
+        c.execute("UPDATE account SET enabled = 0", [])?;
+        Ok(())
+    })
+    .unwrap();
+    db.read(|c| {
+        assert!(covers(c, Scope::Primary, "PR_BBBB")? && !covers(c, Scope::Account(2), "PR_BBBB")?);
+        Ok(())
+    })
+    .unwrap();
+}

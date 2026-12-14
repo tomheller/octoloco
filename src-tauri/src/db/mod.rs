@@ -13,6 +13,7 @@ use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::Connection;
 use rusqlite_migration::{M, Migrations};
 
+pub mod accounts;
 #[cfg(test)]
 mod connection_tests;
 pub mod detail;
@@ -25,6 +26,8 @@ mod inbox_view_tests;
 mod local_state_tests;
 #[cfg(test)]
 mod migrations_tests;
+#[cfg(test)]
+mod multi_account_tests;
 pub mod notes;
 pub mod orgs;
 #[cfg(test)]
@@ -167,6 +170,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!(
             "../../migrations/0011_saved_filter_repo_mute.sql"
         )),
+        M::up(include_str!("../../migrations/0012_multi_account.sql")),
     ])
 }
 

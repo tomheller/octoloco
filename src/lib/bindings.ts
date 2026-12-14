@@ -27,6 +27,12 @@ export const commands = {
 	refresh: (options?: InvokeOptions) => __TAURI_INVOKE<TriggerOutcome>("refresh", undefined, options),
 	/**  Returns each sync scope's last start, last success and last error code. */
 	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ScopeSyncStatus_Serialize[]>("sync_status", undefined, options),
+	/**  Accounts gh knows plus stored ones, with their flags. */
+	listAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<AccountInfo[]>("list_accounts", undefined, options),
+	/**  Turns an extra account on or off (opt-in). */
+	setAccountEnabled: (login: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_account_enabled", { login, enabled }, options),
+	/**  Hands an org to another account, for an org two accounts can both see. */
+	setOrgAccount: (org: string, account: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_org_account", { org, account }, options),
 	/**  Returns every stored org with its enabled flag (database only). */
 	listOrgs: (options?: InvokeOptions) => __TAURI_INVOKE<Org[]>("list_orgs", undefined, options),
 	/**
@@ -133,6 +139,18 @@ export const events = {
 };
 
 /* Types */
+export type AccountInfo = {
+	login: string,
+	/**  gh's active account: always on, no switch. */
+	active: boolean,
+	/**  An extra account the user turned on. */
+	enabled: boolean,
+	/**  Still signed in to gh (a stored account may have been signed out). */
+	signed_in: boolean,
+	/**  Orgs this account owns. */
+	orgs: string[],
+};
+
 /**  Which inbox list to show. */
 export type Bucket = "NeedsMe" | "Pinned" | "Waiting" | "Done";
 

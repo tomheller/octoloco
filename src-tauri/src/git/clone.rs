@@ -117,6 +117,34 @@ pub fn clone_streaming(
     url: &str,
     target: &Path,
     cancel: &AtomicBool,
+    on_line: impl FnMut(String),
+) -> Result<(), CloneError> {
+    clone_streaming_as(git, url, target, cancel, None, on_line)
+}
+
+/// Environment that makes git use `token` for https GitHub, for this one
+/// command: a credential helper that reads the token from the child's own
+/// environment, so it is never on a command line or in a config file.
+pub fn token_env(token: &str) -> Vec<(String, String)> {
+    let helper = "!f() { echo username=x-access-token; echo password=$OCTOLOCO_GIT_TOKEN; }; f";
+    vec![
+        ("GIT_CONFIG_COUNT".into(), "2".into()),
+        ("GIT_CONFIG_KEY_0".into(), "credential.helper".into()),
+        ("GIT_CONFIG_VALUE_0".into(), String::new()),
+        ("GIT_CONFIG_KEY_1".into(), "credential.helper".into()),
+        ("GIT_CONFIG_VALUE_1".into(), helper.into()),
+        ("OCTOLOCO_GIT_TOKEN".into(), token.into()),
+    ]
+}
+
+/// [`clone_streaming`] as one account: with a token, git authenticates with it
+/// instead of the user's git credentials.
+pub fn clone_streaming_as(
+    git: &Git,
+    url: &str,
+    target: &Path,
+    cancel: &AtomicBool,
+    token: Option<&str>,
     mut on_line: impl FnMut(String),
 ) -> Result<(), CloneError> {
     if target.exists() {
@@ -140,6 +168,9 @@ pub fn clone_streaming(
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    if let Some(t) = token {
+        cmd.envs(token_env(t));
+    }
     let mut child = cmd.spawn().map_err(|_| CloneError::Spawn)?;
     let mut stderr = child.stderr.take().ok_or(CloneError::Spawn)?;
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
@@ -268,6 +299,18 @@ mod tests {
         );
         assert_eq!(got, Err(CloneError::NotFound));
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn a_token_reaches_git_only_through_the_environment() {
+        let env = token_env("gho_abc");
+        assert!(
+            env.iter()
+                .any(|(k, v)| k == "OCTOLOCO_GIT_TOKEN" && v == "gho_abc")
+        );
+        // The helper names the variable, never the value.
+        let helper = env.iter().find(|(k, _)| k == "GIT_CONFIG_VALUE_1").unwrap();
+        assert!(!helper.1.contains("gho_abc"));
     }
 
     #[test]

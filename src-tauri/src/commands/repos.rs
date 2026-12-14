@@ -16,7 +16,7 @@ use tauri_specta::Event;
 
 use crate::commands::worktree::OpenCancels;
 use crate::db::{Db, DbError};
-use crate::git::clone::{CloneError, clone_streaming};
+use crate::git::clone::{CloneError, clone_streaming_as};
 use crate::git::open_worktree::{expand_root, name_ok};
 use crate::git::worktree::Git;
 use crate::settings;
@@ -165,6 +165,36 @@ pub fn clone_repo_with(
     repo_id: i32,
     cancel: &AtomicBool,
     url_for: impl Fn(&str) -> String,
+    on_event: impl FnMut(RepoCloneProgress),
+) -> Result<String, RepoCommandError> {
+    clone_repo_as(db, repo_id, cancel, url_for, None, on_event)
+}
+
+/// The login of the enabled extra account that owns this repo's org, whose
+/// token a clone should use; `None` for the primary account.
+pub fn clone_account(db: &Db, repo_id: i32) -> Option<String> {
+    db.read(|c| {
+        use rusqlite::OptionalExtension;
+        Ok(c.query_row(
+            "SELECT a.login FROM repo r JOIN org o ON o.id = r.org_id
+             JOIN account a ON a.id = o.account_id
+             WHERE r.id = ?1 AND a.enabled = 1",
+            [i64::from(repo_id)],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?)
+    })
+    .ok()
+    .flatten()
+}
+
+/// [`clone_repo_with`] authenticating as an account when `token` is given.
+pub fn clone_repo_as(
+    db: &Db,
+    repo_id: i32,
+    cancel: &AtomicBool,
+    url_for: impl Fn(&str) -> String,
+    token: Option<&str>,
     mut on_event: impl FnMut(RepoCloneProgress),
 ) -> Result<String, RepoCommandError> {
     let (org, name, full_name, local): (String, String, String, Option<String>) = db.read(|c| {
@@ -193,9 +223,16 @@ pub fn clone_repo_with(
         line,
     };
     on_event(ev(CloneStep::Started, None, Some(path.clone())));
-    clone_streaming(&Git::system(), &url_for(&full_name), &target, cancel, |l| {
-        on_event(ev(CloneStep::Line, Some(l), None));
-    })?;
+    clone_streaming_as(
+        &Git::system(),
+        &url_for(&full_name),
+        &target,
+        cancel,
+        token,
+        |l| {
+            on_event(ev(CloneStep::Line, Some(l), None));
+        },
+    )?;
     let canonical = std::fs::canonicalize(&target).unwrap_or(target);
     let stored = canonical.to_string_lossy().into_owned();
     db.write(|c| {
@@ -241,8 +278,20 @@ pub async fn clone_repo(
     let flag = Arc::new(AtomicBool::new(false));
     cancels.insert(cancel_key(repo_id), Arc::clone(&flag))?;
     let db = Arc::clone(&db);
+    // An org of an enabled extra account clones as that account (https only;
+    // SSH uses the user's keys). The token stays in memory for this call.
+    let token = match (ssh, clone_account(&db, repo_id)) {
+        (false, Some(login)) => match crate::gh::accounts::fetch_token(&login).await {
+            Ok(t) => Some(t),
+            Err(_) => {
+                cancels.remove(&cancel_key(repo_id));
+                return Err(RepoCommandError::CloneAuth);
+            }
+        },
+        _ => None,
+    };
     let result = tauri::async_runtime::spawn_blocking(move || {
-        clone_repo_with(
+        clone_repo_as(
             &db,
             repo_id,
             &flag,
@@ -253,6 +302,7 @@ pub async fn clone_repo(
                     format!("https://github.com/{full}.git")
                 }
             },
+            token.as_ref().map(|t| t.expose()),
             |e| {
                 let _ = e.emit(&app);
             },

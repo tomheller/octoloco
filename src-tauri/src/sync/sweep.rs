@@ -322,7 +322,31 @@ where
     C: GhClient,
     R: Fn(&Transaction, &[String]) -> DbResult<()>,
 {
-    let selected = db.read(absent_open_prs)?;
+    sweep_closures_scoped(c, db, now, recompute, super::scope::Scope::All).await
+}
+
+/// [`sweep_closures`] for the PRs one account owns (see `sync::scope`).
+pub async fn sweep_closures_scoped<C, R>(
+    c: &C,
+    db: &Db,
+    now: &str,
+    recompute: R,
+    scope: super::scope::Scope,
+) -> Result<SweepRun, DbError>
+where
+    C: GhClient,
+    R: Fn(&Transaction, &[String]) -> DbResult<()>,
+{
+    let selected = db.read(|conn| {
+        let mut all = absent_open_prs(conn)?;
+        let mut keep = Vec::new();
+        for a in all.drain(..) {
+            if super::scope::covers(conn, scope, &a.node_id)? {
+                keep.push(a);
+            }
+        }
+        Ok(keep)
+    })?;
     let (ok, skipped): (Vec<Absent>, Vec<Absent>) =
         selected.into_iter().partition(|a| node_id_ok(&a.node_id));
     let mut run = SweepRun {

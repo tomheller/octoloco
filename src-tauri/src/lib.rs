@@ -26,6 +26,9 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::gh_status::refresh_gh_status,
             commands::triggers::refresh,
             commands::sync_status::sync_status,
+            commands::accounts::list_accounts,
+            commands::accounts::set_account_enabled,
+            commands::accounts::set_org_account,
             commands::orgs::list_orgs,
             commands::orgs::refresh_orgs,
             commands::orgs::set_org_enabled,
@@ -140,7 +143,7 @@ pub fn init_logging(log_dir: &std::path::Path) -> std::io::Result<std::path::Pat
 /// Opens the database, manages the sync scheduler and starts the interval
 /// driver (S8).
 fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    use commands::sync::{GhDetailSyncer, GhOrgSyncer, GhSweepSyncer, SweepPhase};
+    use commands::sync::SweepPhase;
     use commands::triggers::{
         AppScheduler, AppSyncRunner, SharedClock, TokioSleeper, app_spawner, new_app_scheduler,
         read_interval, run_interval,
@@ -160,9 +163,9 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let clock = SharedClock::system();
     let runner = AppSyncRunner {
         db: Arc::clone(&db),
-        syncer: GhOrgSyncer(gh::client::RealGhClient),
-        detail: GhDetailSyncer(gh::client::RealGhClient),
-        sweep: SweepPhase::new(GhSweepSyncer(gh::client::RealGhClient)),
+        syncer: commands::routing::Routed(commands::routing::SystemClients),
+        detail: commands::routing::Routed(commands::routing::SystemClients),
+        sweep: SweepPhase::new(commands::routing::Routed(commands::routing::SystemClients)),
         catalog: commands::repo_catalog::CatalogClock::default(),
         sink: commands::tray::TrayRefreshSink {
             // N14: a new Needs-me item plays the alert sound; N10 also

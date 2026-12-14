@@ -64,6 +64,11 @@ impl std::fmt::Debug for Token {
 }
 
 impl Token {
+    /// The raw value, for putting in a child's environment only.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+
     /// Wraps stdout of `gh auth token`: trimmed, one printable line.
     pub fn from_stdout(out: &str) -> Result<Self, GhError> {
         let t = out.trim();

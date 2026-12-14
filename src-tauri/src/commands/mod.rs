@@ -1,5 +1,6 @@
 //! `#[tauri::command]` handlers, grouped by area.
 
+pub mod accounts;
 pub mod clones;
 pub mod detail;
 pub mod disposition;
@@ -28,6 +29,9 @@ pub mod retention_schedule;
 mod retention_schedule_tests;
 #[cfg(test)]
 mod retention_tests;
+pub mod routing;
+#[cfg(test)]
+mod routing_tests;
 pub mod saved_filter;
 pub mod settings;
 pub mod sync;

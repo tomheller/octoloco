@@ -62,6 +62,11 @@ fn ensure_account(conn: &Connection, me: &str) -> DbResult<i64> {
     Ok(conn.last_insert_rowid())
 }
 
+/// [`ensure_account`] for the accounts module.
+pub(super) fn ensure_account_pub(conn: &Connection, login: &str) -> DbResult<i64> {
+    ensure_account(conn, login)
+}
+
 /// Stores the viewer's orgs for account `me` in one transaction. Every
 /// login (and `me`) is checked first; one bad login refuses the whole
 /// batch and nothing is written. New orgs are inserted with `enabled = 0`;
@@ -82,7 +87,16 @@ pub fn upsert_viewer_orgs(conn: &mut Connection, me: &str, logins: &[&str]) -> D
                 |r| r.get(0),
             )
             .optional()?;
-        if exists.is_none() {
+        // One account per org: an org another account already holds stays there.
+        let held: bool = tx
+            .query_row(
+                "SELECT 1 FROM org WHERE account_id <> ?1 AND lower(login) = lower(?2) LIMIT 1",
+                params![account, login],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .is_some();
+        if exists.is_none() && !held {
             tx.execute(
                 "INSERT INTO org (account_id, login, enabled) VALUES (?1, ?2, 0)",
                 params![account, login.to_ascii_lowercase()],

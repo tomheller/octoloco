@@ -303,7 +303,26 @@ where
     C: GhClient,
     R: Fn(&Transaction, &[String]) -> DbResult<()>,
 {
-    let selected = db.read(|conn| changed_prs(conn, opened))?;
+    sync_details_scoped(c, db, opened, now, recompute, super::scope::Scope::All).await
+}
+
+/// [`sync_details`] for the PRs one account owns (see `sync::scope`).
+pub async fn sync_details_scoped<C, R>(
+    c: &C,
+    db: &Db,
+    opened: &[String],
+    now: &str,
+    recompute: R,
+    scope: super::scope::Scope,
+) -> Result<DetailRun, DbError>
+where
+    C: GhClient,
+    R: Fn(&Transaction, &[String]) -> DbResult<()>,
+{
+    let selected = db.read(|conn| {
+        let all = changed_prs(conn, opened)?;
+        super::scope::retain_covered(conn, scope, all)
+    })?;
     let (ok, skipped): (Vec<String>, Vec<String>) =
         selected.into_iter().partition(|id| node_id_ok(id));
     let mut run = DetailRun {

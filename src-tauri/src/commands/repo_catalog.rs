@@ -6,6 +6,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::commands::routing::ClientSource;
 use crate::db::{Db, discovery::RepoRow};
 use crate::gh::client::GhClient;
 use crate::gh::repos::org_repos;
@@ -14,26 +15,55 @@ use crate::sync::discovery::enabled_orgs;
 /// Repo lists change rarely; refresh at most this often.
 pub const MIN_GAP: Duration = Duration::from_secs(6 * 3600);
 
-/// Refreshes every enabled org's catalog; returns how many orgs succeeded.
+/// Refreshes one org's catalog as `c`; true when it was stored.
+async fn refresh_org<C: GhClient>(
+    c: &C,
+    db: &Db,
+    org: &crate::sync::discovery::EnabledOrg,
+) -> bool {
+    let Ok(all) = org_repos(c, &org.login).await else {
+        return false;
+    };
+    let rows: Vec<RepoRow> = all
+        .into_iter()
+        .filter(|r| r.owner.eq_ignore_ascii_case(&org.login))
+        .map(|r| RepoRow {
+            node_id: r.node_id,
+            full_name: format!("{}/{}", r.owner, r.name),
+            name: r.name,
+            default_branch: r.default_branch,
+            is_archived: r.is_archived,
+        })
+        .collect();
+    db.upsert_repo_catalog(org.id, &rows).is_ok()
+}
+
+/// Refreshes every enabled org's catalog with one client; returns how many
+/// orgs succeeded.
 pub async fn refresh_catalog<C: GhClient>(c: &C, db: &Db) -> usize {
     let Ok(orgs) = enabled_orgs(db) else { return 0 };
     let mut ok = 0;
     for org in orgs {
-        let Ok(all) = org_repos(c, &org.login).await else {
-            continue;
+        if refresh_org(c, db, &org).await {
+            ok += 1;
+        }
+    }
+    ok
+}
+
+/// [`refresh_catalog`] with each org read as the account that owns it.
+pub async fn refresh_catalog_routed<S: ClientSource>(src: &S, db: &Db) -> usize {
+    let Ok(orgs) = enabled_orgs(db) else { return 0 };
+    let mut ok = 0;
+    for org in orgs {
+        let done = match db.org_account(org.id) {
+            Ok(Some((_, login, true))) => match src.for_account(&login).await {
+                Ok(c) => refresh_org(&c, db, &org).await,
+                Err(_) => false,
+            },
+            _ => refresh_org(&src.primary(), db, &org).await,
         };
-        let rows: Vec<RepoRow> = all
-            .into_iter()
-            .filter(|r| r.owner.eq_ignore_ascii_case(&org.login))
-            .map(|r| RepoRow {
-                node_id: r.node_id,
-                full_name: format!("{}/{}", r.owner, r.name),
-                name: r.name,
-                default_branch: r.default_branch,
-                is_archived: r.is_archived,
-            })
-            .collect();
-        if db.upsert_repo_catalog(org.id, &rows).is_ok() {
+        if done {
             ok += 1;
         }
     }

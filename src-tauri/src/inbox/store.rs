@@ -171,7 +171,9 @@ pub fn recompute_derived(
     me: &str,
     now: &str,
 ) -> DbResult<usize> {
-    let viewer = load_me(conn, me)?;
+    // Each PR is judged as its owning account when that account is an enabled
+    // extra, else as `me`; one Me per distinct login.
+    let mut viewers: std::collections::HashMap<String, Me> = std::collections::HashMap::new();
     let mut upsert = conn.prepare(
         "INSERT INTO pr_derived
            (pr_id, my_role, bucket, reason, reasons_json, urgency, is_stale, computed_at)
@@ -186,6 +188,11 @@ pub fn recompute_derived(
         let Some(i) = load_inputs(conn, id)? else {
             continue;
         };
+        let login = owner_login(conn, id)?.unwrap_or_else(|| me.to_string());
+        if !viewers.contains_key(&login) {
+            viewers.insert(login.clone(), load_me(conn, &login)?);
+        }
+        let viewer = &viewers[&login];
         let d = derive(
             &i.pr,
             &i.participants,
@@ -193,7 +200,7 @@ pub fn recompute_derived(
             &i.threads,
             &i.checks,
             &i.events,
-            &viewer,
+            viewer,
             now,
         );
         upsert.execute(params![
@@ -209,6 +216,21 @@ pub fn recompute_derived(
         written += 1;
     }
     Ok(written)
+}
+
+/// The login of the enabled extra account that owns this PR's org, if any.
+pub fn owner_login(conn: &Connection, pr_id: &str) -> DbResult<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT a.login FROM pull_request pr
+             JOIN repo r ON r.id = pr.repo_id
+             JOIN org o ON o.id = r.org_id
+             JOIN account a ON a.id = o.account_id
+             WHERE pr.node_id = ?1 AND a.enabled = 1",
+            [pr_id],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 /// The viewer's login: the `me` row, else the first stored account.

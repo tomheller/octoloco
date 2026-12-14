@@ -19,6 +19,7 @@ mod org_select_tests;
 pub mod scheduler;
 #[cfg(test)]
 mod scheduler_tests;
+pub mod scope;
 pub mod sweep;
 #[cfg(test)]
 mod sweep_tests;
