@@ -88,9 +88,23 @@ pub fn token_args(login: &str) -> Vec<String> {
         .collect()
 }
 
-/// Reads one account's token through gh.
+/// The login as gh spells it. The database keeps logins lower-cased, but gh
+/// looks an account up case-sensitively, so `gh auth token --user tomwork`
+/// fails for an account gh knows as `TomWork`.
+pub fn canonical_login(auth_status: &str, login: &str) -> String {
+    parse_accounts(auth_status)
+        .into_iter()
+        .find(|a| a.login.eq_ignore_ascii_case(login))
+        .map_or_else(|| login.to_string(), |a| a.login)
+}
+
+/// Reads one account's token through gh, under the casing gh knows it by.
 pub async fn fetch_token(login: &str) -> Result<Token, GhError> {
-    fetch_token_env(login, std::env::vars_os().collect()).await
+    let parent: HashMap<OsString, OsString> = std::env::vars_os().collect();
+    let status = runner::run_env(&["auth".to_string(), "status".to_string()], parent.clone())
+        .await
+        .unwrap_or_default();
+    fetch_token_env(&canonical_login(&status, login), parent).await
 }
 
 pub(crate) async fn fetch_token_env(
@@ -188,6 +202,16 @@ mod tests {
         );
         assert!(parse_accounts("You are not logged into any GitHub hosts.").is_empty());
         assert!(parse_accounts("Logged in to github.com account bad;login").is_empty());
+    }
+
+    #[test]
+    fn the_login_is_spelled_the_way_gh_knows_it() {
+        let text =
+            "  ✓ Logged in to github.com account TomWork (keyring)\n  - Active account: false\n";
+        assert_eq!(canonical_login(text, "tomwork"), "TomWork");
+        // Unknown or unreadable: unchanged, so the call fails the way it did.
+        assert_eq!(canonical_login(text, "other"), "other");
+        assert_eq!(canonical_login("", "tomwork"), "tomwork");
     }
 
     #[test]
