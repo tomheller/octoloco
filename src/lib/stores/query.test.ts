@@ -371,6 +371,12 @@ describe("account: key and row matching", () => {
     expect(parseQuery("account:").invalid).toEqual(["account:"]);
   });
 
+  it("Enterprise Managed User logins with an underscore are valid account and author values", () => {
+    expect(parseQuery("account:jane-doe_acme author:jane_acme").account).toEqual(["jane-doe_acme"]);
+    expect(parseQuery("author:jane_acme").author).toEqual(["jane_acme"]);
+    expect(parseQuery("account:a_b_c").invalid).toEqual(["account:a_b_c"]);
+  });
+
   it("account matches the org's owning account, any case; unknown owners never match", () => {
     expect(matchesFilters(row(), parseQuery("account:TOM-WORK"), owner, now)).toBe(true);
     expect(matchesFilters(row(), parseQuery("account:tom"), owner, now)).toBe(false);

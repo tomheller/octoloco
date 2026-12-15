@@ -10,7 +10,11 @@ use tauri::State;
 
 use crate::commands::orgs::OrgsError;
 use crate::db::{Db, DbError};
-use crate::gh::{accounts::parse_accounts, client::GhClient, discovery::login_ok};
+use crate::gh::{
+    accounts::{account_login_ok, parse_accounts},
+    client::GhClient,
+    discovery::login_ok,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct AccountInfo {
@@ -71,7 +75,7 @@ pub fn set_account_enabled_with(
     login: &str,
     enabled: bool,
 ) -> Result<(), OrgsError> {
-    if !login_ok(login) {
+    if !account_login_ok(login) {
         return Err(OrgsError::InvalidLogin);
     }
     if enabled
@@ -119,7 +123,7 @@ pub fn set_org_account(
     org: String,
     account: String,
 ) -> Result<(), OrgsError> {
-    if !login_ok(&org) || !login_ok(&account) {
+    if !login_ok(&org) || !account_login_ok(&account) {
         return Err(OrgsError::InvalidLogin);
     }
     db.set_org_account(&org, &account).map_err(db_err)

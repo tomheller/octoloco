@@ -67,7 +67,8 @@ export interface Chip {
 const MAX_QUERY = 2000;
 const MAX_LABEL = 50;
 const MAX_NAME = 100;
-const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+// A GitHub login, or an Enterprise Managed User login (handle_shortcode).
+const LOGIN = /^(?=.{1,39}$)[A-Za-z0-9](?:[A-Za-z0-9-]*)(?:_[A-Za-z0-9]+)?$/;
 const REPO_NAME = /^[A-Za-z0-9._-]{1,100}$/;
 const AGE = /^(>=|<=|>|<)?(\d{1,5})(h|d|w)$/i;
 const UNIT_HOURS = { h: 1, d: 24, w: 168 } as const;

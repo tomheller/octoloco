@@ -8,7 +8,6 @@
 
 use super::{
     client::GhClient,
-    discovery::login_ok,
     error::GhError,
     orgs::{self, OrgsClient},
     runner,
@@ -17,6 +16,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
 use std::{collections::HashMap, ffi::OsString};
+
+/// An account login: a GitHub login, or an Enterprise Managed User login
+/// (`handle_shortcode`, which has an underscore).
+pub fn account_login_ok(s: &str) -> bool {
+    crate::db::discovery::is_account_login(s)
+}
 
 /// One signed-in gh account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -34,7 +39,7 @@ pub fn parse_accounts(auth_status: &str) -> Vec<GhAccount> {
     for line in auth_status.lines() {
         if let Some(rest) = line.split("Logged in to github.com account ").nth(1) {
             let login = rest.split_whitespace().next().unwrap_or("");
-            if login_ok(login) && !out.iter().any(|a| a.login.eq_ignore_ascii_case(login)) {
+            if account_login_ok(login) && !out.iter().any(|a| a.login.eq_ignore_ascii_case(login)) {
                 out.push(GhAccount {
                     login: login.to_string(),
                     active: false,
@@ -212,6 +217,20 @@ mod tests {
         // Unknown or unreadable: unchanged, so the call fails the way it did.
         assert_eq!(canonical_login(text, "other"), "other");
         assert_eq!(canonical_login("", "tomwork"), "tomwork");
+    }
+
+    #[test]
+    fn enterprise_managed_user_logins_with_an_underscore_are_accounts() {
+        let text = "  ✓ Logged in to github.com account jane-doe_acme (keyring)\n  - Active account: false\n";
+        assert_eq!(parse_accounts(text)[0].login, "jane-doe_acme");
+        assert!(crate::gh::allowlist::check(&token_args("jane-doe_acme")).is_ok());
+        for bad in ["a_b_c", "_x", "x_", "a b", "a;b", "x_y-z"] {
+            assert!(!account_login_ok(bad), "{bad}");
+            assert!(
+                crate::gh::allowlist::check(&token_args(bad)).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
