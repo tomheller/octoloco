@@ -49,4 +49,22 @@ describe("Accounts", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByText("Org owners")).toBeNull();
   });
+
+  it("a signed-out account recovers with Check again, and when the window regains focus", async () => {
+    const api = mockApi();
+    api.accounts = [
+      { login: "tom", active: true, enabled: false, signed_in: true, orgs: ["acme"] },
+      { login: "tom-work", active: false, enabled: true, signed_in: false, orgs: ["corp"] },
+    ];
+    render(Accounts, { api });
+    expect((await screen.findByTestId("account-tom-work")).textContent).toContain("Signed out of gh");
+    // The user signs in from a terminal.
+    api.accounts[1].signed_in = true;
+    await fireEvent.click(screen.getByTestId("accounts-recheck"));
+    await waitFor(() => expect(screen.getByTestId("account-tom-work").textContent).not.toContain("Signed out"));
+    // And a later sign-out is noticed when the window is focused again.
+    api.accounts[1].signed_in = false;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(screen.getByTestId("account-tom-work").textContent).toContain("Signed out"));
+  });
 });

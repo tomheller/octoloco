@@ -19,7 +19,21 @@
       failed = false;
     } else failed = true;
   }
-  onMount(() => void load());
+  let checking = $state(false);
+  /** Reads gh's accounts again, e.g. after signing in from a terminal. */
+  async function recheck() {
+    checking = true;
+    await load();
+    checking = false;
+    onchange();
+  }
+  onMount(() => {
+    void load();
+    // Coming back from the terminal where gh auth login was run re-reads it.
+    const onFocus = () => void load();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  });
 
   async function toggle(a: AccountInfo, on: boolean) {
     busy = true;
@@ -46,7 +60,10 @@
 </script>
 
 <div class="card" id="settings-accounts" data-testid="settings-accounts">
-  <h2>GitHub accounts</h2>
+  <div class="head">
+    <h2>GitHub accounts</h2>
+    <button type="button" data-testid="accounts-recheck" disabled={checking || busy} onclick={recheck}>{checking ? "Checking…" : "Check again"}</button>
+  </div>
   {#if accounts === null}
     <p class="hint">{failed ? "Accounts could not be read." : "Reading accounts…"}</p>
   {:else if accounts.length === 0}
@@ -98,6 +115,7 @@
 </div>
 
 <style>
+  .head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
   .accounts, .owners { list-style: none; margin: 0 0 var(--s-3); padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
   .accounts li, .owners li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); }
   .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); }
