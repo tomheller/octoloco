@@ -259,7 +259,8 @@ describe("U1 clause 2 (#73): keyboard selection with the central keymap on windo
     expect(slot.dataset.id).toBe("PR_A");
     expect(within(slot).getByTestId("detail-title").textContent).toBe("Fix login redirect");
     expect(within(slot).getByTestId("detail-url").textContent).toBe(A.url);
-    expect(slot.querySelector("a")).toBeNull();
+    // The URL is a link that opens in the browser (never navigates the app window).
+    expect(within(slot).getByTestId("detail-url").querySelector("a")?.getAttribute("href")).toBe(A.url);
   });
 
   it("clause 2: Enter opens exactly once per press with the real keymap attached to window", async () => {

@@ -10,7 +10,19 @@
   import { reasonChip } from "../viewModel";
   import { diffParts } from "../rowMeta";
 
-  let { row, summary = null }: { row: InboxRow; summary?: PrSummary | null } = $props();
+  let {
+    row,
+    summary = null,
+    part = "all",
+    onopen = null,
+  }: {
+    row: InboxRow;
+    summary?: PrSummary | null;
+    /** "head" is the header only, "facts" the summary section only (it lives in the Overview tab). */
+    part?: "all" | "head" | "facts";
+    /** Opens the PR's URL in the browser; without it the URL is plain text. */
+    onopen?: ((url: string) => void) | null;
+  } = $props();
 
   const head = $derived(summary ?? row);
   const chip = $derived(reasonChip(row.reason));
@@ -21,6 +33,7 @@
   );
 </script>
 
+{#if part !== "facts"}
 <header class="head">
   <p class="ref">
     {head.repo_full_name}#{head.number}
@@ -40,10 +53,17 @@
       <span class="size"><span class="add">{diff.add}</span> <span class="del">{diff.del ?? ""}</span></span>
     {/if}
   </div>
-  <p class="url" data-testid="detail-url">{head.url}</p>
+  <p class="url" data-testid="detail-url">
+    {#if onopen}
+      <a href={head.url} class="link" title="Open in browser" onclick={(e) => { e.preventDefault(); onopen(head.url); }}>{head.url}</a>
+    {:else}
+      {head.url}
+    {/if}
+  </p>
 </header>
+{/if}
 
-{#if summary}
+{#if summary && part !== "head"}
   <DetailSection id="overview" title="Overview">
     <dl class="facts">
       <dt>Author</dt>
@@ -124,6 +144,15 @@
     margin: 0;
     color: var(--text-2);
     overflow-wrap: anywhere;
+  }
+  .link {
+    color: var(--text-2);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+  .link:hover {
+    color: var(--text);
   }
   .facts {
     display: grid;

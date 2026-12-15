@@ -104,3 +104,29 @@ describe("U22: stack context in the detail pane", () => {
     km.dispose();
   });
 });
+
+describe("the PR link at the top of the detail", () => {
+  it("is a link that opens the PR in the browser, without navigating the app", async () => {
+    const opened: string[] = [];
+    const load = vi.fn(async () => ({ ok: prDetail({}) }));
+    const row = inboxRow({ node_id: "PR_D", url: "https://github.com/acme/api/pull/42" });
+    render(InboxDetail, { row, load, open: async (u: string) => (opened.push(u), true) });
+    await waitFor(() => expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded"));
+    const link = screen.getByTestId("detail-url").querySelector("a") as HTMLAnchorElement;
+    expect(link.textContent).toBe("https://github.com/acme/api/pull/42");
+    const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(opened).toEqual(["https://github.com/acme/api/pull/42"]);
+  });
+
+  it("the overview facts sit in the Overview tab, after the header and actions", async () => {
+    const load = vi.fn(async () => ({ ok: prDetail({}) }));
+    render(InboxDetail, { row: inboxRow({ node_id: "PR_D" }), load });
+    await waitFor(() => expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded"));
+    const panel = document.getElementById("panel-overview")!;
+    expect(panel.contains(screen.getByTestId("detail-author"))).toBe(true);
+    // The header stays above the tabs.
+    expect(screen.getByTestId("detail-title").compareDocumentPosition(screen.getByRole("tablist")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

@@ -267,7 +267,7 @@
   {#if row}
     <button type="button" class="back" data-testid="detail-back" onclick={() => onback()}><Icon name="chevron" size={12} />Back to inbox</button>
     <div class="top">
-      <Overview {row} summary={detail?.summary ?? null} />
+      <Overview {row} summary={detail?.summary ?? null} part={detail ? "head" : "all"} onopen={(u) => void open(u)} />
       <div class="act-row">
         <button type="button" class="open-link" data-testid="open-in-browser" onclick={() => void open(row.url)}>
           <Icon name="open" size={14} />Open in browser<Kbd keys="o" />
@@ -315,6 +315,7 @@
             {/each}
           </div>
           <div role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" hidden={tab !== "overview"}>
+            <Overview {row} summary={detail.summary} part="facts" />
             <StackContext pr={detail.summary} cached={cachedSiblings} onopen={onselectpr} />
             <LocalReviewNotes
               prId={row.node_id}
