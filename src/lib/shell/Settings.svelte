@@ -116,8 +116,32 @@
     terminal = s.terminal;
   }
 
+  /** The section in view, for the side nav's highlight. */
+  let active = $state("settings-appearance");
+  const SECTIONS: ReadonlyArray<[string, string]> = [
+    ["settings-appearance", "Appearance"],
+    ["settings-notify", "Notifications"],
+    ["settings-general", "Sync & commands"],
+    ["settings-accounts", "GitHub accounts"],
+    ["settings-github", "GitHub status"],
+  ];
+
   onMount(() => {
     let alive = true;
+    let io: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver !== "undefined") {
+      io = new IntersectionObserver(
+        (entries) => {
+          const top = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+          if (top) active = top.target.id;
+        },
+        { rootMargin: "0px 0px -70% 0px" },
+      );
+      for (const [id] of SECTIONS) {
+        const el = document.getElementById(id);
+        if (el) io.observe(el);
+      }
+    }
     api
       .getNotificationsEnabled()
       .then((r) => {
@@ -140,6 +164,7 @@
       });
     return () => {
       alive = false;
+      io?.disconnect();
     };
   });
 
@@ -176,178 +201,231 @@
 <section class="settings" aria-labelledby="settings-title" data-testid="settings">
   <header class="top">
     <h1 id="settings-title">Settings</h1>
+    <p class="lede">How Octoloco looks, what it tells you, and where it works.</p>
   </header>
   <div class="layout">
-  <nav class="snav" aria-label="Settings sections">
-    <a href="#settings-appearance">Appearance</a>
-    <a href="#settings-notify">Notifications</a>
-    <a href="#settings-general">Sync, worktrees &amp; commands</a>
-    <a href="#settings-github">GitHub</a>
-  </nav>
-  <div class="content">
-  <div class="card" id="settings-appearance">
-  <h2>Appearance</h2>
-  <fieldset class="theme" data-testid="settings-theme">
-    <legend>Theme</legend>
-    {#each THEME_OPTIONS as opt (opt.value)}
-      <label class="choice">
-        <input type="radio" name="theme" value={opt.value} checked={theme === opt.value} onchange={() => chooseTheme(opt.value)} />
-        {opt.label}
-      </label>
-    {/each}
-  </fieldset>
+    <nav class="snav" aria-label="Settings sections">
+      {#each SECTIONS as [id, label] (id)}
+        <a href={`#${id}`} class:on={active === id} aria-current={active === id ? "true" : undefined} onclick={() => (active = id)}>{label}</a>
+      {/each}
+    </nav>
+    <div class="content">
+      <section class="card" id="settings-appearance" aria-labelledby="h-appearance">
+        <div class="card-h"><h2 id="h-appearance">Appearance</h2><p class="sub">Applies at once; nothing to save.</p></div>
+        <div class="srow">
+          <div class="lab"><span class="name" id="theme-name">Theme</span><p class="help">Follow your system, or force light or dark.</p></div>
+          <fieldset class="seg" data-testid="settings-theme" aria-labelledby="theme-name">
+            {#each THEME_OPTIONS as opt (opt.value)}
+              <label class="opt">
+                <input type="radio" name="theme" value={opt.value} checked={theme === opt.value} onchange={() => chooseTheme(opt.value)} />
+                <span>{opt.label}</span>
+              </label>
+            {/each}
+          </fieldset>
+        </div>
+      </section>
 
-  <div class="notifications" data-testid="settings-notifications">
-    <label class="choice">
-      <input type="checkbox" checked={notifications} onchange={onToggleNotifications} />
-      Notifications
-    </label>
-    {#if notificationsError}
-      <span class="msg error" role="alert">The notifications setting could not be stored.</span>
-    {/if}
-  </div>
+      <section class="card" id="settings-notify" aria-label="Notification settings">
+        <div class="card-h"><h2 id="h-notify">Notifications</h2><p class="sub">Each change is stored as you make it.</p></div>
+        <div class="srow" data-testid="settings-notifications">
+          <div class="lab"><label for="notif-master" class="name">Notifications</label><p class="help">Show a desktop notification when a pull request needs you.</p></div>
+          <div class="ctl">
+            <input id="notif-master" class="switch" type="checkbox" checked={notifications} onchange={onToggleNotifications} />
+          </div>
+          {#if notificationsError}
+            <span class="msg error wide" role="alert">The notifications setting could not be stored.</span>
+          {/if}
+        </div>
+        <NotifySettings />
+      </section>
 
-  </div>
+      <form class="card" id="settings-general" aria-labelledby="h-general" onsubmit={onSave}>
+        <div class="card-h"><h2 id="h-general">Sync &amp; commands</h2><p class="sub">Saved together with the Save button.</p></div>
 
-  <div class="card" id="settings-notify"><NotifySettings /></div>
+        <div class="srow">
+          <div class="lab"><label for="s-stale" class="name">Stale days</label><p class="help">A pull request with no activity for this long is marked stale. 0 turns it off.</p></div>
+          <div class="ctl"><input id="s-stale" class="num" type="number" min="0" bind:value={staleDays} disabled={!loaded} /></div>
+        </div>
+        <div class="srow">
+          <div class="lab"><label for="s-interval" class="name">Sync interval (seconds)</label><p class="help">How often GitHub is asked for changes while the app is open.</p></div>
+          <div class="ctl"><input id="s-interval" class="num" type="number" min="0" bind:value={syncInterval} disabled={!loaded} /></div>
+        </div>
+        <div class="srow stack">
+          <div class="lab"><label for="s-root" class="name">Code root</label><p id="root-hint" class="help" data-testid="root-hint">Clones go to {worktreeRoot || "~/code"}/&lt;org&gt;/&lt;repo&gt;. Worktrees go next to each clone, in &lt;repo&gt;.worktrees/pr-&lt;number&gt;.</p></div>
+          <div class="ctl wide"><input id="s-root" class="txt mono" type="text" bind:value={worktreeRoot} disabled={!loaded} aria-describedby="root-hint" /></div>
+        </div>
+        <div class="srow stack">
+          <div class="lab"><label for="s-bots" class="name">Muted bots (one per line)</label><p class="help">Activity from these accounts never brings a pull request back.</p></div>
+          <div class="ctl wide"><textarea id="s-bots" class="txt mono" rows="3" bind:value={mutedBots} disabled={!loaded}></textarea></div>
+        </div>
+        <div class="srow stack">
+          <div class="lab"><label for="s-editor" class="name">Editor</label><p class="help">Opens a worktree. The path is added as the last argument.</p></div>
+          <div class="ctl wide cmd">
+            <input id="s-editor" class="txt mono" type="text" bind:value={editor} disabled={!loaded} />
+            <button type="button" class="btn" aria-label="Test editor" disabled={!loaded || testing} onclick={() => onTest("Editor")}>Test</button>
+          </div>
+        </div>
+        <div class="srow stack">
+          <div class="lab"><label for="s-terminal" class="name">Terminal</label><p class="help">Opens a terminal in a worktree.</p></div>
+          <div class="ctl wide cmd">
+            <input id="s-terminal" class="txt mono" type="text" bind:value={terminal} disabled={!loaded} />
+            <button type="button" class="btn" aria-label="Test terminal" disabled={!loaded || testing} onclick={() => onTest("Terminal")}>Test</button>
+          </div>
+        </div>
+        {#if testStatus}
+          <div class="srow notice">
+            <p class="msg {testStatus.tone}" role={testStatus.tone === "error" ? "alert" : "status"} data-testid="settings-test-status">{testStatus.text}</p>
+            {#if testStatus.exit !== undefined}
+              <p class="msg {testStatus.tone}" data-testid="settings-test-exit">Exit status {testStatus.exit}</p>
+            {/if}
+          </div>
+        {/if}
+        <div class="card-f">
+          {#if message}
+            <span class="msg {message.tone}" role={message.tone === "error" ? "alert" : "status"} data-testid="settings-message">{message.text}</span>
+          {/if}
+          <button type="submit" class="btn primary" disabled={!loaded || saving}>Save</button>
+        </div>
+      </form>
 
-  <form class="card" id="settings-general" onsubmit={onSave}>
-    <h2>Sync, worktrees &amp; commands</h2>
-    <label>Stale days<input type="number" min="0" bind:value={staleDays} disabled={!loaded} /></label>
-    <label>Sync interval (seconds)<input type="number" min="0" bind:value={syncInterval} disabled={!loaded} /></label>
-    <label>Code root<input type="text" bind:value={worktreeRoot} disabled={!loaded} aria-describedby="root-hint" /></label>
-    <p id="root-hint" class="hint" data-testid="root-hint">Clones go to {worktreeRoot || "~/code"}/&lt;org&gt;/&lt;repo&gt;. Worktrees go next to each clone, in &lt;repo&gt;.worktrees/pr-&lt;number&gt;.</p>
-    <label>Muted bots (one per line)<textarea rows="3" bind:value={mutedBots} disabled={!loaded}></textarea></label>
-    <div class="cmd">
-      <label>Editor<input type="text" bind:value={editor} disabled={!loaded} /></label>
-      <button type="button" aria-label="Test editor" disabled={!loaded || testing} onclick={() => onTest("Editor")}>Test</button>
+      <Accounts {api} />
+
+      <section class="card" id="settings-github" aria-labelledby="h-github">
+        <div class="card-h"><h2 id="h-github">GitHub status</h2><p class="sub">The sign-in gh uses, and how much of its quota is left.</p></div>
+        <div class="gh" data-testid="settings-gh">
+          <div class="srow">
+            <div class="lab">
+              <span class="name">Sign-in</span>
+              <p class="help">{panel.detail}</p>
+            </div>
+            <div class="ctl">
+              <span class="state {panel.state === 'ok' ? 'ok' : 'bad'}" data-testid="settings-gh-auth">
+                {panel.authenticated === null ? "Unknown" : panel.authenticated ? "Authenticated" : "Not authenticated"}{panel.user ? ` as ${panel.user}` : ""}
+              </span>
+            </div>
+          </div>
+          <div class="rates">
+            <h3>Rate limits</h3>
+            {#if panel.limits.length}
+              <table data-testid="settings-rate-limits">
+                <thead>
+                  <tr><th scope="col">Resource</th><th scope="col">Remaining</th><th scope="col">Limit</th><th scope="col">Resets</th></tr>
+                </thead>
+                <tbody>
+                  {#each panel.limits as l, i (i)}
+                    <tr data-resource={l.resource}>
+                      <th scope="row">{l.resource}</th>
+                      <td>
+                        <span class="meter" aria-hidden="true"><i style:width="{l.limit ? Math.min(100, (l.remaining / l.limit) * 100) : 0}%"></i></span>
+                        {fmt(l.remaining)}
+                      </td>
+                      <td>{fmt(l.limit)}</td>
+                      <td>{l.resets ?? "—"}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            {:else}
+              <p class="help" data-testid="settings-no-rate">No rate-limit information yet.</p>
+            {/if}
+          </div>
+        </div>
+      </section>
     </div>
-    <div class="cmd">
-      <label>Terminal<input type="text" bind:value={terminal} disabled={!loaded} /></label>
-      <button type="button" aria-label="Test terminal" disabled={!loaded || testing} onclick={() => onTest("Terminal")}>Test</button>
-    </div>
-    {#if testStatus}
-      <p class="msg {testStatus.tone}" role={testStatus.tone === "error" ? "alert" : "status"} data-testid="settings-test-status">{testStatus.text}</p>
-      {#if testStatus.exit !== undefined}
-        <p class="msg {testStatus.tone}" data-testid="settings-test-exit">Exit status {testStatus.exit}</p>
-      {/if}
-    {/if}
-    <div class="actions">
-      <button type="submit" disabled={!loaded || saving}>Save</button>
-      {#if message}
-        <span class="msg {message.tone}" role={message.tone === "error" ? "alert" : "status"} data-testid="settings-message">{message.text}</span>
-      {/if}
-    </div>
-  </form>
-
-  <Accounts {api} />
-
-  <div class="card" id="settings-github">
-  <h2>GitHub</h2>
-  <div class="gh" data-testid="settings-gh">
-    <p class="title">{panel.title}</p>
-    <p class="detail">{panel.detail}</p>
-    <dl>
-      <dt>Authentication</dt>
-      <dd data-testid="settings-gh-auth">
-        {panel.authenticated === null ? "Unknown" : panel.authenticated ? "Authenticated" : "Not authenticated"}{panel.user ? ` as ${panel.user}` : ""}
-      </dd>
-    </dl>
-    <h3>Rate limits</h3>
-    {#if panel.limits.length}
-      <table data-testid="settings-rate-limits">
-        <thead>
-          <tr><th scope="col">Resource</th><th scope="col">Remaining</th><th scope="col">Limit</th><th scope="col">Resets</th></tr>
-        </thead>
-        <tbody>
-          {#each panel.limits as l, i (i)}
-            <tr data-resource={l.resource}>
-              <th scope="row">{l.resource}</th>
-              <td>{fmt(l.remaining)}</td>
-              <td>{fmt(l.limit)}</td>
-              <td>{l.resets ?? "—"}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    {:else}
-      <p class="detail" data-testid="settings-no-rate">No rate-limit information yet.</p>
-    {/if}
-  </div>
-  </div>
-  </div>
   </div>
 </section>
 
 <style>
-  .settings {
-    height: 100%;
-    overflow: auto;
-    font: var(--t-body);
-    color: var(--text);
-  }
-  .top {
-    padding: var(--s-5) var(--s-7) var(--s-3);
-  }
+  .settings { height: 100%; overflow: auto; font: var(--t-body); color: var(--text); }
+  .top { padding: var(--s-5) var(--s-7) var(--s-4); }
   h1 { font: var(--t-title); margin: 0; }
-  .layout {
-    display: grid;
-    grid-template-columns: 200px minmax(0, 720px);
-    gap: var(--s-7);
-    padding: 0 var(--s-7) var(--s-10);
-  }
-  .snav {
-    position: sticky;
-    top: 0;
-    align-self: start;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-0_5);
-  }
+  .lede { margin: var(--s-1) 0 0; color: var(--muted); }
+  .layout { display: grid; grid-template-columns: 188px minmax(0, 760px); gap: var(--s-7); padding: 0 var(--s-7) var(--s-10); }
+  .snav { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: var(--s-0_5); }
   .snav a {
     padding: var(--s-1_5) var(--s-3);
     border-radius: var(--r-md);
+    border-left: 2px solid transparent;
     color: var(--text-2);
     text-decoration: none;
     font-weight: 500;
   }
   .snav a:hover { background: var(--hover); color: var(--text); }
-  .content { display: flex; flex-direction: column; gap: var(--s-4); }
-  .card {
-    padding: var(--s-4) var(--s-5);
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    background: var(--surface);
+  .snav a.on { color: var(--text); background: var(--hover); border-left-color: var(--needs); font-weight: 600; }
+  .content { display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; }
+
+  /* Shared by this screen's cards, including Accounts and NotifySettings. */
+  .settings :global(.card) { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+  .settings :global(.card-h) { padding: var(--s-4) var(--s-5) var(--s-3); border-bottom: 1px solid var(--border); }
+  .settings :global(.card-h h2) { font: var(--t-heading); margin: 0; }
+  .settings :global(.card-h .sub) { margin: var(--s-0_5) 0 0; color: var(--muted); font-size: 12.5px; }
+  .settings :global(.card-f) { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); padding: var(--s-3) var(--s-5); background: var(--hover); border-top: 1px solid var(--border); }
+  .settings :global(.srow) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--s-2) var(--s-5);
+    padding: var(--s-3) var(--s-5);
+    border-bottom: 1px solid var(--border);
   }
-  h2 { font: var(--t-heading); margin: 0 0 var(--s-3); }
-  h3 { font: var(--t-label); text-transform: uppercase; letter-spacing: 0.06em; margin: var(--s-4) 0 var(--s-2); color: var(--muted); }
-  form { display: flex; flex-direction: column; gap: var(--s-3); }
-  label {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-1);
-    font-weight: 500;
-    color: var(--text);
-  }
-  input[type="number"], input[type="text"], textarea {
+  .settings :global(.srow:last-child) { border-bottom: 0; }
+  .settings :global(.srow.stack) { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .settings :global(.srow .wide) { grid-column: 1 / -1; }
+  .settings :global(.lab) { min-width: 0; }
+  .settings :global(.name) { display: block; font-weight: 600; color: var(--text); }
+  .settings :global(.help) { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+  .settings :global(.ctl) { display: flex; align-items: center; gap: var(--s-2); }
+  .settings :global(.ctl.wide) { width: 100%; }
+  .settings :global(.cmd .txt) { flex: 1; }
+
+  .settings :global(input.txt), .settings :global(input.num), .settings :global(textarea.txt), .settings :global(select), .settings :global(input[type="time"]) {
     font: var(--t-body);
-    padding: 0 var(--s-2);
     height: 32px;
+    padding: 0 var(--s-2);
     border: 1px solid var(--border-2);
     border-radius: var(--r-md);
     background: var(--surface);
     color: var(--text);
+    box-sizing: border-box;
   }
-  textarea { height: auto; padding: var(--s-2); }
-  .theme { display: flex; gap: var(--s-4); margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); }
-  .notifications { display: flex; align-items: center; gap: var(--s-3); margin: 0; }
-  .notifications .choice { flex-direction: row; align-items: center; gap: var(--s-1_5); }
-  .theme legend { font: var(--t-chip); font-weight: 500; color: var(--text-2); }
-  .theme .choice { flex-direction: row; align-items: center; gap: var(--s-1_5); font-weight: 400; }
-  .actions { display: flex; align-items: center; gap: var(--s-3); }
-  .cmd { display: flex; align-items: flex-end; gap: var(--s-2); }
-  .cmd label { flex: 1; }
-  button {
+  .settings :global(input.txt) { width: 100%; }
+  .settings :global(input.num) { width: 96px; text-align: right; }
+  .settings :global(textarea.txt) { width: 100%; height: auto; padding: var(--s-2); resize: vertical; }
+  .settings :global(.mono) { font: var(--t-mono); }
+  .settings :global(input:focus-visible), .settings :global(textarea:focus-visible), .settings :global(select:focus-visible), .settings :global(button:focus-visible) {
+    outline: 2px solid var(--needs);
+    outline-offset: 1px;
+  }
+
+  .settings :global(input.switch) {
+    appearance: none;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    border-radius: var(--r-pill);
+    background: var(--off);
+    position: relative;
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-out);
+  }
+  .settings :global(input.switch)::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--surface);
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .settings :global(input.switch:checked) { background: var(--primary); }
+  .settings :global(input.switch:checked)::after { transform: translateX(16px); }
+  .settings :global(input.switch:disabled) { opacity: 0.5; cursor: default; }
+  .settings :global(input.switch:focus-visible) { outline: 2px solid var(--needs); outline-offset: 2px; }
+
+  .settings :global(.btn) {
     height: 32px;
     padding: 0 var(--s-4);
     border: 1px solid var(--border-2);
@@ -358,25 +436,38 @@
     font-weight: 500;
     cursor: pointer;
   }
-  button[type="submit"] {
-    border-color: var(--primary);
-    background: var(--primary);
-    color: var(--on-primary);
-  }
-  button:disabled { opacity: 0.6; cursor: default; }
-  .msg.ok { color: var(--ok-fg); }
-  .msg.error { color: var(--fail-fg); }
-  .detail, .title { margin: 0 0 var(--s-1); }
-  .title { font-weight: 600; }
-  .detail { color: var(--muted); }
-  dl { display: flex; gap: var(--s-2); margin: var(--s-2) 0; }
-  dt { color: var(--text-2); }
-  dd { margin: 0; }
+  .settings :global(.btn:hover:not(:disabled)) { background: var(--hover); }
+  .settings :global(.btn.primary) { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+  .settings :global(.btn.primary:hover:not(:disabled)) { background: var(--primary); filter: brightness(1.08); }
+  .settings :global(.btn:disabled) { opacity: 0.6; cursor: default; }
+
+  /* A segmented control: the radios stay real, only the look changes. */
+  .seg { display: inline-flex; margin: 0; padding: 2px; gap: 2px; border: 0; border-radius: var(--r-md); background: var(--neutral-bg); }
+  .seg .opt { position: relative; display: block; }
+  .seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .seg span { display: block; padding: 5px 12px; border-radius: var(--r-sm); color: var(--text-2); font-weight: 500; white-space: nowrap; }
+  .seg .opt:has(input:checked) span { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border-2); }
+  .seg .opt:has(input:focus-visible) span { outline: 2px solid var(--needs); }
+
+  .msg.ok { color: var(--ok-fg); margin: 0; }
+  .msg.error { color: var(--fail-fg); margin: 0; }
+  .notice { display: flex; gap: var(--s-4); }
+
+  .state { padding: 2px 10px; border-radius: var(--r-pill); font: var(--t-chip); font-weight: 600; white-space: nowrap; }
+  .state.ok { background: var(--ok-bg); color: var(--ok-fg); }
+  .state.bad { background: var(--fail-bg); color: var(--fail-fg); }
+  .rates { padding: var(--s-2) var(--s-5) var(--s-4); }
+  h3 { font: var(--t-label); text-transform: uppercase; letter-spacing: 0.06em; margin: var(--s-2) 0 var(--s-2); color: var(--muted); }
   table { border-collapse: collapse; width: 100%; font: var(--t-mono); }
   th, td { text-align: left; padding: var(--s-1_5) var(--s-3) var(--s-1_5) 0; border-bottom: 1px solid var(--border); font-weight: 400; }
+  tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
   thead th { font: var(--t-label); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .meter { display: inline-block; width: 56px; height: 6px; margin-right: var(--s-2); border-radius: var(--r-pill); background: var(--neutral-bg); vertical-align: middle; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--ok-fg); }
+
   @media (max-width: 1000px) {
-    .layout { grid-template-columns: minmax(0, 1fr); }
+    .layout { grid-template-columns: minmax(0, 1fr); padding: 0 var(--s-5) var(--s-10); }
+    .top { padding-inline: var(--s-5); }
     .snav { position: static; flex-direction: row; flex-wrap: wrap; }
   }
 </style>

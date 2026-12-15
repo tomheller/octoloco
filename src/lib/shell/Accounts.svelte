@@ -59,71 +59,75 @@
   const extras = $derived((accounts ?? []).filter((a) => !a.active));
 </script>
 
-<div class="card" id="settings-accounts" data-testid="settings-accounts">
-  <div class="head">
-    <h2>GitHub accounts</h2>
-    <button type="button" data-testid="accounts-recheck" disabled={checking || busy} onclick={recheck}>{checking ? "Checking…" : "Check again"}</button>
+<section class="card" id="settings-accounts" data-testid="settings-accounts" aria-labelledby="h-accounts">
+  <div class="card-h head">
+    <div>
+      <h2 id="h-accounts">GitHub accounts</h2>
+      <p class="sub">Only gh's active account syncs until you switch another on.</p>
+    </div>
+    <button type="button" class="btn" data-testid="accounts-recheck" disabled={checking || busy} onclick={recheck}>{checking ? "Checking…" : "Check again"}</button>
   </div>
   {#if accounts === null}
-    <p class="hint">{failed ? "Accounts could not be read." : "Reading accounts…"}</p>
+    <div class="srow"><p class="help">{failed ? "Accounts could not be read." : "Reading accounts…"}</p></div>
   {:else if accounts.length === 0}
-    <p class="hint">No GitHub account is signed in. Run gh auth login in a terminal.</p>
+    <div class="srow"><p class="help">No GitHub account is signed in. Run <code>gh auth login</code> in a terminal, then press Check again.</p></div>
   {:else}
-    <ul class="accounts">
-      {#each accounts as a (a.login)}
-        <li data-account={a.login} data-testid={`account-${a.login}`}>
-          <div class="who">
-            <b>{a.login}</b>
+    {#each accounts as a (a.login)}
+      <div class="srow" data-account={a.login} data-testid={`account-${a.login}`}>
+        <div class="lab">
+          <span class="name who">
+            {a.login}
             {#if a.active}<span class="tag">Active in gh, always on</span>{/if}
             {#if !a.signed_in}<span class="tag warn">Signed out of gh</span>{/if}
-            <span class="orgs">{a.orgs.length ? a.orgs.join(", ") : "No orgs yet"}</span>
+          </span>
+          <p class="help">{a.orgs.length ? a.orgs.join(", ") : "No orgs yet"}</p>
+        </div>
+        {#if !a.active}
+          <div class="ctl">
+            <label class="swl" for={`acc-${a.login}`}>Sync {a.login}</label>
+            <input id={`acc-${a.login}`} class="switch" type="checkbox" checked={a.enabled} disabled={busy || (!a.signed_in && !a.enabled)} onchange={(e) => toggle(a, e.currentTarget.checked)} />
           </div>
-          {#if !a.active}
-            <label class="sw">
-              <input type="checkbox" checked={a.enabled} disabled={busy || (!a.signed_in && !a.enabled)} onchange={(e) => toggle(a, e.currentTarget.checked)} />
-              Sync {a.login}
-            </label>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-    {#if extras.length === 0}
-      <p class="hint">Only gh's active account syncs. Sign in to another with <code>gh auth login</code> and it appears here, switched off.</p>
-    {:else}
-      <p class="hint">An extra account syncs its own orgs and is "me" for its own pull requests. Turning it off also turns its orgs off. Tokens are read from gh when needed and kept in memory only.</p>
-    {/if}
+        {/if}
+      </div>
+    {/each}
+    <div class="srow notice">
+      <p class="help">
+        {#if extras.length === 0}
+          Sign in to another account with <code>gh auth login</code> and it appears here, switched off.
+        {:else}
+          An extra account syncs its own orgs and is "me" for its own pull requests. Turning it off also turns its orgs off. Tokens are read from gh when needed and kept in memory only.
+        {/if}
+      </p>
+    </div>
     {#if accounts.length > 1}
-      <h3>Org owners</h3>
-      <p class="hint">An org belongs to one account. Handing it over turns it off until you enable it again.</p>
-      <ul class="owners">
-        {#each accounts as a (a.login)}
-          {#each a.orgs as org (org)}
-            <li data-org={org}>
-              <code>{org}</code>
+      <div class="owners-h"><h3>Org owners</h3><p class="help">An org belongs to one account. Handing it over turns it off until you enable it again.</p></div>
+      {#each accounts as a (a.login)}
+        {#each a.orgs as org (org)}
+          <div class="srow" data-org={org}>
+            <div class="lab"><code class="name mono">{org}</code></div>
+            <div class="ctl">
               <select aria-label={`Account for ${org}`} value={a.login} disabled={busy} onchange={(e) => handOver(org, e.currentTarget.value === a.login ? "" : e.currentTarget.value)}>
                 {#each accounts.filter((x) => x.signed_in) as x (x.login)}
                   <option value={x.login}>{x.login}</option>
                 {/each}
               </select>
-            </li>
-          {/each}
+            </div>
+          </div>
         {/each}
-      </ul>
+      {/each}
     {/if}
-    {#if failed}<p class="err" role="alert">That did not work. Check that gh is signed in to the account.</p>{/if}
+    {#if failed}<div class="srow"><p class="err" role="alert">That did not work. Check that gh is signed in to the account.</p></div>{/if}
   {/if}
-</div>
+</section>
 
 <style>
   .head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
-  .accounts, .owners { list-style: none; margin: 0 0 var(--s-3); padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
-  .accounts li, .owners li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); }
-  .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2); }
-  .tag { font: var(--t-chip); padding: 1px 8px; border-radius: 999px; background: var(--border); color: var(--text-2); }
+  .who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+  .tag { font: var(--t-chip); font-weight: 500; padding: 1px 8px; border-radius: var(--r-pill); background: var(--neutral-bg); color: var(--neutral-fg); }
   .tag.warn { background: var(--attn-bg); color: var(--attn-fg); }
-  .orgs { color: var(--muted); font-size: 12px; }
-  .sw { display: flex; align-items: center; gap: var(--s-1_5); white-space: nowrap; }
-  .hint { color: var(--text-2); font-size: 12.5px; margin: 0 0 var(--s-3); }
-  .err { color: var(--fail-fg); }
-  select { height: 30px; border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); padding: 0 var(--s-2); }
+  .swl { font-size: 12.5px; color: var(--text-2); }
+  .owners-h { padding: var(--s-3) var(--s-5) var(--s-1); border-top: 1px solid var(--border); }
+  .owners-h h3 { font: var(--t-label); text-transform: uppercase; letter-spacing: 0.06em; margin: 0; color: var(--muted); }
+  .err { color: var(--fail-fg); margin: 0; }
+  code { font: var(--t-mono); }
 </style>

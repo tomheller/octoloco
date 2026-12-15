@@ -203,6 +203,8 @@ replies in my threads, re-review, mention, review/CI flip/new conflict on my PR)
 default; configurable), muted bots never count. Item returns with dashed "back · new activity"; opening it lands on
 "Changed since you last looked". Irrelevant activity updates Done silently.
 
+**Settings layout** — a sticky section nav (highlights the section in view; becomes a wrapped row under 1000px) beside five cards: Appearance, Notifications, Sync & commands, GitHub accounts, GitHub status. Every card is a header (title + one-line note) over setting rows: name and help text on the left, the control on the right (long values such as paths and commands take a full-width row). Booleans are switches, the theme is a segmented control, notification reasons are toggle chips, and rate limits carry a small remaining-quota meter. Cards that save together (Sync & commands) end in a footer bar with the one primary Save.
+
 **Accounts** — Settings has a *GitHub accounts* card. gh's active account is listed as always on; every other signed-in account has a *Sync <login>* switch, off by default. With two or more accounts an *Org owners* list lets an org be handed to another account (it turns off until re-enabled). With two or more accounts each inbox row carries a small account pill after the repo reference, `account:` joins the search keys, and the wizard's org step shows the extra accounts' switches with each org's owner.
 
 **Worktree (w)** — pre-check clone mapping (unmapped → disabled with reason + *Clone it here* / *Locate clone…* / copy

@@ -105,39 +105,63 @@
   }
 </script>
 
-<section class="notify" aria-labelledby="notify-title" data-testid="settings-notify">
-  <h2 id="notify-title">Notification controls</h2>
+<div class="notify" data-testid="settings-notify">
+  <div class="srow">
+    <div class="lab"><label for="n-sound" class="name">Sound alerts</label><p class="help">Play a short sound with each notification.</p></div>
+    <div class="ctl"><input id="n-sound" class="switch" type="checkbox" checked={sound} onchange={onSound} /></div>
+  </div>
 
-  <label class="row"><input type="checkbox" checked={sound} onchange={onSound} /> Sound alerts</label>
+  <div class="srow stack">
+    <div class="lab">
+      <span class="name" id="n-reasons">Notify only for these reasons</span>
+      <p class="help">None selected means every reason notifies.</p>
+    </div>
+    <fieldset class="reasons" data-testid="notify-reasons" aria-labelledby="n-reasons">
+      {#each REASONS as [code, label] (code)}
+        <label class="pill"><input type="checkbox" checked={reasons.includes(code)} onchange={(e) => onReason(code, e)} /><span>{label}</span></label>
+      {/each}
+    </fieldset>
+  </div>
 
-  <fieldset data-testid="notify-reasons">
-    <legend>Notify only for these reasons (none checked means every reason)</legend>
-    {#each REASONS as [code, label] (code)}
-      <label class="row"><input type="checkbox" checked={reasons.includes(code)} onchange={(e) => onReason(code, e)} /> {label}</label>
-    {/each}
-  </fieldset>
-
-  <fieldset data-testid="notify-quiet">
-    <legend>Quiet hours</legend>
-    <label class="row"><input type="checkbox" checked={quiet} onchange={onQuiet} /> Enable quiet hours</label>
-    <label class="time">Quiet hours start<input type="time" value={start} onchange={(e) => onTime("start", e)} /></label>
-    <label class="time">Quiet hours end<input type="time" value={end} onchange={(e) => onTime("end", e)} /></label>
-  </fieldset>
+  <div class="srow" data-testid="notify-quiet">
+    <div class="lab">
+      <label for="n-quiet" class="name">Enable quiet hours</label>
+      <p class="help">No notifications between these times, every day.</p>
+    </div>
+    <div class="ctl">
+      <input id="n-quiet" class="switch" type="checkbox" checked={quiet} onchange={onQuiet} />
+    </div>
+    <div class="times wide">
+      <span>From</span>
+      <input type="time" aria-label="Quiet hours start" value={start} disabled={!quiet} onchange={(e) => onTime("start", e)} />
+      <span>to</span>
+      <input type="time" aria-label="Quiet hours end" value={end} disabled={!quiet} onchange={(e) => onTime("end", e)} />
+    </div>
+  </div>
 
   {#if error}
-    <p class="msg error" role="alert">The notification settings could not be stored.</p>
+    <div class="srow"><p class="msg error" role="alert">The notification settings could not be stored.</p></div>
   {/if}
-</section>
+</div>
 
 <style>
   .notify { font: var(--t-body); color: var(--text); }
-  h2 { font: var(--t-heading); margin: 0 0 var(--s-3); }
-  fieldset { margin: var(--s-3) 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-md); }
-  legend { font: var(--t-chip); font-weight: 500; color: var(--text-2); padding: 0 var(--s-1); }
-  [data-testid="notify-reasons"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--s-1) var(--s-3); }
-  [data-testid="notify-reasons"] legend { grid-column: 1 / -1; }
-  .row { display: flex; align-items: center; gap: var(--s-1_5); }
-  .time { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); margin-top: var(--s-2); font-weight: 500; }
-  .time input { height: 32px; width: 140px; padding: 0 var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
-  .msg.error { color: var(--fail-fg); }
+  .reasons { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; border: 0; }
+  .pill { position: relative; display: inline-flex; }
+  .pill input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+  .pill span {
+    padding: 4px 12px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-pill);
+    color: var(--text-2);
+    font: var(--t-chip);
+    font-weight: 500;
+    background: var(--surface);
+  }
+  .pill:hover span { background: var(--hover); }
+  .pill:has(input:checked) span { background: var(--needs-bg); border-color: var(--needs); color: var(--needs-fg); }
+  .pill:has(input:focus-visible) span { outline: 2px solid var(--needs); outline-offset: 1px; }
+  .times { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }
+  .times input:disabled { opacity: 0.5; }
+  .msg.error { color: var(--fail-fg); margin: 0; }
 </style>
