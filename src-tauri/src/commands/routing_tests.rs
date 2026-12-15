@@ -19,6 +19,8 @@ type Log = Arc<Mutex<Vec<(String, String)>>>;
 struct Fake {
     who: String,
     log: Log,
+    /// What `gh auth status` prints; `None` fails (active account unknown).
+    auth: Option<String>,
 }
 
 impl Fake {
@@ -31,7 +33,8 @@ impl Fake {
 
 impl GhClient for Fake {
     async fn auth_status(&self) -> Result<String, GhError> {
-        Err(self.note("auth".into()))
+        // Not logged: only the data calls matter to the routing assertions.
+        self.auth.clone().ok_or(GhError::Network("fake".into()))
     }
     async fn viewer(&self) -> Result<Value, GhError> {
         Err(self.note("viewer".into()))
@@ -50,6 +53,16 @@ impl GhClient for Fake {
 struct Src {
     log: Log,
     unreachable: Vec<&'static str>,
+    /// The login `gh auth status` reports as active, if known.
+    active: Option<&'static str>,
+}
+
+impl Src {
+    fn auth(&self) -> Option<String> {
+        self.active.map(|a| {
+            format!("  ✓ Logged in to github.com account {a} (keyring)\n  - Active account: true\n")
+        })
+    }
 }
 
 impl ClientSource for Src {
@@ -58,6 +71,7 @@ impl ClientSource for Src {
         Fake {
             who: "primary".into(),
             log: self.log.clone(),
+            auth: self.auth(),
         }
     }
     async fn for_account(&self, login: &str) -> Result<Fake, GhError> {
@@ -67,6 +81,7 @@ impl ClientSource for Src {
         Ok(Fake {
             who: login.into(),
             log: self.log.clone(),
+            auth: None,
         })
     }
 }
@@ -116,6 +131,7 @@ async fn each_org_is_synced_as_its_own_account() {
     let r = Routed(Src {
         log: log.clone(),
         unreachable: vec![],
+        active: None,
     });
     for org in enabled_orgs(&db).unwrap() {
         let _ = r.sync_org(&db, &org).await;
@@ -140,6 +156,7 @@ async fn detail_fetches_each_prs_by_its_own_account() {
     let r = Routed(Src {
         log: log.clone(),
         unreachable: vec![],
+        active: None,
     });
     let _ = r.sync_details(&db, "2026-01-01T00:00:00Z").await.unwrap();
     for (who, what) in calls(&log) {
@@ -166,6 +183,7 @@ async fn an_account_whose_token_cannot_be_read_is_skipped_not_run_as_another() {
     let r = Routed(Src {
         log: log.clone(),
         unreachable: vec!["tom-work"],
+        active: None,
     });
     let run = r.sync_details(&db, "2026-01-01T00:00:00Z").await.unwrap();
     // The primary's PRs still synced; tom-work's were never fetched with its token missing.
@@ -236,6 +254,7 @@ async fn the_sweep_run_row_keeps_the_first_failure_across_accounts() {
     let r = Routed(Src {
         log,
         unreachable: vec!["tom-work"],
+        active: None,
     });
     let run = r.sweep(&db, "2026-02-02T00:00:00Z").await.unwrap();
     assert!(run.batches.iter().any(|b| b.result.is_err()));
@@ -243,4 +262,70 @@ async fn the_sweep_run_row_keeps_the_first_failure_across_accounts() {
         .unwrap()
         .unwrap();
     assert!(row.last_error.is_some(), "the failure is recorded: {row:?}");
+}
+
+#[tokio::test]
+async fn after_a_gh_auth_switch_the_old_accounts_data_is_not_fetched_with_the_new_one() {
+    use crate::sync::scope::{Scope, covers};
+    let db = fixture("switch");
+    // gh is now active as someone else; tom (not an enabled extra) owns acme/PR_AAAA.
+    db.write(|c| {
+        c.execute_batch("INSERT INTO account (id, login) VALUES (3, 'someone-else');")?;
+        Ok(())
+    })
+    .unwrap();
+    let log: Log = Default::default();
+    let r = Routed(Src {
+        log: log.clone(),
+        unreachable: vec![],
+        active: Some("someone-else"),
+    });
+    // acme is tom's org: refused, and no call is made as the current gh account.
+    let acme = enabled_orgs(&db)
+        .unwrap()
+        .into_iter()
+        .find(|o| o.login == "acme")
+        .unwrap();
+    assert!(r.sync_org(&db, &acme).await.is_err());
+    assert!(
+        calls(&log).iter().all(|(w, _)| w != "primary"),
+        "{:?}",
+        calls(&log)
+    );
+    // Detail fetches nothing for tom's PR with the primary client either.
+    let _ = r.sync_details(&db, "2026-01-01T00:00:00Z").await.unwrap();
+    assert!(
+        calls(&log)
+            .iter()
+            .all(|(w, what)| w != "primary" || !what.contains("PR_AAAA"))
+    );
+    // The scope itself: only the active account's PRs, and never an enabled extra's.
+    db.read(|c| {
+        assert!(!covers(c, Scope::ActiveOnly(3), "PR_AAAA")?);
+        assert!(covers(c, Scope::ActiveOnly(1), "PR_AAAA")?);
+        assert!(
+            !covers(c, Scope::ActiveOnly(2), "PR_BBBB")?,
+            "an enabled extra is served by its own token"
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[tokio::test]
+async fn when_gh_is_active_as_the_orgs_account_it_syncs_as_before() {
+    let db = fixture("active-ok");
+    let log: Log = Default::default();
+    let r = Routed(Src {
+        log: log.clone(),
+        unreachable: vec![],
+        active: Some("tom"),
+    });
+    let acme = enabled_orgs(&db)
+        .unwrap()
+        .into_iter()
+        .find(|o| o.login == "acme")
+        .unwrap();
+    let _ = r.sync_org(&db, &acme).await;
+    assert!(calls(&log).iter().any(|(w, _)| w == "primary"));
 }

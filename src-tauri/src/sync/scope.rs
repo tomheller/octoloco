@@ -14,6 +14,11 @@ pub enum Scope {
     Primary,
     /// PRs of one enabled extra account (`account.id`).
     Account(i64),
+    /// PRs of the one account gh is active as (`account.id`, or -1 when it has
+    /// no row yet), when that account is not an enabled extra. Used when gh's
+    /// active account is known, so the primary client never fetches PRs of
+    /// another account that merely is not enabled.
+    ActiveOnly(i64),
 }
 
 /// True when `scope` covers the PR. A PR with no owning account is covered
@@ -39,6 +44,8 @@ pub fn covers(conn: &Connection, scope: Scope, pr_id: &str) -> DbResult<bool> {
         (Scope::Primary, Some((_, enabled))) => enabled == 0,
         (Scope::Account(_), None) => false,
         (Scope::Account(id), Some((a, enabled))) => a == id && enabled == 1,
+        (Scope::ActiveOnly(_), None) => false,
+        (Scope::ActiveOnly(id), Some((a, enabled))) => a == id && enabled == 0,
     })
 }
 

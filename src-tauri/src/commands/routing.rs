@@ -104,6 +104,39 @@ impl ClientSource for SystemClients {
 #[derive(Clone, Copy, Default)]
 pub struct Routed<S: ClientSource>(pub S);
 
+/// The login gh is active as, when it can be read. `None` (gh failed or the
+/// text has no account) means "unknown", and callers then keep the old
+/// behaviour rather than block every sync.
+pub async fn active_login<S: ClientSource>(src: &S) -> Option<String> {
+    let text = src.primary().auth_status().await.ok()?;
+    crate::gh::accounts::parse_accounts(&text)
+        .into_iter()
+        .find(|a| a.active)
+        .map(|a| a.login)
+}
+
+/// The scope the primary client may fetch: PRs of the active account only
+/// when it is known (so a `gh auth switch` outside the app never makes the
+/// old account's data be fetched with the new account's credentials), else
+/// every PR of a non-extra account as before.
+fn primary_scope(db: &Db, active: Option<&str>) -> Result<Scope, DbError> {
+    let Some(login) = active else {
+        return Ok(Scope::Primary);
+    };
+    let id = db
+        .list_accounts()?
+        .into_iter()
+        .find(|a| a.login.eq_ignore_ascii_case(login))
+        .map_or(-1, |a| a.id);
+    Ok(Scope::ActiveOnly(id))
+}
+
+/// True when an org of a non-extra account may be read with the primary
+/// client: the active account is unknown, or it is this org's account.
+pub fn primary_may_serve(active: Option<&str>, account_login: &str) -> bool {
+    active.is_none_or(|a| a.eq_ignore_ascii_case(account_login))
+}
+
 /// The enabled extra accounts: `(account id, login)`.
 fn extras(db: &Db) -> Result<Vec<(i64, String)>, DbError> {
     Ok(db
@@ -121,7 +154,16 @@ impl<S: ClientSource> OrgSyncer for Routed<S> {
                 let c = self.0.for_account(&login).await?;
                 crate::sync::discovery::sync_org(&c, db, org).await
             }
-            _ => crate::sync::discovery::sync_org(&self.0.primary(), db, org).await,
+            Some((_, login, false)) => {
+                // Not an enabled extra: only gh's active account may be read
+                // with the primary client. After a `gh auth switch` elsewhere,
+                // this org's account is no longer the one gh would use.
+                if !primary_may_serve(active_login(&self.0).await.as_deref(), &login) {
+                    return Err(GhError::NotAuthenticated.into());
+                }
+                crate::sync::discovery::sync_org(&self.0.primary(), db, org).await
+            }
+            None => crate::sync::discovery::sync_org(&self.0.primary(), db, org).await,
         }
     }
 }
@@ -129,8 +171,8 @@ impl<S: ClientSource> OrgSyncer for Routed<S> {
 impl<S: ClientSource> DetailSyncer for Routed<S> {
     async fn sync_details(&self, db: &Db, now: &str) -> Result<DetailRun, DbError> {
         let hook = crate::inbox::recompute_hook;
-        let mut run =
-            sync_details_scoped(&self.0.primary(), db, &[], now, hook, Scope::Primary).await?;
+        let scope = primary_scope(db, active_login(&self.0).await.as_deref())?;
+        let mut run = sync_details_scoped(&self.0.primary(), db, &[], now, hook, scope).await?;
         for (id, login) in extras(db)? {
             match self.0.for_account(&login).await {
                 Ok(c) => {
@@ -152,8 +194,8 @@ impl<S: ClientSource> DetailSyncer for Routed<S> {
 impl<S: ClientSource> SweepSyncer for Routed<S> {
     async fn sweep(&self, db: &Db, now: &str) -> Result<SweepRun, DbError> {
         let hook = crate::inbox::recompute_hook;
-        let mut run =
-            sweep_closures_scoped(&self.0.primary(), db, now, hook, Scope::Primary).await?;
+        let scope = primary_scope(db, active_login(&self.0).await.as_deref())?;
+        let mut run = sweep_closures_scoped(&self.0.primary(), db, now, hook, scope).await?;
         for (id, login) in extras(db)? {
             match self.0.for_account(&login).await {
                 Ok(c) => {

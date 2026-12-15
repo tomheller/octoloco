@@ -55,12 +55,18 @@ pub async fn refresh_catalog<C: GhClient>(c: &C, db: &Db) -> usize {
 pub async fn refresh_catalog_routed<S: ClientSource>(src: &S, db: &Db) -> usize {
     let Ok(orgs) = enabled_orgs(db) else { return 0 };
     let mut ok = 0;
+    let active = crate::commands::routing::active_login(src).await;
     for org in orgs {
         let done = match db.org_account(org.id) {
             Ok(Some((_, login, true))) => match src.for_account(&login).await {
                 Ok(c) => refresh_org(&c, db, &org).await,
                 Err(_) => false,
             },
+            Ok(Some((_, login, false)))
+                if !crate::commands::routing::primary_may_serve(active.as_deref(), &login) =>
+            {
+                false
+            }
             _ => refresh_org(&src.primary(), db, &org).await,
         };
         if done {
