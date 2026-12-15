@@ -366,7 +366,9 @@
     outline: none;
     min-width: 0;
     overflow-y: auto;
-    padding: var(--s-5) var(--s-6);
+    /* The content never grows past --detail-max-w: on a wide window the extra
+       width becomes side margin instead of very long lines. */
+    padding: var(--s-5) max(var(--s-6), calc((100% - var(--detail-max-w)) / 2));
     background: var(--surface);
     border-left: 1px solid var(--border);
     color: var(--text);
