@@ -167,6 +167,18 @@ impl<S: ClientSource> SweepSyncer for Routed<S> {
                 }),
             }
         }
+        // Each scoped sweep recorded its own run row, so a later account's
+        // success would hide an earlier account's failure (and an account
+        // whose token could not be read recorded nothing). Record once, from
+        // every batch, with the first failure's code.
+        if !run.batches.is_empty() {
+            let code = run
+                .batches
+                .iter()
+                .find_map(|b| b.result.as_ref().err())
+                .map(|e| crate::sync::sweep::batch_error_code(e).as_str());
+            db.record_sync_run(crate::sync::sweep::SWEEP_RUN_SCOPE, now, now, code)?;
+        }
         Ok(run)
     }
 }

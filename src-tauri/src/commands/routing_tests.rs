@@ -213,3 +213,34 @@ fn scopes_split_prs_between_the_primary_and_each_extra() {
     })
     .unwrap();
 }
+
+#[tokio::test]
+async fn the_sweep_run_row_keeps_the_first_failure_across_accounts() {
+    use crate::commands::sync::SweepSyncer;
+    use crate::sync::sweep::SWEEP_RUN_SCOPE;
+    let db = fixture("sweeprow");
+    // Only the extra account's PR is absent from its org's successful discovery.
+    db.write(|c| {
+        c.execute_batch(
+            "INSERT INTO sync_state (scope, last_started, last_success) VALUES
+               ('discovery:acme', '2026-02-01T00:00:00Z', '2026-02-01T00:00:01Z'),
+               ('discovery:corp', '2026-02-01T00:00:00Z', '2026-02-01T00:00:01Z');
+             UPDATE pull_request SET summary_fetched_at = '2026-01-01T00:00:00Z' WHERE node_id = 'PR_BBBB';",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    // The primary has nothing to sweep and tom-work cannot be reached: before the
+    // fix nothing was recorded at all, so the run looked clean.
+    let log: Log = Default::default();
+    let r = Routed(Src {
+        log,
+        unreachable: vec!["tom-work"],
+    });
+    let run = r.sweep(&db, "2026-02-02T00:00:00Z").await.unwrap();
+    assert!(run.batches.iter().any(|b| b.result.is_err()));
+    let row = crate::commands::sync::read_sync_state(&db, SWEEP_RUN_SCOPE)
+        .unwrap()
+        .unwrap();
+    assert!(row.last_error.is_some(), "the failure is recorded: {row:?}");
+}
