@@ -269,7 +269,7 @@
     <div class="top">
       <Overview {row} summary={detail?.summary ?? null} part={detail ? "head" : "all"} onopen={(u) => void open(u)} />
       <div class="act-row">
-        <button type="button" class="open-link" data-testid="open-in-browser" onclick={() => void open(row.url)}>
+        <button type="button" class="btn open-link" data-testid="open-in-browser" onclick={() => void open(row.url)}>
           <Icon name="open" size={14} />Open in browser<Kbd keys="o" />
         </button>
         <DispositionActions row={row} api={actionsApi} refresh={refreshInbox} {now} />
@@ -346,11 +346,13 @@
           <Reviewers participants={detail.summary.participants} reviews={detail.reviews} />
           <section class="local" data-testid="detail-local">
             <h3>Local</h3>
-            {#if prWorktree}
-              <p class="mono"><Icon name="worktree" size={13} /> {prWorktree.path}</p>
-            {:else}
-              <p><Icon name="worktree" size={13} /> No worktree yet <span class="hint">press <Kbd keys="w" /></span></p>
-            {/if}
+            <div class="lbody">
+              {#if prWorktree}
+                <p class="mono"><Icon name="worktree" size={13} /> {prWorktree.path}</p>
+              {:else}
+                <p><Icon name="worktree" size={13} /> No worktree yet <span class="hint">press <Kbd keys="w" /></span></p>
+              {/if}
+            </div>
           </section>
         </div>
       </div>
@@ -394,108 +396,85 @@
       display: inline-flex;
     }
   }
-  .top {
-    padding-bottom: var(--s-3);
-  }
+  .top { padding-bottom: var(--s-2); }
+  /* The action bar: one quiet strip under the header. */
   .act-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--s-3);
+    padding: var(--s-2) var(--s-3);
+    margin-bottom: var(--s-4);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--bg);
   }
-  .open-link {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-2);
-    height: 30px;
-    padding: 0 var(--s-3);
-    border: 1px solid var(--border-2);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--text);
-    font: var(--t-body);
-    font-weight: 500;
-    cursor: pointer;
-  }
-  .open-link:hover {
-    background: var(--hover);
-  }
-  .cols {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--s-6);
-  }
+  .open-link { padding: 0 var(--s-3); }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); align-items: start; }
   /* The reviewers panel sits to the right once the detail column is wide enough
      (DESIGN.md "Responsive"); narrower, it stacks under the tabs. */
-  .detail {
-    container-type: inline-size;
-  }
+  .detail { container-type: inline-size; }
   @container (min-width: 860px) {
-    .cols {
-      grid-template-columns: minmax(0, 1fr) 272px;
-    }
+    .cols { grid-template-columns: minmax(0, 1fr) 272px; }
+    .side { position: sticky; top: 0; }
   }
   .tabs {
     display: flex;
     gap: var(--s-1);
     border-bottom: 1px solid var(--border);
-    margin-bottom: var(--s-2);
+    margin-bottom: var(--s-4);
     overflow-x: auto;
   }
   .tabs button {
     display: inline-flex;
     align-items: center;
-    gap: var(--s-1_5);
-    padding: var(--s-2) var(--s-3);
+    gap: var(--s-2);
+    height: 38px;
+    padding: 0 var(--s-3);
     border: 0;
     border-bottom: 2px solid transparent;
     background: none;
     color: var(--text-2);
-    font: var(--t-body);
-    font-weight: 500;
+    font: var(--t-row);
     white-space: nowrap;
     cursor: pointer;
   }
-  .tabs button[aria-selected="true"] {
-    border-bottom-color: var(--needs);
-    color: var(--text);
-    font-weight: 600;
-  }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { border-bottom-color: var(--needs); color: var(--text); font-weight: 600; }
   .n {
-    padding: 0 var(--s-1_5);
+    padding: 0 var(--s-2);
     border-radius: var(--r-pill);
     background: var(--neutral-bg);
     color: var(--neutral-fg);
     font: var(--t-mono);
-    font-size: 10.5px;
+    font-size: 11px;
   }
-  .side {
-    min-width: 0;
+  .side { min-width: 0; }
+  .local {
+    margin: 0 0 var(--s-4);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    overflow: hidden;
   }
   .local h3 {
-    margin: 0 0 var(--s-2);
-    font: var(--t-label);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
+    margin: 0;
+    padding: var(--s-3) var(--s-4);
+    border-bottom: 1px solid var(--border);
+    font: var(--t-heading);
   }
+  .lbody { padding: var(--s-3) var(--s-4); }
   .local p {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: var(--s-1_5);
     margin: 0;
     font: var(--t-body);
     overflow-wrap: anywhere;
   }
-  .local .mono {
-    font: var(--t-mono);
-  }
-  .local .hint {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-1);
-    color: var(--muted);
-  }
+  .local .mono { font: var(--t-mono); }
+  .local .hint { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--muted); }
   .note {
     margin: 0 0 var(--s-4);
     font: var(--t-body);

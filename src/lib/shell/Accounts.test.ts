@@ -1,4 +1,5 @@
 // Multi-account opt-in: off until enabled; one owner per org.
+import { optionsOf, pick } from "../ui/testSelect";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import { mockApi } from "./mockApi";
@@ -36,9 +37,9 @@ describe("Accounts", () => {
 
   it("an org can be handed to another account", async () => {
     const { api } = setup();
-    await fireEvent.change(await screen.findByLabelText("Account for corp"), { target: { value: "tom" } });
+    await pick("Account for corp", "tom");
     await waitFor(() => expect(api.accountCalls).toEqual([["org", "corp", "tom"]]));
-    await waitFor(() => expect(screen.getByTestId("settings-accounts").querySelector('[data-org="corp"] select')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("settings-accounts").querySelector('[data-org="corp"] [role="combobox"]')).toBeTruthy());
   });
 
   it("with one account there is no switch and no owner list", async () => {

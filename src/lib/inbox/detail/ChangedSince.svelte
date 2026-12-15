@@ -43,6 +43,7 @@
     </ul>
     <button
       type="button"
+      class="btn sm"
       data-testid="mark-seen"
       onclick={() => {
         seen = true;
@@ -56,33 +57,13 @@
   .changed {
     margin: 0 0 var(--s-4);
     padding: var(--s-3) var(--s-4);
-    border: 1px solid var(--needs);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--needs);
     border-radius: var(--r-lg);
     background: var(--needs-bg);
     color: var(--needs-fg);
   }
-  h3 {
-    margin: 0 0 var(--s-2);
-    font: var(--t-label);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--needs-fg);
-  }
-  button {
-    padding: var(--s-1) var(--s-3);
-    border: 1px solid var(--needs);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--needs-fg);
-    font: var(--t-chip);
-    cursor: pointer;
-  }
-  p,
-  ul {
-    margin: 0 0 var(--s-2);
-    font: var(--t-body);
-  }
-  ul {
-    padding-left: var(--s-5);
-  }
+  h3 { margin: 0 0 var(--s-1); font: var(--t-heading); color: var(--needs-fg); }
+  p, ul { margin: 0 0 var(--s-2); font: var(--t-body); }
+  ul { padding-left: var(--s-5); }
 </style>

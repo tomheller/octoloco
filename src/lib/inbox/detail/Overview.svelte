@@ -66,13 +66,13 @@
 {#if summary && part !== "head"}
   <DetailSection id="overview" title="Overview">
     <dl class="facts">
-      <dt>Author</dt>
-      <dd data-testid="detail-author">{summary.author_login ?? "unknown"}</dd>
-      <dt>State</dt>
-      <dd data-testid="detail-state" data-state={summary.is_draft ? "DRAFT" : summary.state}>{stateLabel}</dd>
-      <dt>Branches</dt>
-      <dd class="mono" data-testid="detail-branches">{summary.head_ref ?? "?"} → {summary.base_ref ?? "?"}</dd>
-      <dt>Labels</dt>
+      <div class="fact"><dt>Author</dt>
+      <dd data-testid="detail-author">{summary.author_login ?? "unknown"}</dd></div>
+      <div class="fact"><dt>State</dt>
+      <dd data-testid="detail-state" data-state={summary.is_draft ? "DRAFT" : summary.state}><span class="state s-{(summary.is_draft && summary.state === "OPEN" ? "DRAFT" : summary.state).toLowerCase()}">{stateLabel}</span></dd></div>
+      <div class="fact"><dt>Branches</dt>
+      <dd class="mono" data-testid="detail-branches">{summary.head_ref ?? "?"} → {summary.base_ref ?? "?"}</dd></div>
+      <div class="fact"><dt>Labels</dt>
       <dd>
         {#if summary.labels.length}
           <ul class="labels" data-testid="detail-labels">
@@ -81,7 +81,7 @@
         {:else}
           <span class="none" data-testid="detail-labels-none">None</span>
         {/if}
-      </dd>
+      </dd></div>
     </dl>
     {#if summary.body && summary.body.trim() !== ""}
       <p class="body" data-testid="detail-body">{summary.body}</p>
@@ -92,37 +92,30 @@
 {/if}
 
 <style>
-  .head {
-    padding-bottom: var(--s-4);
-  }
+  .head { padding-bottom: var(--s-4); }
   h2 {
-    margin: 0 0 var(--s-2);
+    margin: 0 0 var(--s-3);
     font: var(--t-title);
+    line-height: 1.3;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
   }
-  .ref,
-  .url,
-  .mono {
-    font: var(--t-mono);
-  }
+  .ref, .url, .mono { font: var(--t-mono); }
   .ref {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--s-1_5);
+    margin: 0 0 var(--s-2);
+    color: var(--muted);
   }
   .branch {
-    padding: 0 var(--s-1_5);
+    padding: 1px var(--s-2);
     border-radius: var(--r-xs);
     background: var(--neutral-bg);
     color: var(--neutral-fg);
   }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-3);
-    margin: 0 0 var(--s-2);
-  }
+  .chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin: 0 0 var(--s-3); }
   .rchip {
     display: inline-flex;
     align-items: center;
@@ -130,66 +123,55 @@
     padding: var(--s-1) var(--s-2);
     border-radius: var(--r-sm);
     font: var(--t-chip);
+    font-weight: 600;
   }
-  .size {
-    font: var(--t-mono);
-  }
+  .size { font: var(--t-mono); }
   .add { color: var(--ok-fg); }
   .del { color: var(--fail-fg); }
-  .ref {
-    margin: 0 0 var(--s-1);
-    color: var(--muted);
-  }
-  .url {
-    margin: 0;
-    color: var(--text-2);
-    overflow-wrap: anywhere;
-  }
-  .link {
-    color: var(--text-2);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    cursor: pointer;
-  }
-  .link:hover {
-    color: var(--text);
-  }
+  .url { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+  .link { color: var(--muted); text-decoration: none; cursor: pointer; }
+  .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+
+  /* Facts: a bordered grid, caption over value. */
   .facts {
     display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: var(--s-2) var(--s-4);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     margin: 0 0 var(--s-4);
-    font: var(--t-body);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    overflow: hidden;
   }
+  .fact { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); min-width: 0; }
+  .fact:nth-child(odd) { border-right: 1px solid var(--border); }
+  .fact:nth-last-child(-n + 2) { border-bottom: 0; }
   dt {
+    margin: 0 0 var(--s-1);
+    font: var(--t-label);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
     color: var(--muted);
   }
-  dd {
-    margin: 0;
-    min-width: 0;
-  }
-  .labels {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s-1);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .labels li {
-    padding: 0 var(--s-2);
-    border: 1px solid var(--border);
-    border-radius: var(--r-pill);
-    font: var(--t-chip);
-  }
+  dd { margin: 0; min-width: 0; font: var(--t-row); font-weight: 500; overflow-wrap: anywhere; }
+  dd.mono { font: var(--t-mono); }
+  .state { display: inline-block; padding: 1px var(--s-2); border-radius: var(--r-sm); font: var(--t-chip); font-weight: 600; background: var(--neutral-bg); color: var(--neutral-fg); }
+  .state.s-open { background: var(--ok-bg); color: var(--ok-fg); }
+  .state.s-merged { background: var(--done-bg); color: var(--merged-fg); }
+  .state.s-closed { background: var(--fail-bg); color: var(--fail-fg); }
+  .labels { display: flex; flex-wrap: wrap; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+  .labels li { padding: 1px var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-pill); font: var(--t-chip); font-weight: 500; }
   .body {
     margin: 0;
-    font: var(--t-body);
+    max-width: 68ch;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--text);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .none {
-    margin: 0;
-    color: var(--muted);
+  .none { margin: 0; color: var(--muted); }
+  @container (max-width: 520px) {
+    .facts { grid-template-columns: minmax(0, 1fr); }
+    .fact:nth-child(odd) { border-right: 0; }
+    .fact:nth-last-child(2) { border-bottom: 1px solid var(--border); }
   }
 </style>

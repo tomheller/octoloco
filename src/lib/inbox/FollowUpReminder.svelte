@@ -3,6 +3,7 @@
   // reminder never moves the PR out of Waiting or touches GitHub.
   import type { Api } from "../api";
   import type { InboxRow } from "../bindings";
+  import Select from "../ui/Select.svelte";
 
   let {
     row,
@@ -118,15 +119,13 @@
     {/if}
     <div class="row">
       <label for="reminder-after">{dueAt ? "Snooze for" : "Remind me in"}</label>
-      <select id="reminder-after" aria-label="Reminder delay" bind:value={choice} disabled={busy}>
-        {#each Object.entries(presets) as [key, p] (key)}<option value={key}>{p.label}</option>{/each}
-      </select>
+      <Select id="reminder-after" label="Reminder delay" options={Object.entries(presets).map(([key, p]) => ({ value: key, label: p.label }))} bind:value={choice} disabled={busy} />
       {#if dueAt}
-        <button type="button" disabled={busy} onclick={snooze} data-testid="reminder-snooze">Snooze</button>
-        {#if due}<button type="button" disabled={busy} onclick={dismiss} data-testid="reminder-dismiss">Dismiss</button>{/if}
-        <button type="button" disabled={busy} onclick={clear} data-testid="reminder-clear">Clear</button>
+        <button type="button" class="btn sm" disabled={busy} onclick={snooze} data-testid="reminder-snooze">Snooze</button>
+        {#if due}<button type="button" class="btn sm" disabled={busy} onclick={dismiss} data-testid="reminder-dismiss">Dismiss</button>{/if}
+        <button type="button" class="btn sm" disabled={busy} onclick={clear} data-testid="reminder-clear">Clear</button>
       {:else}
-        <button type="button" disabled={busy} onclick={set} data-testid="reminder-set">Set reminder</button>
+        <button type="button" class="btn sm" disabled={busy} onclick={set} data-testid="reminder-set">Set reminder</button>
       {/if}
     </div>
     <p class="hint" data-testid="reminder-note">Local only. A reminder never moves this PR into Needs me; it stays in Waiting.</p>
@@ -136,15 +135,10 @@
 {/if}
 
 <style>
-  .reminder { margin: 0 0 var(--s-4); padding: var(--s-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); }
-  .reminder.due { border-color: var(--text-2); border-left-width: 3px; }
-  h3 { margin: 0 0 var(--s-1); font: var(--t-label); color: var(--text-2); }
+  section { margin: 0 0 var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
   p { margin: var(--s-1) 0; font: var(--t-body); color: var(--text); }
-  .hint { color: var(--text-2); }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }
+  .hint { color: var(--muted); font-size: 12.5px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
   label { font: var(--t-label); color: var(--text-2); }
-  button, select { border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--s-1) var(--s-2); background: var(--surface); color: var(--text); font: var(--t-chip); }
-  button { cursor: pointer; }
-  button:disabled, select:disabled { opacity: .55; cursor: default; }
   .error { color: var(--fail-fg); }
 </style>

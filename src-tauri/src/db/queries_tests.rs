@@ -439,6 +439,7 @@ fn d6_settings_save_and_load() {
     let s = Settings {
         stale_days: 3,
         sync_interval_s: 60,
+        sweep_interval_s: 1800,
         worktree_root: "/tmp/wt".into(),
         muted_bots: vec!["renovate[bot]".into()],
     };

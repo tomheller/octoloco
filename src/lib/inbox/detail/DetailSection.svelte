@@ -9,19 +9,24 @@
 
 <section class="section" data-testid={`detail-section-${id}`} aria-labelledby={`detail-h-${id}`}>
   <h3 id={`detail-h-${id}`}>{title}</h3>
-  {@render children()}
+  <div class="sbody">{@render children()}</div>
 </section>
 
 <style>
+  /* A card: a heading strip over the body. Every tab's sections share it. */
   .section {
-    padding: var(--s-4) 0;
-    border-top: 1px solid var(--border);
+    margin: 0 0 var(--s-4);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    overflow: hidden;
   }
   h3 {
-    margin: 0 0 var(--s-3);
-    font: var(--t-label);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
+    margin: 0;
+    padding: var(--s-3) var(--s-4);
+    border-bottom: 1px solid var(--border);
+    font: var(--t-heading);
+    color: var(--text);
   }
+  .sbody { padding: var(--s-4); }
 </style>

@@ -171,6 +171,19 @@
    *  a later run in flight never undoes a finished first sync. */
   let lastFinished = $state<SyncRunState | null>(null);
   let view = $state<View>("inbox");
+  /**
+   * `/` and the title bar's search: on a PR list it is the inbox filter; the
+   * Repos view has its own filter box, which gets the focus; every other
+   * screen goes to the inbox first, so the search always has somewhere to type.
+   */
+  function openSearch() {
+    if (view === "repos") {
+      search.close();
+      (document.querySelector('input[aria-label="Filter repos"]') as HTMLInputElement | null)?.focus();
+    } else if (view !== "inbox" && view !== "Pinned" && view !== "Waiting" && view !== "Done") {
+      view = "inbox";
+    }
+  }
   /** U41: GitHub is rate limiting when a stored sample has nothing remaining before its reset. */
   const rateLimited = $derived.by(() => {
     const samples = gh && "ok" in gh && Array.isArray(gh.ok.rate_limits) ? gh.ok.rate_limits : [];
@@ -547,7 +560,7 @@
     const offOpenWorktree = keymap.register("row.wait", () => void startOpenFlow());
     const offNav = registerNav(keymap);
     const offHelp = keymap.register("help.open", () => (helpOpen = true));
-    const offSearch = search.registerKey(keymap);
+    const offSearch = search.registerKey(keymap, openSearch);
     loadOrgs();
     void loadWorkspaces();
 
@@ -578,7 +591,7 @@
   });
 </script>
 
-<Shell rail={detailOpen && (view === "inbox" || view === "Pinned" || view === "Waiting" || view === "Done")} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+<Shell onSearch={() => { search.open(); openSearch(); }} rail={detailOpen && (view === "inbox" || view === "Pinned" || view === "Waiting" || view === "Done")} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
   savedApi={api}
   query={queryStore}
   applySavedFilter={(json) => {

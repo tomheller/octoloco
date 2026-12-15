@@ -21,7 +21,7 @@
           <Avatar actor={{ kind: r.kind, login: r.login }} size={22} />
           <span class="login">{r.login}</span>
           <span class="kind" data-testid="reviewer-kind">{KIND_LABEL[r.kind]}</span>
-          <span class="state" data-testid="reviewer-state">{reviewStateLabel(r.state)}</span>
+          <span class="state st-{r.state.toLowerCase()}" data-testid="reviewer-state">{reviewStateLabel(r.state)}</span>
         </li>
       {/each}
     </ul>
@@ -31,36 +31,23 @@
 </DetailSection>
 
 <style>
-  .reviewers {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .reviewer {
-    display: flex;
-    align-items: center;
-    gap: var(--s-2);
-    padding: var(--s-1) 0;
-    font: var(--t-body);
-  }
-  .login {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .kind {
-    padding: 0 var(--s-2);
-    border: 1px solid var(--border);
-    border-radius: var(--r-pill);
-    font: var(--t-chip);
-    color: var(--muted);
-  }
+  .reviewers { margin: 0; padding: 0; list-style: none; }
+  .reviewer { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--border); font: var(--t-body); }
+  .reviewer:last-child { border-bottom: 0; }
+  .login { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+  .kind { padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--r-pill); font: var(--t-chip); color: var(--muted); }
   .state {
     margin-left: auto;
-    color: var(--text-2);
+    padding: 1px var(--s-2);
+    border-radius: var(--r-sm);
+    background: var(--neutral-bg);
+    color: var(--neutral-fg);
+    font: var(--t-chip);
+    font-weight: 600;
+    white-space: nowrap;
   }
-  .none {
-    margin: 0;
-    color: var(--muted);
-    font: var(--t-body);
-  }
+  .state.st-approved { background: var(--ok-bg); color: var(--ok-fg); }
+  .state.st-changes_requested { background: var(--fail-bg); color: var(--fail-fg); }
+  .state.st-requested, .state.st-pending { background: var(--needs-bg); color: var(--needs-fg); }
+  .none { margin: 0; color: var(--muted); font: var(--t-body); }
 </style>

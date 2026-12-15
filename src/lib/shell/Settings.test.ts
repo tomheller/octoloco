@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { pick } from "../ui/testSelect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App.svelte";
 import Settings from "./Settings.svelte";
@@ -60,7 +61,8 @@ describe("U17 settings screen", () => {
   it("shows every setting", async () => {
     await loaded();
     expect((screen.getByLabelText("Stale days") as HTMLInputElement).value).toBe("14");
-    expect((screen.getByLabelText("Sync interval (seconds)") as HTMLInputElement).value).toBe("300");
+    expect(screen.getByRole("combobox", { name: "Sync interval" }).textContent).toContain("Every 5 minutes");
+    expect(screen.getByRole("combobox", { name: "Closed-PR check interval" }).textContent).toContain("Every 10 minutes");
     expect((screen.getByLabelText("Code root") as HTMLInputElement).value).toBe("~/code");
     expect(screen.getByTestId("root-hint").textContent).toContain("~/code/<org>/<repo>");
     expect((screen.getByLabelText(/Muted bots/) as HTMLTextAreaElement).value).toBe("dependabot[bot]");
@@ -71,7 +73,8 @@ describe("U17 settings screen", () => {
   it("saves edited values through the typed command", async () => {
     const api = await loaded();
     await fireEvent.input(screen.getByLabelText("Stale days"), { target: { value: "30" } });
-    await fireEvent.input(screen.getByLabelText("Sync interval (seconds)"), { target: { value: "60" } });
+    await pick("Sync interval", "60");
+    await pick("Closed-PR check interval", "3600");
     await fireEvent.input(screen.getByLabelText("Code root"), { target: { value: "/w" } });
     await fireEvent.input(screen.getByLabelText(/Muted bots/), { target: { value: "a[bot]\nb[bot]" } });
     await fireEvent.input(screen.getByLabelText("Editor"), { target: { value: "vim" } });
@@ -81,6 +84,7 @@ describe("U17 settings screen", () => {
     expect(api.setSettingsCalls[0]).toEqual({
       stale_days: 30,
       sync_interval_s: 60,
+      sweep_interval_s: 3600,
       worktree_root: "/w",
       muted_bots: ["a[bot]", "b[bot]"],
       editor: "vim",

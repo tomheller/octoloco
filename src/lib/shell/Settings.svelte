@@ -8,6 +8,7 @@
   import { ghPanel, type GhPhase } from "../status/ghPanel";
   import type { GhResultIn } from "../status/pill";
   import Accounts from "./Accounts.svelte";
+  import Select from "../ui/Select.svelte";
   import NotifySettings from "./NotifySettings.svelte";
   import { createThemeSettings, THEME_OPTIONS } from "../themeSettings";
 
@@ -36,6 +37,23 @@
   let loaded = $state(false);
   let staleDays = $state("");
   let syncInterval = $state("");
+  let sweepInterval = $state("");
+
+  const SYNC_PRESETS: ReadonlyArray<[number, string]> = [
+    [30, "Every 30 seconds"], [60, "Every minute"], [120, "Every 2 minutes"], [300, "Every 5 minutes"],
+    [600, "Every 10 minutes"], [900, "Every 15 minutes"], [1800, "Every 30 minutes"], [3600, "Every hour"],
+  ];
+  const SWEEP_PRESETS: ReadonlyArray<[number, string]> = [
+    [300, "Every 5 minutes"], [600, "Every 10 minutes"], [1800, "Every 30 minutes"], [3600, "Every hour"], [21600, "Every 6 hours"],
+  ];
+  /** The presets, plus the stored value when it is none of them (set elsewhere). */
+  function choices(presets: ReadonlyArray<[number, string]>, current: string) {
+    const list = presets.map(([n, label]) => ({ value: String(n), label }));
+    if (current !== "" && !list.some((o) => o.value === current)) list.push({ value: current, label: `Every ${current} seconds` });
+    return list.sort((a, b) => Number(a.value) - Number(b.value));
+  }
+  const syncChoices = $derived(choices(SYNC_PRESETS, syncInterval));
+  const sweepChoices = $derived(choices(SWEEP_PRESETS, sweepInterval));
   let worktreeRoot = $state("");
   let mutedBots = $state("");
   let editor = $state("");
@@ -110,6 +128,7 @@
   function fill(s: SettingsView) {
     staleDays = String(s.stale_days);
     syncInterval = String(s.sync_interval_s);
+    sweepInterval = String(s.sweep_interval_s);
     worktreeRoot = s.worktree_root;
     mutedBots = s.muted_bots.join("\n");
     editor = s.editor;
@@ -176,6 +195,7 @@
     const settings: SettingsView = {
       stale_days: Number(staleDays),
       sync_interval_s: Number(syncInterval),
+      sweep_interval_s: Number(sweepInterval),
       worktree_root: worktreeRoot,
       muted_bots: mutedBots
         .split(/[\n,]/)
@@ -247,8 +267,12 @@
           <div class="ctl"><input id="s-stale" class="num" type="number" min="0" bind:value={staleDays} disabled={!loaded} /></div>
         </div>
         <div class="srow">
-          <div class="lab"><label for="s-interval" class="name">Sync interval (seconds)</label><p class="help">How often GitHub is asked for changes while the app is open.</p></div>
-          <div class="ctl"><input id="s-interval" class="num" type="number" min="0" bind:value={syncInterval} disabled={!loaded} /></div>
+          <div class="lab"><label for="s-interval" class="name">Sync interval</label><p class="help">How often GitHub is asked for changes while the app is open. Shorter uses more of your rate limit.</p></div>
+          <div class="ctl"><Select id="s-interval" label="Sync interval" options={syncChoices} bind:value={syncInterval} disabled={!loaded} /></div>
+        </div>
+        <div class="srow">
+          <div class="lab"><label for="s-sweep" class="name">Closed-PR check</label><p class="help">How often pull requests that vanished from your lists are checked for merged or closed.</p></div>
+          <div class="ctl"><Select id="s-sweep" label="Closed-PR check interval" options={sweepChoices} bind:value={sweepInterval} disabled={!loaded} /></div>
         </div>
         <div class="srow stack">
           <div class="lab"><label for="s-root" class="name">Code root</label><p id="root-hint" class="help" data-testid="root-hint">Clones go to {worktreeRoot || "~/code"}/&lt;org&gt;/&lt;repo&gt;. Worktrees go next to each clone, in &lt;repo&gt;.worktrees/pr-&lt;number&gt;.</p></div>
@@ -396,34 +420,6 @@
     outline: 2px solid var(--needs);
     outline-offset: 1px;
   }
-
-  .settings :global(input.switch) {
-    appearance: none;
-    flex: none;
-    width: 36px;
-    height: 20px;
-    margin: 0;
-    border-radius: var(--r-pill);
-    background: var(--off);
-    position: relative;
-    cursor: pointer;
-    transition: background var(--dur-fast) var(--ease-out);
-  }
-  .settings :global(input.switch)::after {
-    content: "";
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: var(--surface);
-    transition: transform var(--dur-fast) var(--ease-out);
-  }
-  .settings :global(input.switch:checked) { background: var(--primary); }
-  .settings :global(input.switch:checked)::after { transform: translateX(16px); }
-  .settings :global(input.switch:disabled) { opacity: 0.5; cursor: default; }
-  .settings :global(input.switch:focus-visible) { outline: 2px solid var(--needs); outline-offset: 2px; }
 
   .settings :global(.btn) {
     height: 32px;

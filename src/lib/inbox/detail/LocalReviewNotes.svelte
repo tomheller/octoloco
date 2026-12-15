@@ -76,6 +76,7 @@
       <p class="error" role="alert" data-testid="local-review-error">{error}</p>
     {/if}
 
+    <div class="grid">
     <div class="block">
       <label for="private-pr-note">Private note</label>
       <textarea
@@ -89,7 +90,7 @@
       ></textarea>
       <button
         type="button"
-        class="save"
+        class="btn sm save"
         disabled={noteSaving || !noteChanged}
         onclick={() => void saveNote(draftNote)}
         data-testid="save-private-note"
@@ -118,7 +119,7 @@
               />
               <button
                 type="button"
-                class="remove"
+                class="btn sm remove"
                 aria-label={`Remove ${item.label || `checklist item ${index + 1}`}`}
                 disabled={checklistSaving}
                 onclick={() => removeItem(index)}
@@ -139,42 +140,44 @@
             disabled={checklistSaving}
             data-testid="new-private-checklist-item"
           />
-          <button type="submit" disabled={checklistSaving || !newLabel.trim()}>Add</button>
+          <button type="submit" class="btn sm" disabled={checklistSaving || !newLabel.trim()}>Add</button>
         </div>
       </form>
       <button
         type="button"
-        class="save"
+        class="btn sm save"
         disabled={checklistSaving || !checklistChanged}
         onclick={() => void saveChecklist(draftChecklist.map((item) => ({ ...item })))}
         data-testid="save-private-checklist"
       >{checklistSaving ? "Saving…" : "Save checklist"}</button>
     </div>
+    </div>
   {/if}
 </DetailSection>
 
 <style>
-  .block + .block { margin-top: var(--s-4); }
-  label, h4 { display: block; margin: 0 0 var(--s-2); font: var(--t-label); color: var(--text-2); }
-  h4 { font-size: inherit; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
+  @container (min-width: 640px) {
+    .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  }
+  label, h4 { display: block; margin: 0 0 var(--s-2); font: var(--t-label); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  h4 { font-size: 11px; }
   textarea, input[type="text"] {
     box-sizing: border-box;
     width: 100%;
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    padding: var(--s-2);
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    padding: var(--s-2) var(--s-3);
     background: var(--bg);
     color: var(--text);
     font: var(--t-body);
   }
-  textarea { resize: vertical; }
+  textarea:focus, input[type="text"]:focus { border-color: var(--needs); outline: 0; box-shadow: 0 0 0 3px var(--needs-bg); }
+  textarea { resize: vertical; line-height: 1.5; }
   ul { display: grid; gap: var(--s-2); margin: 0 0 var(--s-3); padding: 0; list-style: none; }
   li, .add-row { display: flex; align-items: center; gap: var(--s-2); }
-  li input[type="checkbox"] { flex: 0 0 auto; }
   li input[type="text"] { min-width: 0; }
-  button { border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--s-1) var(--s-2); background: var(--surface); color: var(--text); font: var(--t-chip); cursor: pointer; }
-  button:disabled { opacity: 0.55; cursor: default; }
-  .save { margin-top: var(--s-2); }
+  .save { margin-top: var(--s-3); }
   .remove { flex: 0 0 auto; }
   .add { margin-top: var(--s-3); }
   .add-row input { flex: 1; }

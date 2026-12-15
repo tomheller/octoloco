@@ -1,4 +1,5 @@
 // I14 (#137): Waiting PR follow-up reminders: set, show, clear, due, snooze, dismiss.
+import { optionsOf, pick } from "../ui/testSelect";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import { mockApi } from "../shell/mockApi";
@@ -18,7 +19,7 @@ function setup(bucket = "WAITING", stored?: string) {
 describe("I14 (#137): Waiting PR follow-up reminders", () => {
   it("sets a reminder and shows its due time", async () => {
     const { api } = setup();
-    await fireEvent.change(screen.getByLabelText("Reminder delay"), { target: { value: "1h" } });
+    await pick("Reminder delay", "1h");
     await fireEvent.click(screen.getByTestId("reminder-set"));
     await waitFor(() => expect(api.calls.setPrReminder).toEqual([["PR_A", "2026-11-22T13:00:00Z"]]));
     await waitFor(() => expect(screen.getByTestId("reminder-due").textContent).toContain("2026-11-22T13:00:00Z"));
@@ -47,7 +48,7 @@ describe("I14 (#137): Waiting PR follow-up reminders", () => {
   it("snoozes a due reminder to a later time", async () => {
     const { api } = setup("WAITING", "2026-11-22T11:00:00Z");
     await waitFor(() => expect(screen.getByTestId("reminder-snooze")).toBeTruthy());
-    await fireEvent.change(screen.getByLabelText("Reminder delay"), { target: { value: "3d" } });
+    await pick("Reminder delay", "3d");
     await fireEvent.click(screen.getByTestId("reminder-snooze"));
     await waitFor(() => expect(api.calls.setPrReminder).toEqual([["PR_A", "2026-11-25T12:00:00Z"]]));
     await waitFor(() => expect(screen.getByTestId("follow-up-reminder").getAttribute("data-due")).toBe("false"));

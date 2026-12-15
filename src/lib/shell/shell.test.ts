@@ -41,7 +41,7 @@ describe("U3 clause 1 (#40): shell anatomy", () => {
 
     // Title bar: search placeholder, sync pill, theme and account.
     const t = within(header);
-    expect(t.getByRole("searchbox", { name: "Search pull requests" }).getAttribute("placeholder")).toMatch(/Search/);
+    expect(t.getByRole("button", { name: "Search pull requests" }).textContent).toMatch(/Search/);
     expect(t.getByTestId("sync-pill")).toBeTruthy();
     expect(t.getByRole("group", { name: "Theme" })).toBeTruthy();
     await waitFor(() => expect(t.getByLabelText("Signed in as tosca").textContent).toBe("TO"));

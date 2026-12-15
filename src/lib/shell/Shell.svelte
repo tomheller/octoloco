@@ -31,6 +31,7 @@
     counts = null,
     rail = false,
     onCommands = () => {},
+    onSearch = () => {},
     children,
   }: {
     /** Sidebar badges: needs-me (Inbox), pinned, waiting, done, worktrees. */
@@ -38,6 +39,7 @@
     /** Collapse the left rail to icons (a PR is open in the split view). */
     rail?: boolean;
     onCommands?: () => void;
+    onSearch?: () => void;
     pill: Pill;
     facts: StatusBarFacts;
     gh: GhEntry;
@@ -69,7 +71,7 @@
 </script>
 
 <div class="shell">
-  <TitleBar {pill} {user} {theme} {onTheme} {onCommands} />
+  <TitleBar {pill} {user} {theme} {onTheme} {onCommands} {onSearch} />
   <div class="body">
     <Sidebar rail={rail || narrow} {counts} {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
     <main class="main" data-testid="main-slot">

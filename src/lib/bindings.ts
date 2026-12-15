@@ -829,6 +829,7 @@ export type SettingsError = "InvalidEditor" | "InvalidTerminal" | "Database";
 export type SettingsView = {
 	stale_days: number,
 	sync_interval_s: number,
+	sweep_interval_s: number,
 	worktree_root: string,
 	muted_bots: string[],
 	editor: string,

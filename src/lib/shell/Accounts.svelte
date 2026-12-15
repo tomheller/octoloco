@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import type { Api } from "../api";
   import type { AccountInfo } from "../bindings";
+  import Select from "../ui/Select.svelte";
 
   let { api, onchange = () => {} }: { api: Api; onchange?: () => void } = $props();
 
@@ -106,11 +107,7 @@
           <div class="srow" data-org={org}>
             <div class="lab"><code class="name mono">{org}</code></div>
             <div class="ctl">
-              <select aria-label={`Account for ${org}`} value={a.login} disabled={busy} onchange={(e) => handOver(org, e.currentTarget.value === a.login ? "" : e.currentTarget.value)}>
-                {#each accounts.filter((x) => x.signed_in) as x (x.login)}
-                  <option value={x.login}>{x.login}</option>
-                {/each}
-              </select>
+              <Select label={`Account for ${org}`} options={accounts.filter((x) => x.signed_in).map((x) => ({ value: x.login, label: x.login }))} value={a.login} disabled={busy} onchange={(v) => handOver(org, v === a.login ? "" : v)} />
             </div>
           </div>
         {/each}

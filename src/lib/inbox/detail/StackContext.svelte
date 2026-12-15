@@ -49,3 +49,13 @@
     {/each}
   </section>
 {/if}
+
+<style>
+  .stack-context { margin: 0 0 var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+  .stack-row { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--border); font: var(--t-body); }
+  .stack-row:last-child { border-bottom: 0; }
+  .stack-label { font: var(--t-label); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); min-width: 48px; }
+  .stack-link { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; color: var(--text); font: var(--t-row); cursor: pointer; padding: 0; }
+  .stack-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .stack-status { font: var(--t-chip); color: var(--text-2); white-space: nowrap; }
+</style>

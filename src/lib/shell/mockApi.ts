@@ -62,6 +62,7 @@ type ReminderR<T> = { ok: T } | { error: ReminderError | "Unknown" };
 export const SETTINGS_DEFAULT: SettingsView = {
   stale_days: 14,
   sync_interval_s: 300,
+  sweep_interval_s: 600,
   worktree_root: "~/code",
   muted_bots: ["dependabot[bot]"],
   editor: "code",

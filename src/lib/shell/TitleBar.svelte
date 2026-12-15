@@ -25,7 +25,10 @@
     samlOrgs = [],
     openUrl = openExternal,
     onCommands = () => {},
+    onSearch = () => {},
   }: {
+    /** Opens search: the inbox filter, or the open list's own filter. */
+    onSearch?: () => void;
     /** Opens the command palette (the same as pressing the palette key). */
     onCommands?: () => void;
     pill: Pill;
@@ -46,11 +49,11 @@
   <div class="brand">
     <span class="logo"><Icon name="mark" size={16} /></span>Octoloco
   </div>
-  <label class="search">
+  <button type="button" class="search" data-testid="search-button" aria-label="Search pull requests" onclick={() => onSearch()}>
     <Icon name="search" />
-    <input type="search" placeholder="Search pull requests, repos, people" aria-label="Search pull requests" disabled />
+    <span class="ph">Search pull requests, repos, people</span>
     <kbd>/</kbd>
-  </label>
+  </button>
   <button type="button" class="commands" data-testid="commands-button" onclick={() => onCommands()}>
     <Icon name="command" size={13} />Commands<Kbd keys="⌘K" />
   </button>
@@ -143,15 +146,9 @@
     color: var(--muted);
     box-sizing: border-box;
   }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    font: var(--t-body);
-    color: var(--text);
-  }
+  .search { cursor: pointer; text-align: left; font: var(--t-body); }
+  .search:hover { background: var(--hover); }
+  .search .ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   kbd {
     font: var(--t-mono);
     font-size: 10.5px;

@@ -1988,3 +1988,20 @@ fn fake_detail_node_has_an_empty_files_node() {
     let n = detail_node("PR_kwDOFake0001");
     assert_eq!(n["files"], json!({"totalCount": 0, "nodes": []}));
 }
+
+#[test]
+fn the_sweep_gap_follows_the_setting_and_never_drops_below_a_minute() {
+    use crate::commands::sync::sweep_due_after;
+    let last = epoch_to_iso(T0);
+    assert!(!sweep_due_after(
+        Some(&last),
+        &epoch_to_iso(T0 + 1799),
+        1800
+    ));
+    assert!(sweep_due_after(Some(&last), &epoch_to_iso(T0 + 1800), 1800));
+    assert!(
+        !sweep_due_after(Some(&last), &epoch_to_iso(T0 + 59), 0),
+        "floor is 60s"
+    );
+    assert!(sweep_due_after(Some(&last), &epoch_to_iso(T0 + 60), 0));
+}

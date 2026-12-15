@@ -189,9 +189,11 @@ impl SweepSyncer for NoSweep {
     }
 }
 
-/// Seconds between closure sweeps: about every ten minutes. A constant: no
-/// setting exists for it.
+/// Default seconds between closure sweeps: about every ten minutes. The
+/// `sweep_interval_s` setting overrides it.
 pub const SWEEP_INTERVAL_S: i64 = 600;
+/// Shortest sweep gap honoured, whatever the setting says.
+pub const MIN_SWEEP_INTERVAL_S: i64 = 60;
 
 /// Days since 1970-01-01 of a civil date (Howard Hinnant).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -237,12 +239,19 @@ pub fn iso_to_epoch(s: &str) -> Option<i64> {
 /// the last start lies in the future (the clock went back). An unreadable
 /// `now` is never due (no sweep on a broken clock).
 pub fn sweep_due(last: Option<&str>, now: &str) -> bool {
+    sweep_due_after(last, now, SWEEP_INTERVAL_S)
+}
+
+/// [`sweep_due`] with the gap from the `sweep_interval_s` setting (never
+/// shorter than [`MIN_SWEEP_INTERVAL_S`]).
+pub fn sweep_due_after(last: Option<&str>, now: &str, interval_s: i64) -> bool {
+    let interval_s = interval_s.max(MIN_SWEEP_INTERVAL_S);
     let Some(now) = iso_to_epoch(now) else {
         return false;
     };
     match last.and_then(iso_to_epoch) {
         None => true,
-        Some(last) => now < last || now - last >= SWEEP_INTERVAL_S,
+        Some(last) => now < last || now - last >= interval_s,
     }
 }
 
@@ -292,7 +301,10 @@ impl<W: SweepSyncer> SweepPhase<W> {
 
     /// Whether a sweep is due at `now`.
     pub fn is_due(&self, db: &Db, now: &str) -> bool {
-        sweep_due(self.last_sweep(db).as_deref(), now)
+        let secs = db
+            .read(crate::settings::load)
+            .map_or(SWEEP_INTERVAL_S, |s| i64::from(s.sweep_interval_s));
+        sweep_due_after(self.last_sweep(db).as_deref(), now, secs)
     }
 
     /// Stamps the start of a sweep; returns the stamp it replaced.

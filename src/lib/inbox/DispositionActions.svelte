@@ -1,7 +1,15 @@
 <script lang="ts">
   import type { Api } from "../api";
   import type { InboxRow, UndoToken_Serialize } from "../bindings";
+  import Select from "../ui/Select.svelte";
   import UndoToast from "./UndoToast.svelte";
+
+  const SNOOZE_CHOICES = [
+    { value: "1h", label: "1 hour" },
+    { value: "4h", label: "4 hours" },
+    { value: "tomorrow", label: "Tomorrow" },
+    { value: "custom", label: "Custom" },
+  ];
 
   let {
     row,
@@ -108,21 +116,16 @@
 </script>
 
 <section class="actions" aria-label="Local PR actions" data-testid="disposition-actions">
-  <button type="button" disabled={busy} onclick={markDone} data-testid="mark-done">Mark done</button>
+  <button type="button" class="btn primary" disabled={busy} onclick={markDone} data-testid="mark-done">Mark done</button>
   <div class="snooze-row">
     <label for="snooze-duration">Snooze</label>
-    <select id="snooze-duration" aria-label="Snooze duration" bind:value={duration} disabled={busy}>
-      <option value="1h">1 hour</option>
-      <option value="4h">4 hours</option>
-      <option value="tomorrow">Tomorrow</option>
-      <option value="custom">Custom</option>
-    </select>
+    <Select id="snooze-duration" label="Snooze duration" options={SNOOZE_CHOICES} bind:value={duration} disabled={busy} />
     {#if duration === "custom"}
       <input type="datetime-local" aria-label="Snooze until" bind:value={customAt} disabled={busy} data-testid="snooze-custom" />
     {/if}
-    <button type="button" disabled={busy} onclick={snooze} data-testid="snooze">Snooze</button>
+    <button type="button" class="btn" disabled={busy} onclick={snooze} data-testid="snooze">Snooze</button>
   </div>
-  <button type="button" disabled={busy} onclick={togglePin} data-testid="toggle-pin">
+  <button type="button" class="btn" disabled={busy} onclick={togglePin} data-testid="toggle-pin">
     {row.pinned ? "Unpin" : "Pin"}
   </button>
   {#if toast}
@@ -136,12 +139,18 @@
 </section>
 
 <style>
-  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-4); }
-  button, select, input { border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--s-1) var(--s-2); background: var(--surface); color: var(--text); font: var(--t-chip); }
-  button { cursor: pointer; }
-  button:disabled, select:disabled, input:disabled { opacity: .55; cursor: default; }
-  .snooze-row { display: flex; align-items: center; gap: var(--s-1); }
+  .actions { display: contents; }
+  .snooze-row { display: flex; align-items: center; gap: var(--s-2); }
   label { font: var(--t-label); color: var(--text-2); }
+  input[type="datetime-local"] {
+    height: 32px;
+    padding: 0 var(--s-2);
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text);
+    font: var(--t-body);
+  }
   .toast { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: var(--t-body); }
   .error { flex-basis: 100%; margin: 0; color: var(--fail-fg); font: var(--t-body); }
 </style>

@@ -10,6 +10,8 @@ use crate::db::DbResult;
 pub struct Settings {
     pub stale_days: u32,
     pub sync_interval_s: u32,
+    /// Seconds between closure sweeps (PRs that vanished from discovery).
+    pub sweep_interval_s: u32,
     pub worktree_root: String,
     pub muted_bots: Vec<String>,
 }
@@ -19,6 +21,7 @@ impl Default for Settings {
         Self {
             stale_days: 7,
             sync_interval_s: 120,
+            sweep_interval_s: 600,
             worktree_root: "~/code".to_string(),
             muted_bots: Vec::new(),
         }
@@ -77,6 +80,7 @@ pub fn load(conn: &Connection) -> DbResult<Settings> {
     Ok(Settings {
         stale_days: get_json(conn, "stale_days")?.unwrap_or(d.stale_days),
         sync_interval_s: get_json(conn, "sync_interval_s")?.unwrap_or(d.sync_interval_s),
+        sweep_interval_s: get_json(conn, "sweep_interval_s")?.unwrap_or(d.sweep_interval_s),
         worktree_root: get_json(conn, "worktree_root")?.unwrap_or(d.worktree_root),
         muted_bots: load_muted_bots(conn)?.unwrap_or(d.muted_bots),
     })
@@ -86,6 +90,7 @@ pub fn load(conn: &Connection) -> DbResult<Settings> {
 pub fn save(conn: &Connection, s: &Settings) -> DbResult<()> {
     set_json(conn, "stale_days", &s.stale_days)?;
     set_json(conn, "sync_interval_s", &s.sync_interval_s)?;
+    set_json(conn, "sweep_interval_s", &s.sweep_interval_s)?;
     set_json(conn, "worktree_root", &s.worktree_root)?;
     let bots: Vec<String> = s.muted_bots.iter().filter_map(|b| clean_bot(b)).collect();
     set_json(conn, "muted_bots", &bots)
@@ -113,6 +118,7 @@ mod tests {
         let s = Settings {
             stale_days: 14,
             sync_interval_s: 60,
+            sweep_interval_s: 1800,
             worktree_root: "/w".into(),
             muted_bots: vec!["ci-bot".into()],
         };

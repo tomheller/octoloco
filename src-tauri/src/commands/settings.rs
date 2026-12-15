@@ -14,6 +14,7 @@ use crate::db::{Db, DbError, DbResult};
 pub struct SettingsView {
     pub stale_days: u32,
     pub sync_interval_s: u32,
+    pub sweep_interval_s: u32,
     pub worktree_root: String,
     pub muted_bots: Vec<String>,
     pub editor: String,
@@ -26,6 +27,7 @@ impl Default for SettingsView {
         Self {
             stale_days: d3.stale_days,
             sync_interval_s: d3.sync_interval_s,
+            sweep_interval_s: d3.sweep_interval_s,
             worktree_root: d3.worktree_root,
             muted_bots: d3.muted_bots,
             editor: String::new(),
@@ -85,6 +87,7 @@ pub fn get_settings_with(db: &Db) -> Result<SettingsView, SettingsError> {
         Ok(SettingsView {
             stale_days: d3.stale_days,
             sync_interval_s: d3.sync_interval_s,
+            sweep_interval_s: d3.sweep_interval_s,
             worktree_root: d3.worktree_root,
             muted_bots: d3.muted_bots,
             editor: load_command(connection, "editor")?,
@@ -106,6 +109,7 @@ pub fn set_settings_with(db: &Db, settings: &SettingsView) -> Result<(), Setting
             &crate::settings::Settings {
                 stale_days: settings.stale_days,
                 sync_interval_s: settings.sync_interval_s,
+                sweep_interval_s: settings.sweep_interval_s,
                 worktree_root: settings.worktree_root.clone(),
                 muted_bots: settings.muted_bots.clone(),
             },

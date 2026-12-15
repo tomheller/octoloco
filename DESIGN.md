@@ -203,6 +203,12 @@ replies in my threads, re-review, mention, review/CI flip/new conflict on my PR)
 default; configurable), muted bots never count. Item returns with dashed "back · new activity"; opening it lands on
 "Changed since you last looked". Irrelevant activity updates Done silently.
 
+**Controls** — no browser-native control shows: menus are `ui/Select` (a button plus listbox, keyboard and screen-reader complete), checkboxes and radios are restyled globally in `app.css`, `class="switch"` makes a checkbox a switch, buttons use `.btn` (`.primary` for the one main action, `.sm` for compact). Time, date and number fields keep the platform editor in the app's colours. `/` and the title-bar search work on every screen: they filter the inbox, focus the Repos filter, or jump to the inbox first.
+
+**Details pane** — header (repo#number, branch chips, title, status chips, URL), an action bar (Open in browser, Mark done as the one primary, Snooze, Pin), the changed-since banner, tabs with an underline, then cards (`DetailSection`): Overview (a bordered facts grid, then the description at 13.5px/1.6, max 68ch), Stack, and Private notes & checklist side by side; Reviewers (state chips) and Local sit in a sticky right column from 860px.
+
+**Sync cadence** — Settings picks the sync interval (30 s to 1 h) and the closed-PR check interval (5 min to 6 h); stored as `sync_interval_s` (floor 10 s) and `sweep_interval_s` (floor 60 s).
+
 **Settings layout** — a sticky section nav (highlights the section in view; becomes a wrapped row under 1000px) beside five cards: Appearance, Notifications, Sync & commands, GitHub accounts, GitHub status. Every card is a header (title + one-line note) over setting rows: name and help text on the left, the control on the right (long values such as paths and commands take a full-width row). Booleans are switches, the theme is a segmented control, notification reasons are toggle chips, and rate limits carry a small remaining-quota meter. Cards that save together (Sync & commands) end in a footer bar with the one primary Save.
 
 **Accounts** — Settings has a *GitHub accounts* card. gh's active account is listed as always on; every other signed-in account has a *Sync <login>* switch, off by default. With two or more accounts an *Org owners* list lets an org be handed to another account (it turns off until re-enabled). With two or more accounts each inbox row carries a small account pill after the repo reference, `account:` joins the search keys, and the wizard's org step shows the extra accounts' switches with each org's owner.
