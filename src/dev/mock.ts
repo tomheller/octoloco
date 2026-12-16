@@ -1,5 +1,5 @@
 // Dev-only harness (pnpm dev:mock): the real App on mock data, no Tauri.
-// Query: ?dark=1 forces dark, ?zero=1 shows inbox zero, ?multi=1 adds a second account.
+// Query: ?dark=1 forces dark, ?zero=1 shows inbox zero, ?multi=1 adds a second account, ?update=1 finds a newer version.
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "../app.css";
@@ -56,4 +56,13 @@ api.getPrDetailImpl = async (id: string) => ({ ok: prDetail({
   ],
   files_total: 4,
 }) });
-mount(App, { target: document.getElementById("app")!, props: { api } });
+// ?update=1: a newer version waits on the next check (Settings > About, "Check for updates").
+const updates = {
+  check: async () => ({ ok: q.get("update") ? { version: "0.3.0", current: "0.2.0", notes: "## v0.3.0\n- Features" } : null }),
+  install: async () => { await new Promise((r) => setTimeout(r, 1200)); return { ok: null as null }; },
+  restart: async () => {},
+  getChecks: async () => true,
+  setChecks: async () => ({ ok: null as null }),
+  version: async () => "0.2.0",
+};
+mount(App, { target: document.getElementById("app")!, props: { api, updates } });

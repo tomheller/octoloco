@@ -45,6 +45,9 @@
   import type { GhPhase } from "./lib/status/ghPanel";
   import { DEFAULT_STALE_MS, initialSyncRun, syncRunReducer, type SyncRunAction, type SyncRunState } from "./lib/status/syncRun";
   import { applyTheme, loadTheme, setTheme, type ThemeChoice } from "./lib/theme";
+  import UpdateBanner from "./lib/updates/UpdateBanner.svelte";
+  import { createUpdater, type UpdaterApi } from "./lib/updates/updater";
+  import { tauriUpdater } from "./lib/updates/wiring";
 
   let {
     api = tauriApi,
@@ -54,7 +57,10 @@
     tickMs = 30_000,
     worktreesApi = tauriWorktrees,
     scanClones = () => commands.scanClones(),
+    updates = tauriUpdater,
   }: {
+    /** The in-app updater's backend (null turns updates off); tests pass a double or null. */
+    updates?: UpdaterApi | null;
     api?: Api;
     formatTime?: (ms: number) => string;
     /** Injected clock for the sync-run staleness timeout. */
@@ -66,6 +72,10 @@
     /** scan_clones (U7 clone step); tests pass a double. */
     scanClones?: () => Promise<{ matched: number; unmatched: number }>;
   } = $props();
+
+  // Looks for new releases after start and daily, never during a sync.
+  // svelte-ignore state_referenced_locally
+  const updater = updates ? createUpdater(updates, { isBusy: () => run.phase === "syncing" }) : null;
 
   // The PR detail pane reads the same commands to offer a cleanup (U29).
   // The context value is fixed for the app's lifetime.
@@ -535,6 +545,7 @@
   }
 
   onMount(() => {
+    updater?.start();
     applyTheme(theme);
     void loadMutedRepos();
     const unlisten: Array<() => void> = [];
@@ -580,6 +591,7 @@
 
     return () => {
       alive = false;
+      updater?.stop();
       unlisten.forEach((u) => u());
       offGoInbox();
       offOpenWorktree();
@@ -603,6 +615,9 @@
     if (queryStore.loadJSON(json) && (view === "status" || view === "settings" || view === "orgs" || view === "workspaces")) view = "inbox";
   }}
 >
+  {#snippet notice()}
+    {#if updater}<UpdateBanner {updater} />{/if}
+  {/snippet}
   {#if showWizard}
     <Wizard
       ghOk={ghPanel({ phase: ghPhase, result: gh, formatTime }).state === "ok"}
@@ -640,7 +655,7 @@
       onPickOrgs={() => (view = "orgs")}
     />
   {:else if view === "settings"}
-    <Settings {api} {gh} {ghPhase} {formatTime} />
+    <Settings {api} {gh} {ghPhase} {formatTime} {updater} />
   {:else if view === "repos"}
     <Repos {api} />
   {:else if view === "worktrees"}

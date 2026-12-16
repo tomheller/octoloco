@@ -1,7 +1,8 @@
 # Release and auto-update plan
 
-Status: steps 1 to 4 of the build order are done (version and release scripts, signing
-keys, updater config, release workflow). Steps 5 to 10 are not started. Decided: updater
+Status: steps 1 to 6 of the build order are done (version and release scripts, signing
+keys, updater config, release workflow, the in-app updater and its Settings card; no beta
+channel yet). Steps 7 to 10 are not started. Decided: updater
 files are hosted on this repo's GitHub releases (option A, the repo is public).
 Open decisions are marked **Decide** and collected at the end.
 
@@ -82,10 +83,12 @@ Behaviour:
 
 - **When it checks:** shortly after start, then every 24 hours, and on demand from Settings.
   Never while a sync, clone or worktree creation is running; it waits for the run to finish.
-- **What the user sees:** a quiet banner or toast, "Octoloco 0.3.0 is available", with
-  *What's new* (opens the release notes in the browser) and *Update and restart*. Download
-  progress shows in the banner. A failed check or download shows one fixed message and never
-  blocks the app, matching how the rest of the app reports errors.
+- **What the user sees:** a quiet banner under the title bar, "Octoloco 0.3.0 is available",
+  with *What's new* (opens the release page), *Install update* and *Later*. While it installs
+  the banner says so (no percentage yet); when done it offers *Restart now*. A failed install
+  offers *Download from GitHub* and *Try again*; a failed signature check offers neither retry
+  nor install. A failed automatic check is silent; a failed manual check is reported in
+  Settings. The app is never blocked.
 - **Settings gets an "About & updates" card:** current version, last checked time, a
   *Check for updates* button, an on/off switch for automatic checks, and a channel menu
   (Stable or Beta) using the new `Select`.
@@ -145,8 +148,8 @@ Recommendation: B if the source must stay private, otherwise A.
 | 2 | Generate signing keys, store secrets, add `createUpdaterArtifacts` and pubkey | small, **done** |
 | 3 | `release.yml`: gate, build matrix, draft release with `latest.json` | medium, **done** (untested) |
 | 4 | Decide hosting (section 5) and set the endpoint | small, **done** (option A) |
-| 5 | Updater plugin, scheduler (check on start and daily, not while syncing), banner UI | medium |
-| 6 | Settings "About & updates" card and channel menu | small |
+| 5 | Updater plugin, scheduler (check on start and daily, not while syncing), banner UI | medium, **done** |
+| 6 | Settings "About & updates" card and channel menu | small, **done** (card only; the channel menu waits for a beta channel) |
 | 7 | Database backup before migration, downgrade refusal, migration tests | medium |
 | 8 | Local update-server test and cross-OS manual checklist | medium |
 | 9 | Optional: macOS notarization and Windows signing | medium, needs paid certificates |

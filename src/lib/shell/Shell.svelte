@@ -32,8 +32,11 @@
     rail = false,
     onCommands = () => {},
     onSearch = () => {},
+    notice,
     children,
   }: {
+    /** A strip under the title bar (the update banner). */
+    notice?: Snippet;
     /** Sidebar badges: needs-me (Inbox), pinned, waiting, done, worktrees. */
     counts?: NavCounts | null;
     /** Collapse the left rail to icons (a PR is open in the split view). */
@@ -72,6 +75,7 @@
 
 <div class="shell">
   <TitleBar {pill} {user} {theme} {onTheme} {onCommands} {onSearch} />
+  {@render notice?.()}
   <div class="body">
     <Sidebar rail={rail || narrow} {counts} {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
     <main class="main" data-testid="main-slot">

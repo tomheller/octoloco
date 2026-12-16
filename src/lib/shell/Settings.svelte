@@ -10,6 +10,8 @@
   import Accounts from "./Accounts.svelte";
   import Select from "../ui/Select.svelte";
   import NotifySettings from "./NotifySettings.svelte";
+  import UpdateSettings from "../updates/UpdateSettings.svelte";
+  import type { Updater } from "../updates/updater";
   import { createThemeSettings, THEME_OPTIONS } from "../themeSettings";
 
   let {
@@ -17,7 +19,10 @@
     gh = null,
     ghPhase = "idle",
     formatTime,
+    updater = null,
   }: {
+    /** The in-app updater; without one the About card is left out. */
+    updater?: Updater | null;
     api: Api;
     gh?: GhResultIn | null;
     ghPhase?: GhPhase;
@@ -143,6 +148,8 @@
     ["settings-general", "Sync & commands"],
     ["settings-accounts", "GitHub accounts"],
     ["settings-github", "GitHub status"],
+    // svelte-ignore state_referenced_locally
+    ...(updater ? [["settings-about", "About & updates"] as [string, string]] : []),
   ];
 
   onMount(() => {
@@ -355,6 +362,13 @@
           </div>
         </div>
       </section>
+
+      {#if updater}
+        <section class="card" id="settings-about" aria-labelledby="h-about">
+          <div class="card-h"><h2 id="h-about">About &amp; updates</h2><p class="sub">Updates are signed and installed only when you choose.</p></div>
+          <UpdateSettings {updater} {formatTime} />
+        </section>
+      {/if}
     </div>
   </div>
 </section>
