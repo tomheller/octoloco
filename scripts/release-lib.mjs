@@ -108,3 +108,20 @@ export function sectionOf(changelog, version) {
   const next = rest.indexOf("\n## ", 3);
   return (next < 0 ? rest : rest.slice(0, next)).trim() + "\n";
 }
+
+/**
+ * The updater's latest.json: one entry per platform with the bundle's URL and
+ * the contents of its .sig file. `platforms` maps "linux-x86_64" and friends to
+ * { url, signature }.
+ */
+export function updateFeed({ version, notes = "", date, platforms }) {
+  assertVersion(version);
+  const keys = Object.keys(platforms);
+  if (!keys.length) throw new Error("no platforms given");
+  for (const k of keys) {
+    const p = platforms[k];
+    if (!/^(linux|darwin|windows)-(x86_64|aarch64|i686|armv7)$/.test(k)) throw new Error(`unknown platform "${k}"`);
+    if (!p.url || !p.signature) throw new Error(`platform ${k} needs a url and a signature`);
+  }
+  return { version, notes, pub_date: new Date(date).toISOString(), platforms };
+}

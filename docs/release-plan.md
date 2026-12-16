@@ -1,8 +1,10 @@
 # Release and auto-update plan
 
-Status: steps 1 to 6 of the build order are done (version and release scripts, signing
-keys, updater config, release workflow, the in-app updater and its Settings card; no beta
-channel yet). Steps 7 to 10 are not started. Decided: updater
+Status: steps 1 to 7 of the build order are done (version and release scripts, signing
+keys, updater config, release workflow, the in-app updater and its Settings card, database
+backup and downgrade protection). Step 8 has its tooling and checklist
+([release-checklist.md](release-checklist.md)) but nobody has run it yet. Steps 9 and 10 are
+not started; there is no beta channel yet. Decided: updater
 files are hosted on this repo's GitHub releases (option A, the repo is public).
 Open decisions are marked **Decide** and collected at the end.
 
@@ -93,17 +95,21 @@ Behaviour:
   *Check for updates* button, an on/off switch for automatic checks, and a channel menu
   (Stable or Beta) using the new `Select`.
 - **Never silent.** The app downloads only after the user chooses Update. Restart only when asked.
-- **Linux caveat:** the Tauri updater can replace an AppImage but not a `.deb` or `.rpm`.
-  People who install the deb get the same banner, but it links to the download page instead
-  of installing in place. **Decide** whether the AppImage is the recommended Linux install.
+- **Linux:** the updater (plugin 2.14) replaces an AppImage in place, and can also install a
+  `.deb` or `.rpm` update by asking for administrator rights through `pkexec`, `zenity`/`kdialog`
+  or `sudo`. Nobody has tried either yet. If an install fails the banner offers the GitHub
+  download instead. **Decide** which Linux format to recommend; the AppImage needs no
+  administrator rights.
 
 Database safety on update:
 
-- Before running a migration that changes the schema version, copy `octoloco.db` to
-  `octoloco.db.bak-<old version>` (keep the last two).
-- Refuse to open a database newer than the app understands (a downgrade) with a clear message
-  instead of corrupting it.
-- Add a test that opens a database from each released schema version and migrates it.
+- Before running a migration that changes the schema version, the database is copied (a
+  consistent `VACUUM INTO` copy) to `octoloco.db.bak-schema-<old schema number>`; the newest two
+  are kept. If the copy cannot be made, it is logged and the app still starts.
+- A database from a newer schema is refused: a dialog explains it, the file is left untouched,
+  and the app exits instead of risking corruption.
+- A test opens a database from every schema version and checks it migrates to the same shape
+  as a fresh one.
 
 ## 5. Where the update files live (decided: A)
 
@@ -150,8 +156,8 @@ Recommendation: B if the source must stay private, otherwise A.
 | 4 | Decide hosting (section 5) and set the endpoint | small, **done** (option A) |
 | 5 | Updater plugin, scheduler (check on start and daily, not while syncing), banner UI | medium, **done** |
 | 6 | Settings "About & updates" card and channel menu | small, **done** (card only; the channel menu waits for a beta channel) |
-| 7 | Database backup before migration, downgrade refusal, migration tests | medium |
-| 8 | Local update-server test and cross-OS manual checklist | medium |
+| 7 | Database backup before migration, downgrade refusal, migration tests | medium, **done** |
+| 8 | Local update-server test and cross-OS manual checklist | medium, tooling and checklist **done**, not yet run |
 | 9 | Optional: macOS notarization and Windows signing | medium, needs paid certificates |
 | 10 | First tagged release `v0.2.0` through the whole pipeline as a dry run on a beta tag | small |
 
@@ -163,7 +169,7 @@ Step 10 should happen on a `-beta` tag first so a mistake cannot reach a stable 
 1. ~~Hosting~~ decided: A.
 2. **Platforms to ship:** Linux only, or also macOS and Windows? (Each adds CI time and, for
    non-Linux, a signing question.)
-3. **Linux install format:** is the AppImage the supported install, since only it can update in place?
+3. **Linux install format:** AppImage (updates without administrator rights) or deb/rpm (update needs `pkexec`)?
 4. **Platform code signing:** skip for now, or budget for Apple and Windows certificates?
 5. **Beta channel:** now, or later?
 6. **Where the private signing key is backed up.**

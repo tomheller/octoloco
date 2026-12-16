@@ -70,3 +70,20 @@ describe("changelog", () => {
     expect(lib.renderSection("0.2.1", "2026-12-21", ["chore: x"])).toContain("Maintenance and internal changes.");
   });
 });
+
+describe("update feed", () => {
+  const ok = { "linux-x86_64": { url: "http://localhost:8765/a.AppImage", signature: "SIG" } };
+
+  it("builds the latest.json shape the updater reads", () => {
+    const feed = lib.updateFeed({ version: "0.2.1", notes: "n", date: Date.UTC(2026, 11, 20), platforms: ok });
+    expect(feed).toEqual({ version: "0.2.1", notes: "n", pub_date: "2026-12-20T00:00:00.000Z", platforms: ok });
+  });
+
+  it("rejects missing signatures, unknown platforms and bad versions", () => {
+    const d = Date.now();
+    expect(() => lib.updateFeed({ version: "0.2.1", date: d, platforms: { "linux-x86_64": { url: "u", signature: "" } } })).toThrow(/signature/);
+    expect(() => lib.updateFeed({ version: "0.2.1", date: d, platforms: { "plan9-x86_64": { url: "u", signature: "s" } } })).toThrow(/unknown platform/);
+    expect(() => lib.updateFeed({ version: "x", date: d, platforms: ok })).toThrow(/not a version/);
+    expect(() => lib.updateFeed({ version: "0.2.1", date: d, platforms: {} })).toThrow(/no platforms/);
+  });
+});
