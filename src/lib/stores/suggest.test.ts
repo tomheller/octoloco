@@ -50,3 +50,19 @@ describe("search suggestions", () => {
     expect(applySuggestion("label:bug author:p", "author:priyar ")).toBe("label:bug author:priyar ");
   });
 });
+
+describe("label suggestions", () => {
+  const rows = [
+    { repo_full_name: "acme/api", labels: ["bug", "needs review"] },
+    { repo_full_name: "acme/web", labels: ["bug"] },
+  ];
+  it("offers the labels of the cached PRs, most used first", () => {
+    const s = suggest("label:", rows);
+    expect(s.items.map((i) => i.label)).toEqual(["bug", "needs review"]);
+    expect(s.items[0].meta).toBe("2 open");
+  });
+  it("quotes a label that has a space, and narrows as you type", () => {
+    expect(suggest("label:nee", rows).items[0].insert).toBe('label:"needs review" ');
+    expect(suggest("label:bu", rows).items[0].insert).toBe("label:bug ");
+  });
+});

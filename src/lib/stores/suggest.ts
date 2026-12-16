@@ -7,6 +7,7 @@ import { REASON_CODES } from "./query";
 export interface SuggestRow {
   repo_full_name: string;
   author_login?: string | null;
+  labels?: readonly string[];
 }
 
 export interface Suggestion {
@@ -63,6 +64,7 @@ export function suggest(text: string, rows: readonly SuggestRow[], accounts: rea
   if (key === "author") for (const r of rows) count(tally, r.author_login);
   else if (key === "repo") for (const r of rows) count(tally, r.repo_full_name);
   else if (key === "org") for (const r of rows) count(tally, r.repo_full_name.split("/")[0]);
+  else if (key === "label") for (const r of rows) for (const l of r.labels ?? []) count(tally, l);
   else if (key === "account" && accounts.length > 1) for (const a of accounts) tally.set(a, 0);
   else if (key === "reason") for (const c of REASON_CODES) tally.set(c.toLowerCase().replace(/_/g, "-"), 0);
   else return none;
@@ -72,7 +74,7 @@ export function suggest(text: string, rows: readonly SuggestRow[], accounts: rea
     // Prefix matches first, then by how many PRs, then alphabetical.
     .sort((a, b) => Number(b[0].toLowerCase().startsWith(part)) - Number(a[0].toLowerCase().startsWith(part)) || b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, MAX)
-    .map(([v, n]) => ({ insert: `${key}:${v} `, label: v, meta: n > 0 ? `${n} open` : "" }));
+    .map(([v, n]) => ({ insert: `${key}:${/\s/.test(v) ? `"${v}"` : v} `, label: v, meta: n > 0 ? `${n} open` : "" }));
   return items.length ? { word, heading: `${key}:`, items } : none;
 }
 
