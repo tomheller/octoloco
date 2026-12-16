@@ -106,3 +106,15 @@ describe("D9 (#131): private PR notes and checklist", () => {
     expect(r.saveChecklist).toHaveBeenCalledWith("PR_A", []);
   });
 });
+
+describe("private notes: unsaved marker", () => {
+  it("says so while the note differs from the saved one, and not after saving", async () => {
+    setup();
+    await waitForPrivateReview();
+    expect(screen.queryByTestId("note-unsaved")).toBeNull();
+    await fireEvent.input(screen.getByLabelText("Private PR note"), { target: { value: "changed" } });
+    expect(screen.getByTestId("note-unsaved").textContent).toBe("Unsaved changes");
+    await fireEvent.click(screen.getByTestId("save-private-note"));
+    await waitFor(() => expect(screen.queryByTestId("note-unsaved")).toBeNull());
+  });
+});

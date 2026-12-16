@@ -53,6 +53,7 @@
       <span class="size"><span class="add">{diff.add}</span> <span class="del">{diff.del ?? ""}</span></span>
     {/if}
   </div>
+  <p class="why" data-testid="detail-why">{chip.explanation}</p>
   <p class="url" data-testid="detail-url">
     {#if onopen}
       <a href={head.url} class="link" title="Open in browser" onclick={(e) => { e.preventDefault(); onopen(head.url); }}>{head.url}</a>
@@ -128,6 +129,7 @@
   .size { font: var(--t-mono); }
   .add { color: var(--ok-fg); }
   .del { color: var(--fail-fg); }
+  .why { margin: 0 0 var(--s-2); color: var(--text-2); font: var(--t-body); }
   .url { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
   .link { color: var(--muted); text-decoration: none; cursor: pointer; }
   .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }

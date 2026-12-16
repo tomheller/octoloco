@@ -88,6 +88,7 @@
         disabled={noteSaving}
         data-testid="private-pr-note"
       ></textarea>
+      {#if noteChanged}<span class="dirty" data-testid="note-unsaved">Unsaved changes</span>{/if}
       <button
         type="button"
         class="btn sm save"
@@ -143,6 +144,7 @@
           <button type="submit" class="btn sm" disabled={checklistSaving || !newLabel.trim()}>Add</button>
         </div>
       </form>
+      {#if checklistChanged}<span class="dirty" data-testid="checklist-unsaved">Unsaved changes</span>{/if}
       <button
         type="button"
         class="btn sm save"
@@ -178,6 +180,7 @@
   li, .add-row { display: flex; align-items: center; gap: var(--s-2); }
   li input[type="text"] { min-width: 0; }
   .save { margin-top: var(--s-3); }
+  .dirty { margin: var(--s-3) var(--s-3) 0 0; color: var(--attn-fg); font: var(--t-chip); }
   .remove { flex: 0 0 auto; }
   .add { margin-top: var(--s-3); }
   .add-row input { flex: 1; }
