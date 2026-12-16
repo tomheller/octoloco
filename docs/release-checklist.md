@@ -68,3 +68,29 @@ Then, in the installed 0.2.0:
 - [ ] Linux `.deb`: check that the update asks for administrator rights and installs;
       if it fails, the banner offers the GitHub download. Also check that `latest.json` from
       the release lists an entry the package install can use.
+
+## Last run (2026-12-16, Linux, plain binary)
+
+Run on this Linux machine with a fresh profile and a local feed, using the release binary
+instead of an AppImage (the AppImage packaging step does not work on that machine, though CI
+builds it fine). The 0.2.1 binary was signed with the real key and served as if it were the
+AppImage; the updater only needs a signed executable to swap in.
+
+Passed:
+
+- Automatic check 30 seconds after start found 0.2.1 and showed the banner.
+- Install downloaded it, verified the signature and replaced the executable (hash equals the
+  0.2.1 build); the banner then offered Restart now.
+- Restart relaunched into the new executable; the new version's own check found nothing newer
+  and showed no banner. The profile and database were kept.
+- A feed with one character of the signature changed: the banner said it could not be verified,
+  offered no retry, and the executable stayed unchanged.
+- Feed server stopped: the automatic check failed silently, no banner, no crash.
+
+Not yet checked (unit tests cover the logic, nobody has exercised it in the real app):
+
+- The manual **Check for updates** button and the automatic-checks switch in Settings.
+- **What's new** opening the release page in the browser.
+- The automatic check waiting for a running sync.
+- A database backup after an update that changes the schema (this update did not).
+- AppImage in-place update, `.deb` update, and everything on macOS and Windows.
