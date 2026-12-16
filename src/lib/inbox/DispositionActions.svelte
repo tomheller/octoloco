@@ -2,6 +2,7 @@
   import type { Api } from "../api";
   import type { InboxRow, UndoToken_Serialize } from "../bindings";
   import Select from "../ui/Select.svelte";
+  import DateTimeField from "../ui/DateTimeField.svelte";
   import UndoToast from "./UndoToast.svelte";
 
   const SNOOZE_CHOICES = [
@@ -121,7 +122,7 @@
     <label for="snooze-duration">Snooze</label>
     <Select id="snooze-duration" label="Snooze duration" options={SNOOZE_CHOICES} bind:value={duration} disabled={busy} />
     {#if duration === "custom"}
-      <input type="datetime-local" aria-label="Snooze until" bind:value={customAt} disabled={busy} data-testid="snooze-custom" />
+      <span data-testid="snooze-custom"><DateTimeField label="Snooze until" from={now} bind:value={customAt} disabled={busy} /></span>
     {/if}
     <button type="button" class="btn" disabled={busy} onclick={snooze} data-testid="snooze">Snooze</button>
   </div>
@@ -142,15 +143,6 @@
   .actions { display: contents; }
   .snooze-row { display: flex; align-items: center; gap: var(--s-2); }
   label { font: var(--t-label); color: var(--text-2); }
-  input[type="datetime-local"] {
-    height: 32px;
-    padding: 0 var(--s-2);
-    border: 1px solid var(--border-2);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--text);
-    font: var(--t-body);
-  }
   .toast { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: var(--t-body); }
   .error { flex-basis: 100%; margin: 0; color: var(--fail-fg); font: var(--t-body); }
 </style>

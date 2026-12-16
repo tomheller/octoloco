@@ -140,7 +140,9 @@ describe("U45: snooze presets", () => {
   it("clause 3: custom snoozes until the picked date and time", async () => {
     const { api } = setup();
     await pick("Snooze duration", "custom");
-    await fireEvent.input(screen.getByLabelText("Snooze until"), { target: { value: "2026-12-01T09:30" } });
+    await pick("Snooze until day", "2026-12-01");
+    await pick("Snooze until time hour", "09");
+    await pick("Snooze until time minute", "30");
     await fireEvent.click(screen.getByTestId("snooze"));
     await waitFor(() => expect(api.calls.snooze).toEqual([["PR_A", new Date("2026-12-01T09:30").toISOString().replace(/\.\d{3}Z$/, "Z")]]));
   });
@@ -150,7 +152,9 @@ describe("U45: snooze presets", () => {
     await pick("Snooze duration", "custom");
     await fireEvent.click(screen.getByTestId("snooze"));
     expect((await screen.findByRole("alert")).textContent).toContain("future");
-    await fireEvent.input(screen.getByLabelText("Snooze until"), { target: { value: "2020-01-01T00:00" } });
+    await pick("Snooze until day", "2026-11-22");
+    await pick("Snooze until time hour", "00");
+    await pick("Snooze until time minute", "00");
     await fireEvent.click(screen.getByTestId("snooze"));
     expect(api.calls.snooze).toEqual([]);
   });

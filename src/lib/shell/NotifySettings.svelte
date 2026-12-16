@@ -2,6 +2,7 @@
   // N21: Settings controls for sound alerts, the reason filter and quiet
   // hours. Each change is stored at once through its typed setting command.
   import { onMount } from "svelte";
+  import TimeField from "../ui/TimeField.svelte";
   import { commands, type QuietHours } from "../bindings";
 
   const REASONS: ReadonlyArray<[string, string]> = [
@@ -92,8 +93,7 @@
     return saveQuiet(next, start, end, () => (quiet = !next));
   }
 
-  function onTime(which: "start" | "end", e: Event) {
-    const value = (e.currentTarget as HTMLInputElement).value;
+  function onTime(which: "start" | "end", value: string) {
     if (!/^\d\d:\d\d$/.test(value)) return;
     const [ps, pe] = [start, end];
     if (which === "start") start = value;
@@ -134,9 +134,9 @@
     </div>
     <div class="times wide">
       <span>From</span>
-      <input type="time" aria-label="Quiet hours start" value={start} disabled={!quiet} onchange={(e) => onTime("start", e)} />
+      <TimeField label="Quiet hours start" value={start} disabled={!quiet} onchange={(v) => onTime("start", v)} />
       <span>to</span>
-      <input type="time" aria-label="Quiet hours end" value={end} disabled={!quiet} onchange={(e) => onTime("end", e)} />
+      <TimeField label="Quiet hours end" value={end} disabled={!quiet} onchange={(v) => onTime("end", v)} />
     </div>
   </div>
 
@@ -163,6 +163,5 @@
   .pill:has(input:checked) span { background: var(--needs-bg); border-color: var(--needs); color: var(--needs-fg); }
   .pill:has(input:focus-visible) span { outline: 2px solid var(--needs); outline-offset: 1px; }
   .times { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }
-  .times input:disabled { opacity: 0.5; }
   .msg.error { color: var(--fail-fg); margin: 0; }
 </style>

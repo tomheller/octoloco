@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { pick } from "../ui/testSelect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import NotifySettings from "./NotifySettings.svelte";
 
@@ -37,8 +38,8 @@ describe("notify settings controls", () => {
     expect((screen.getByLabelText("Sound alerts") as HTMLInputElement).checked).toBe(false);
     expect(screen.getByLabelText("CI failing")).toBeTruthy();
     expect(screen.getByLabelText("Enable quiet hours")).toBeTruthy();
-    expect(screen.getByLabelText("Quiet hours start")).toBeTruthy();
-    expect(screen.getByLabelText("Quiet hours end")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Quiet hours start" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Quiet hours end" })).toBeTruthy();
   });
 
   it("shows the stored values on open", async () => {
@@ -49,8 +50,9 @@ describe("notify settings controls", () => {
     await waitFor(() => expect((screen.getByLabelText("Sound alerts") as HTMLInputElement).checked).toBe(true));
     await waitFor(() => expect((screen.getByLabelText("CI failing") as HTMLInputElement).checked).toBe(true));
     expect((screen.getByLabelText("Enable quiet hours") as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByLabelText("Quiet hours start") as HTMLInputElement).value).toBe("22:00");
-    expect((screen.getByLabelText("Quiet hours end") as HTMLInputElement).value).toBe("07:00");
+    expect(screen.getByRole("combobox", { name: "Quiet hours start hour" }).textContent).toContain("22");
+    expect(screen.getByRole("combobox", { name: "Quiet hours start minute" }).textContent).toContain("00");
+    expect(screen.getByRole("combobox", { name: "Quiet hours end hour" }).textContent).toContain("07");
   });
 
   it("changing sound calls set_sound_alerts", async () => {
@@ -73,7 +75,8 @@ describe("notify settings controls", () => {
     await mounted();
     await fireEvent.click(screen.getByLabelText("Enable quiet hours"));
     await waitFor(() => expect(m.setQuietHours).toHaveBeenCalledWith({ start_min: 1320, end_min: 420 }));
-    await fireEvent.change(screen.getByLabelText("Quiet hours start"), { target: { value: "23:30" } });
+    await pick("Quiet hours start hour", "23");
+    await pick("Quiet hours start minute", "30");
     await waitFor(() => expect(m.setQuietHours).toHaveBeenLastCalledWith({ start_min: 1410, end_min: 420 }));
     await fireEvent.click(screen.getByLabelText("Enable quiet hours"));
     await waitFor(() => expect(m.setQuietHours).toHaveBeenLastCalledWith(null));
