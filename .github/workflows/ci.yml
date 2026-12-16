@@ -29,5 +29,7 @@ jobs:
         with:
           workspaces: src-tauri
       - run: pnpm install --frozen-lockfile
+      - name: Version files agree
+        run: node scripts/set-version.mjs --check
       - name: Gate
         run: scripts/gate.sh

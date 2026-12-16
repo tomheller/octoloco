@@ -1,7 +1,28 @@
 # Release and auto-update plan
 
-Status: proposal, nothing built yet. Decisions that need an answer are marked
-**Decide** and collected at the end.
+Status: steps 1 to 4 of the build order are done (version and release scripts, signing
+keys, updater config, release workflow). Steps 5 to 10 are not started. Decided: updater
+files are hosted on this repo's GitHub releases (option A, the repo is public).
+Open decisions are marked **Decide** and collected at the end.
+
+### How to cut a release (works today)
+
+```sh
+scripts/release.sh 0.2.0-beta.1 --dry-run   # preview the changelog section
+scripts/release.sh 0.2.0-beta.1             # bump, changelog, commit, tag, push
+```
+
+The tag starts `.github/workflows/release.yml`: it checks the version files against the tag,
+runs the gate, builds Linux, macOS (arm64 and x86_64) and Windows installers, signs the
+updater bundles and uploads everything to a **draft** release. Read the draft, then publish
+it. A tag with a dash (`-beta.1`) becomes a pre-release, which the updater endpoint never
+serves. Do the first run on a beta tag. The macOS and Windows jobs have never run: expect to
+fix something on that first beta.
+
+Signing key: `~/.tauri/octoloco.key` with its password in `~/.tauri/octoloco.key.password`;
+both are also repo secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
+**Back the two files up outside this machine.** Because `createUpdaterArtifacts` is on, a local
+`pnpm tauri build` needs those two variables set too.
 
 ## What exists today
 
@@ -81,7 +102,7 @@ Database safety on update:
   instead of corrupting it.
 - Add a test that opens a database from each released schema version and migrates it.
 
-## 5. Where the update files live (**Decide**)
+## 5. Where the update files live (decided: A)
 
 The updater endpoint must be reachable without credentials.
 
@@ -120,10 +141,10 @@ Recommendation: B if the source must stay private, otherwise A.
 
 | Step | Work | Size |
 | --- | --- | --- |
-| 1 | Version script, release script, changelog generation, tag check in CI | small |
-| 2 | Generate signing keys, store secrets, add `createUpdaterArtifacts` and pubkey | small |
-| 3 | `release.yml`: gate, build matrix, draft release with `latest.json` | medium |
-| 4 | Decide hosting (section 5) and set the endpoint | small, needs a decision |
+| 1 | Version script, release script, changelog generation, tag check in CI | small, **done** |
+| 2 | Generate signing keys, store secrets, add `createUpdaterArtifacts` and pubkey | small, **done** |
+| 3 | `release.yml`: gate, build matrix, draft release with `latest.json` | medium, **done** (untested) |
+| 4 | Decide hosting (section 5) and set the endpoint | small, **done** (option A) |
 | 5 | Updater plugin, scheduler (check on start and daily, not while syncing), banner UI | medium |
 | 6 | Settings "About & updates" card and channel menu | small |
 | 7 | Database backup before migration, downgrade refusal, migration tests | medium |
@@ -136,7 +157,7 @@ Step 10 should happen on a `-beta` tag first so a mistake cannot reach a stable 
 
 ## Decide
 
-1. **Hosting:** A, B or C from section 5.
+1. ~~Hosting~~ decided: A.
 2. **Platforms to ship:** Linux only, or also macOS and Windows? (Each adds CI time and, for
    non-Linux, a signing question.)
 3. **Linux install format:** is the AppImage the supported install, since only it can update in place?
