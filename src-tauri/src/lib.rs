@@ -42,6 +42,12 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::settings::set_settings,
             commands::notify::get_notifications_enabled,
             commands::notify::set_notifications_enabled,
+            commands::updates::check_for_update,
+            commands::updates::install_update,
+            commands::updates::restart_app,
+            commands::updates::app_version,
+            commands::updates::get_update_checks,
+            commands::updates::set_update_checks,
             commands::notify_sound::get_sound_alerts,
             commands::notify_sound::set_sound_alerts,
             commands::notify_quiet::get_notify_reasons,
@@ -105,6 +111,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // Native notifications: new Needs-me PRs (N10), sound alerts and quick actions (N14).
         .plugin(tauri_plugin_notification::init())
+        // In-app updates: signed bundles from the GitHub releases feed.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(commands::updates::PendingUpdate::default())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             init_logging(&app.path().app_log_dir()?)?;

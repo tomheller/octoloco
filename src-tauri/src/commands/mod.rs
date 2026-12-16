@@ -42,6 +42,7 @@ pub mod tray_assets;
 pub mod tray_icons;
 pub mod tray_popover;
 pub mod triggers;
+pub mod updates;
 pub mod viewed;
 pub mod workspace;
 pub mod worktree;

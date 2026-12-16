@@ -57,6 +57,19 @@ export const commands = {
 	getNotificationsEnabled: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_notifications_enabled", undefined, options),
 	/**  Stores the native-notifications on/off setting, per N18. */
 	setNotificationsEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notifications_enabled", { enabled }, options),
+	/**  Looks for a newer published release. `None` means up to date. */
+	checkForUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateInfo_Serialize | null>("check_for_update", undefined, options),
+	/**
+	 *  Downloads and installs the update the last check found. The app keeps
+	 *  running on the old version until `restart_app`.
+	 */
+	installUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<null>("install_update", undefined, options),
+	/**  Relaunches the app (after an install). */
+	restartApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("restart_app", undefined, options),
+	/**  The running version. */
+	appVersion: (options?: InvokeOptions) => __TAURI_INVOKE<string>("app_version", undefined, options),
+	getUpdateChecks: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_update_checks", undefined, options),
+	setUpdateChecks: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_update_checks", { enabled }, options),
 	/**  Reads the sound-alert flag. */
 	getSoundAlerts: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_sound_alerts", undefined, options),
 	/**  Stores the sound-alert flag. */
@@ -1146,6 +1159,36 @@ export type UndoToken_Serialize = {
 	done_at: string | null,
 	snoozed_until: string | null,
 	handled_until: string | null,
+};
+
+/**  Why a check or install did not complete. Codes only, never raw text. */
+export type UpdateError = 
+/**  The release feed could not be reached or does not exist yet. */
+"Unavailable" | 
+/**  The download's signature did not verify; nothing was installed. */
+"BadSignature" | 
+/**  Download or install failed (for example a package-managed Linux install). */
+"Install" | 
+/**  `install_update` ran with nothing found by a check first. */
+"NothingPending" | "Database";
+
+/**  What the UI shows about an available version. */
+export type UpdateInfo = UpdateInfo_Serialize | UpdateInfo_Deserialize;
+
+/**  What the UI shows about an available version. */
+export type UpdateInfo_Deserialize = {
+	version: string,
+	current: string,
+	/**  Release notes from the changelog, when the release carries them. */
+	notes?: string | null,
+};
+
+/**  What the UI shows about an available version. */
+export type UpdateInfo_Serialize = {
+	version: string,
+	current: string,
+	/**  Release notes from the changelog, when the release carries them. */
+	notes: string | null,
 };
 
 /**
