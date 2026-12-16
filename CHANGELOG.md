@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.0-beta.2 (2026-12-16)
+
+### Fixes
+
+- **release:** bundle AppImage, deb, NSIS, app and dmg only; rpm and msi reject pre-release versions
+
 ## v0.2.0-beta.1 (2026-12-16)
 
 ### Features
