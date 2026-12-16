@@ -81,6 +81,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: release-notes
+      - name: Load the release notes
+        shell: bash
+        run: |
+          {
+            echo "RELEASE_NOTES<<NOTES_EOF"
+            cat release-notes.md
+            echo "NOTES_EOF"
+          } >> "$GITHUB_ENV"
       - name: Install Tauri system libraries (Linux)
         if: startsWith(matrix.os, 'ubuntu')
         run: |
@@ -111,7 +119,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Octoloco ${{ github.ref_name }}
-          releaseBodyPath: release-notes.md
+          releaseBody: ${{ env.RELEASE_NOTES }}
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           args: ${{ matrix.args }}

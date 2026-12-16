@@ -3,8 +3,11 @@
 Status: steps 1 to 7 of the build order are done (version and release scripts, signing
 keys, updater config, release workflow, the in-app updater and its Settings card, database
 backup and downgrade protection). Step 8 has its tooling and checklist
-([release-checklist.md](release-checklist.md)) but nobody has run it yet. Steps 9 and 10 are
-not started; there is no beta channel yet. Decided: updater
+([release-checklist.md](release-checklist.md)) but nobody has run it yet. Step 10 is half done:
+`v0.2.0-beta.2` built on all four targets and produced a signed draft pre-release with a
+complete `latest.json` (the first beta, beta.1, failed on rpm/msi version rules; macOS runners
+were unavailable twice and needed a re-run of just those jobs). Nobody has installed the
+artifacts or tried an update yet. Step 9 is not started; there is no beta channel yet. Decided: updater
 files are hosted on this repo's GitHub releases (option A, the repo is public).
 Open decisions are marked **Decide** and collected at the end.
 
@@ -160,7 +163,7 @@ Recommendation: B if the source must stay private, otherwise A.
 | 7 | Database backup before migration, downgrade refusal, migration tests | medium, **done** |
 | 8 | Local update-server test and cross-OS manual checklist | medium, tooling and checklist **done**, not yet run |
 | 9 | Optional: macOS notarization and Windows signing | medium, needs paid certificates |
-| 10 | First tagged release `v0.2.0` through the whole pipeline as a dry run on a beta tag | small |
+| 10 | First tagged release `v0.2.0` through the whole pipeline as a dry run on a beta tag | small, beta run **done**; installing and updating from it is not |
 
 Steps 1 to 4 give you reproducible installers from a tag. Steps 5 to 8 add the in-app updater.
 Step 10 should happen on a `-beta` tag first so a mistake cannot reach a stable install.
