@@ -7,14 +7,37 @@
 
   let {
     worktrees = [],
+    root = "",
     isClean,
     onremove,
   }: {
     worktrees?: Recorded[];
+    /** The code root: paths under it are shown relative to it. */
+    root?: string;
     isClean: (path: string) => Promise<boolean>;
     onremove: (path: string) => Promise<void>;
   } = $props();
 
+  /** `path` without the code root in front (root may be written "~/code"); the full path otherwise. */
+  export function relToRoot(path: string, root: string): string {
+    const r = root.replace(/\/+$/, "");
+    if (!r) return path;
+    if (path.startsWith(`${r}/`)) return path.slice(r.length + 1);
+    if (r.startsWith("~/")) {
+      const tail = r.slice(1);
+      const i = path.indexOf(`${tail}/`);
+      if (i >= 0) return path.slice(i + tail.length + 1);
+    }
+    return path;
+  }
+
+  let filter = $state("");
+  const shown = $derived(
+    worktrees.filter((w) => {
+      const q = filter.trim().toLowerCase();
+      return q === "" || `${w.path} ${w.branch}`.toLowerCase().includes(q);
+    }),
+  );
   let pending = $state<string | null>(null);
   let message = $state<string | null>(null);
   let busy = $state(false);
@@ -44,31 +67,35 @@
   <header class="head">
     <h2 id="worktree-manager-title">Worktrees</h2>
     <span class="sub">{worktrees.length} {worktrees.length === 1 ? "worktree" : "worktrees"}</span>
+    {#if worktrees.length > 0}
+      <input class="filter" type="search" placeholder="Filter worktrees" aria-label="Filter worktrees" bind:value={filter} />
+    {/if}
   </header>
 
   {#if worktrees.length === 0}
     <p class="empty">No worktrees recorded.</p>
   {:else}
     <ul data-testid="worktree-list">
-      {#each worktrees as wt (wt.id)}
+      {#each shown as wt (wt.id)}
         <li data-testid="worktree-row">
           <span class="ic"><Icon name="worktree" size={15} /></span>
           <span class="what">
-            <code>{wt.path}</code>
+            <code title={wt.path}>{relToRoot(wt.path, root)}</code>
             <span class="branch">{wt.branch}</span>
           </span>
           <span class="acts">
             {#if pending === wt.path}
               <span role="alert" class="ask">Remove {wt.path}?</span>
-              <button type="button" class="danger" disabled={busy} onclick={() => confirmRemove(wt.path)}>Confirm remove</button>
-              <button type="button" onclick={() => (pending = null)}>Keep</button>
+              <button type="button" class="btn danger" disabled={busy} onclick={() => confirmRemove(wt.path)}>Confirm remove</button>
+              <button type="button" class="btn" onclick={() => (pending = null)}>Keep</button>
             {:else}
-              <button type="button" onclick={() => (pending = wt.path)}>Remove</button>
+              <button type="button" class="btn" onclick={() => (pending = wt.path)}>Remove</button>
             {/if}
           </span>
         </li>
       {/each}
     </ul>
+    {#if shown.length === 0}<p class="empty">No worktree matches "{filter.trim()}".</p>{/if}
   {/if}
 
   {#if message}
@@ -81,6 +108,7 @@
   .head { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
   h2 { margin: 0; font: var(--t-title); }
   .sub { color: var(--muted); }
+  .filter { margin-left: auto; height: 30px; width: 220px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
   .empty { color: var(--muted); }
   ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
   li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--border); }
@@ -91,8 +119,6 @@
   .branch { font: var(--t-mono); color: var(--muted); }
   .acts { display: inline-flex; align-items: center; gap: var(--s-2); }
   .ask { color: var(--attn-fg); font-weight: 500; }
-  button { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); cursor: pointer; }
-  button.danger { border-color: var(--danger); background: var(--fail-bg); color: var(--fail-fg); }
-  button:disabled { opacity: 0.6; cursor: default; }
+  .btn.danger { border-color: var(--danger); background: var(--fail-bg); color: var(--fail-fg); }
   [role="status"] { margin-top: var(--s-3); color: var(--text-2); }
 </style>

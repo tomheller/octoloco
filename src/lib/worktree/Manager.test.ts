@@ -59,3 +59,23 @@ describe("U28: Worktree Manager", () => {
     expect(removed).toEqual([]);
   });
 });
+
+describe("Worktrees view: root-relative paths and filter", () => {
+  it("shows paths relative to the code root, with the full path as the tooltip", () => {
+    render(Manager, { worktrees, root: "/home/tom/worktrees", isClean: async () => true, onremove: async () => {} });
+    const code = screen.getAllByTestId("worktree-row")[0].querySelector("code")!;
+    expect(code.textContent).toBe("api/pr-1");
+    expect(code.getAttribute("title")).toBe("/home/tom/worktrees/api/pr-1");
+  });
+  it("understands a root written with ~", () => {
+    render(Manager, { worktrees, root: "~/worktrees", isClean: async () => true, onremove: async () => {} });
+    expect(screen.getAllByTestId("worktree-row")[1].querySelector("code")!.textContent).toBe("api/pr-2");
+  });
+  it("filters by path or branch", async () => {
+    render(Manager, { worktrees, isClean: async () => true, onremove: async () => {} });
+    await fireEvent.input(screen.getByLabelText("Filter worktrees"), { target: { value: "web" } });
+    expect(screen.getAllByTestId("worktree-row")).toHaveLength(1);
+    await fireEvent.input(screen.getByLabelText("Filter worktrees"), { target: { value: "zzz" } });
+    expect(screen.queryAllByTestId("worktree-row")).toHaveLength(0);
+  });
+});

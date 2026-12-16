@@ -70,7 +70,10 @@
   // The PR detail pane reads the same commands to offer a cleanup (U29).
   setContext(WORKTREES_KEY, worktreesApi);
   let worktrees = $state<WorktreeInfo_Serialize[]>([]);
+  /** The code root, so the Worktrees view can show paths relative to it. */
+  let codeRoot = $state("");
   async function loadWorktrees() {
+    api.getSettings().then((r) => { if ("ok" in r) codeRoot = r.ok.worktree_root; }).catch(() => {});
     try {
       worktrees = await worktreesApi.list();
     } catch {
@@ -639,7 +642,7 @@
   {:else if view === "repos"}
     <Repos {api} />
   {:else if view === "worktrees"}
-    <Manager {worktrees} isClean={async () => true} onremove={removeWorktreeByPath} />
+    <Manager {worktrees} root={codeRoot} isClean={async () => true} onremove={removeWorktreeByPath} />
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else if view === "workspaces"}
