@@ -55,8 +55,9 @@ both are also repo secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_
 2. The tag triggers `.github/workflows/release.yml`:
    - `gate` job: the same `scripts/gate.sh` as CI. Builds only start if it passes.
    - `build` matrix using `tauri-apps/tauri-action`, one job per target:
-     Linux x86_64 (AppImage, deb, rpm), macOS arm64 and x86_64 (dmg and `.app.tar.gz`),
-     Windows x86_64 (NSIS installer).
+     Linux x86_64 (AppImage, deb), macOS arm64 and x86_64 (dmg and `.app.tar.gz`),
+     Windows x86_64 (NSIS installer). The `rpm` and `msi` targets are left out on purpose: they reject
+     pre-release versions like `0.2.0-beta.1` (found by the first beta run).
    - Each job signs its updater artifact and uploads installers to a **draft** GitHub release;
      the action also assembles `latest.json`.
 3. You read the draft (changelog, assets), then publish it. Publishing is the only manual step,
@@ -96,7 +97,7 @@ Behaviour:
   (Stable or Beta) using the new `Select`.
 - **Never silent.** The app downloads only after the user chooses Update. Restart only when asked.
 - **Linux:** the updater (plugin 2.14) replaces an AppImage in place, and can also install a
-  `.deb` or `.rpm` update by asking for administrator rights through `pkexec`, `zenity`/`kdialog`
+  `.deb` update by asking for administrator rights through `pkexec`, `zenity`/`kdialog`
   or `sudo`. Nobody has tried either yet. If an install fails the banner offers the GitHub
   download instead. **Decide** which Linux format to recommend; the AppImage needs no
   administrator rights.
@@ -169,7 +170,7 @@ Step 10 should happen on a `-beta` tag first so a mistake cannot reach a stable 
 1. ~~Hosting~~ decided: A.
 2. **Platforms to ship:** Linux only, or also macOS and Windows? (Each adds CI time and, for
    non-Linux, a signing question.)
-3. **Linux install format:** AppImage (updates without administrator rights) or deb/rpm (update needs `pkexec`)?
+3. **Linux install format:** AppImage (updates without administrator rights) or deb (update needs `pkexec`)?
 4. **Platform code signing:** skip for now, or budget for Apple and Windows certificates?
 5. **Beta channel:** now, or later?
 6. **Where the private signing key is backed up.**

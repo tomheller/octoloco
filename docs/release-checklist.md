@@ -65,6 +65,6 @@ Then, in the installed 0.2.0:
       notarized); right-click → Open works.
 - [ ] Windows: SmartScreen warns (expected until signed); "Run anyway" works.
 - [ ] Linux AppImage: updates in place with no password prompt.
-- [ ] Linux `.deb` and `.rpm`: check that the update asks for administrator rights and installs;
+- [ ] Linux `.deb`: check that the update asks for administrator rights and installs;
       if it fails, the banner offers the GitHub download. Also check that `latest.json` from
       the release lists an entry the package install can use.
