@@ -7,7 +7,8 @@
 //!   NEW_COMMITS_SINCE_MY_REVIEW, NEW_REPLIES_IN_MY_THREADS, else
 //!   AWAITING_AUTHOR.
 //! * Author rules (in order): CHANGES_REQUESTED, CI_FAILING, MERGE_CONFLICT,
-//!   UNRESOLVED_THREADS, READY_TO_MERGE, DRAFT, CI_PENDING, else
+//!   UNRESOLVED_THREADS, READY_TO_MERGE, DRAFT, CI_PENDING, BEHIND_BASE (a
+//!   quiet WAITING note: out of date with its base), else
 //!   AWAITING_REVIEWERS.
 //! * BOTH evaluates both sets; the primary reason is the highest-priority
 //!   match ([`Reason`] is declared in priority order, every NEEDS_ME code
@@ -58,6 +59,7 @@ pub enum Reason {
     // WAITING
     Draft,
     CiPending,
+    BehindBase,
     AwaitingReviewers,
     AwaitingAuthor,
     Mentioned,
@@ -65,7 +67,7 @@ pub enum Reason {
 
 impl Reason {
     /// Every code, in priority order.
-    pub const ALL: [Reason; 14] = [
+    pub const ALL: [Reason; 15] = [
         Reason::ReviewRequested,
         Reason::ReReviewRequested,
         Reason::ChangesRequested,
@@ -77,6 +79,7 @@ impl Reason {
         Reason::ReadyToMerge,
         Reason::Draft,
         Reason::CiPending,
+        Reason::BehindBase,
         Reason::AwaitingReviewers,
         Reason::AwaitingAuthor,
         Reason::Mentioned,
@@ -96,6 +99,7 @@ impl Reason {
             Reason::ReadyToMerge => "READY_TO_MERGE",
             Reason::Draft => "DRAFT",
             Reason::CiPending => "CI_PENDING",
+            Reason::BehindBase => "BEHIND_BASE",
             Reason::AwaitingReviewers => "AWAITING_REVIEWERS",
             Reason::AwaitingAuthor => "AWAITING_AUTHOR",
             Reason::Mentioned => "MENTIONED",
@@ -449,6 +453,10 @@ fn author_reasons(ctx: &Ctx, pr: &Pr, ci: Option<&str>, threads: &[Thread]) -> V
     }
     if ci == Some("PENDING") {
         out.push(Reason::CiPending);
+    }
+    // Out of date with its base but otherwise fine: a quiet note, not a call to act.
+    if upper(&pr.merge_state_status) == "BEHIND" && upper(&pr.mergeable) != "CONFLICTING" {
+        out.push(Reason::BehindBase);
     }
     if out.is_empty() {
         out.push(Reason::AwaitingReviewers);

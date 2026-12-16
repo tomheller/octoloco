@@ -138,6 +138,10 @@ impl In {
         self.pr.mergeable = s("CONFLICTING");
         self
     }
+    fn behind(mut self) -> Self {
+        self.pr.merge_state_status = s("BEHIND");
+        self
+    }
     fn ready(mut self) -> Self {
         self.pr.review_decision = s("APPROVED");
         self.pr.ci_state = s("SUCCESS");
@@ -319,6 +323,18 @@ fn table() -> Vec<Case> {
             mine().check("IN_PROGRESS", None),
             Author,
             &[CiPending],
+        ),
+        case(
+            "author: behind its base",
+            mine().behind(),
+            Author,
+            &[BehindBase],
+        ),
+        case(
+            "author: draft that is also behind keeps Draft first",
+            mine().draft().behind(),
+            Author,
+            &[Draft, BehindBase],
         ),
         case(
             "author: nothing to do",

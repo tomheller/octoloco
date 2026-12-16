@@ -16,6 +16,7 @@
     ["READY_TO_MERGE", "Ready to merge"],
     ["DRAFT", "Draft"],
     ["CI_PENDING", "CI pending"],
+    ["BEHIND_BASE", "Behind base"],
     ["AWAITING_REVIEWERS", "Awaiting reviewers"],
     ["AWAITING_AUTHOR", "Awaiting author"],
     ["MENTIONED", "Mentioned"],

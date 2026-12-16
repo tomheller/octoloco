@@ -41,6 +41,7 @@ export type ReasonCode =
   | "AWAITING_REVIEWERS"
   | "AWAITING_AUTHOR"
   | "CI_PENDING"
+  | "BEHIND_BASE"
   | "DRAFT";
 
 export interface ReasonSpec {
@@ -128,6 +129,12 @@ export const REASONS: Readonly<Record<ReasonCode, ReasonSpec>> = {
     explanation: "Your PR is approved, green and mergeable.",
     icon: "cc",
     tone: "ok",
+  },
+  BEHIND_BASE: {
+    label: "Behind base",
+    explanation: "Your PR is out of date with its base branch; update it before merging.",
+    icon: "behind",
+    tone: "wait",
   },
   AWAITING_REVIEWERS: {
     label: "Awaiting reviewers",

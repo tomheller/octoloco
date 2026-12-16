@@ -26,6 +26,7 @@ export const REASON_CODES: readonly ReasonCode[] = [
   "AWAITING_REVIEWERS",
   "AWAITING_AUTHOR",
   "CI_PENDING",
+  "BEHIND_BASE",
   "DRAFT",
 ];
 

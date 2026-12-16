@@ -13,7 +13,7 @@ import {
   type ReasonCode,
 } from "./viewModel";
 
-// The 14 reason strings `Reason::as_str` in src-tauri/src/inbox/derive.rs
+// The 15 reason strings `Reason::as_str` in src-tauri/src/inbox/derive.rs
 // emits (docs/sync-design.md section 2). Pinned here on purpose: the Rust side
 // must match this list; if derive.rs gains or renames a reason, update this
 // constant and REASONS together.
@@ -31,6 +31,7 @@ const RUST_REASON_CODES: readonly ReasonCode[] = [
   "AWAITING_REVIEWERS",
   "AWAITING_AUTHOR",
   "CI_PENDING",
+  "BEHIND_BASE",
   "DRAFT",
 ];
 
@@ -115,9 +116,9 @@ describe("U1 clause 1 (#63): sections", () => {
 
 // --- U1 clause 2 (#63): every one of the 14 reason codes has label, explanation and a shape; unknown is neutral ---
 describe("U1 clause 2 (#63): reason chips", () => {
-  it("clause 2: REASONS covers exactly the 14 codes pinned from derive.rs", () => {
-    expect(RUST_REASON_CODES).toHaveLength(14);
-    expect(new Set(RUST_REASON_CODES).size).toBe(14);
+  it("clause 2: REASONS covers exactly the 15 codes pinned from derive.rs", () => {
+    expect(RUST_REASON_CODES).toHaveLength(15);
+    expect(new Set(RUST_REASON_CODES).size).toBe(15);
     expect(Object.keys(REASONS).sort()).toEqual([...RUST_REASON_CODES].sort());
   });
 
@@ -158,7 +159,7 @@ describe("U1 clause 2 (#63): reason chips", () => {
     }
   });
 
-  it.each([["BEHIND_BASE"], [""], ["review_requested"], ["__proto__"], ["toString"]])(
+  it.each([["BEHIND_HEAD"], [""], ["review_requested"], ["__proto__"], ["toString"]])(
     "clause 2: unknown reason %j falls back to the neutral chip without throwing",
     (code) => {
       let chip!: ReturnType<typeof reasonChip>;

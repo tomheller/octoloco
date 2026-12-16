@@ -78,6 +78,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - I11 [approved, must] My own activity never resurfaces a PR. | gate: src-tauri/src/inbox/resurface_tests.rs | serves: I3
 - I12 [approved, must] The scheduler tick wakes expired snoozes without waiting for a sync. | gate: src-tauri/src/inbox/snooze_tests.rs | serves: I3
 - I13 [approved, must] Pinned PRs sort to the top of their bucket regardless of disposition. | gate: src-tauri/src/inbox/query_tests.rs | serves: U1
+- I15 [approved, aim] An open, non-conflicting PR of mine that is BEHIND its base shows the quiet WAITING reason BEHIND_BASE (below CI pending, above awaiting reviewers); it never moves a PR into Needs me. | gate: src-tauri/src/inbox/derive_table_tests.rs | serves: I1
 - I14 [approved, aim] Users set local reminders for Waiting PRs; due reminders surface without changing the PR bucket or GitHub state. | gate: review
 
 ## W · Worktrees
@@ -145,6 +146,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - H3 [approved, must] A `check_gh` command reports installed, authenticated, user, scopes (incl. `read:org`) and rate limits. | gate: src-tauri/src/gh/check_tests.rs
 - H4 [approved, must] Rate limit samples are written to `rate_limit_log` each sync cycle. | gate: src-tauri/src/gh/rate_limit_tests.rs | serves: S3
 - H5 [approved, must] My teams are fetched via `gh api user/teams`, cached in `my_team`, and refreshed on startup and daily. | gate: src-tauri/src/gh/teams_tests.rs
+- H6 [approved, must] Teams are stored and read per account (`my_team.account_login`), fetched with each account's own token before a sync run at most once a day, so a team review request counts as mine only for an account that belongs to the team. | gate: src-tauri/src/commands/teams.rs | serves: H5
 - H6 [approved, must] Fixtures are sanitized recordings of real GraphQL responses; `tests/fixtures/README.md` documents how to record them. | gate: review
 
 ## N · Native shell and operations

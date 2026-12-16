@@ -442,6 +442,12 @@ fn author_cases() -> Vec<Case> {
             vec![CiPending],
         ),
         (
+            "a7 behind its base",
+            fx().mine().merge_state("BEHIND"),
+            Role::Author,
+            vec![BehindBase],
+        ),
+        (
             "a8 otherwise awaiting reviewers",
             fx().mine(),
             Role::Author,
@@ -748,6 +754,7 @@ fn i1_c1_priority_order_and_urgency_match_the_design() {
             "READY_TO_MERGE",
             "DRAFT",
             "CI_PENDING",
+            "BEHIND_BASE",
             "AWAITING_REVIEWERS",
             "AWAITING_AUTHOR",
             "MENTIONED",
@@ -1578,4 +1585,56 @@ fn i7_no_combination_of_triggers_makes_someone_elses_draft_need_me() {
         }
         assert_draft_waiting(&format!("draft + [{}]", names.join(", ")), &f);
     }
+}
+
+#[test]
+fn a_pr_behind_its_base_is_a_quiet_waiting_note_not_needs_me() {
+    let me = Me {
+        login: "tom".into(),
+        ..Default::default()
+    };
+    let pr = |status: &str, mergeable: &str, draft: bool| Pr {
+        author_login: Some("tom".into()),
+        state: "OPEN".into(),
+        is_draft: draft,
+        merge_state_status: Some(status.into()),
+        mergeable: Some(mergeable.into()),
+        ..Default::default()
+    };
+    let d = derive(
+        &pr("BEHIND", "MERGEABLE", false),
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &me,
+        "2026-01-02T00:00:00Z",
+    );
+    assert_eq!(d.reason, Reason::BehindBase);
+    assert_eq!(d.bucket, Bucket::Waiting);
+    // A conflict outranks it, and clean PRs never get it.
+    let c = derive(
+        &pr("BEHIND", "CONFLICTING", false),
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &me,
+        "2026-01-02T00:00:00Z",
+    );
+    assert_eq!(c.reason, Reason::MergeConflict);
+    assert!(!c.reasons.contains(&Reason::BehindBase));
+    let k = derive(
+        &pr("CLEAN", "MERGEABLE", false),
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &me,
+        "2026-01-02T00:00:00Z",
+    );
+    assert_eq!(k.reason, Reason::AwaitingReviewers);
 }
