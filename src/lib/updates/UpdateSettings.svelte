@@ -3,6 +3,7 @@
   // for automatic checks. Rows use the Settings screen's shared row styles.
   import { onMount } from "svelte";
   import { openExternal as defaultOpen, type OpenUrl } from "../opener";
+  import { reportUrl } from "./report";
   import { releaseUrl, type Updater } from "./updater";
 
   let { updater, formatTime = (ms: number) => new Date(ms).toLocaleString(), openUrl = defaultOpen }: { updater: Updater; formatTime?: (ms: number) => string; openUrl?: OpenUrl } = $props();
@@ -65,6 +66,10 @@
   <div class="srow">
     <div class="lab"><span class="name">Release notes</span><p class="help">What changed in each version.</p></div>
     <div class="ctl"><button type="button" class="btn" onclick={() => openUrl(version ? releaseUrl(version) : "https://github.com/tomheller/octoloco/releases")}>Open on GitHub</button></div>
+  </div>
+  <div class="srow">
+    <div class="lab"><span class="name">Report an issue</span><p class="help">Opens a GitHub form with your version and system filled in. Nothing else is added; you see it all before sending.</p></div>
+    <div class="ctl"><button type="button" class="btn" onclick={() => openUrl(reportUrl(version, navigator.userAgent))}>Report an issue</button></div>
   </div>
 </div>
 

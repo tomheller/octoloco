@@ -1,0 +1,33 @@
+name: Bug report
+description: Something in Octoloco does not work or looks wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not paste tokens, private repository names or other
+        details you would not want public: this issue is visible to everyone.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open Settings\n2. ..."
+  - type: input
+    id: version
+    attributes:
+      label: Octoloco version
+      description: Settings, About & updates.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Operating system, for example Linux, macOS or Windows.

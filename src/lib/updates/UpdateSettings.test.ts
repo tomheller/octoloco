@@ -58,4 +58,16 @@ describe("UpdateSettings", () => {
     await screen.findByRole("alert");
     await waitFor(() => expect(box.checked).toBe(false));
   });
+
+  it("Report an issue opens the bug form with the version", async () => {
+    const openUrl = vi.fn(async () => true);
+    const updater = createUpdater(api(), { now: () => 0 });
+    render(UpdateSettings, { updater, formatTime: () => "x", openUrl });
+    await screen.findByText("Octoloco 0.2.0");
+    await fireEvent.click(screen.getAllByRole("button", { name: "Report an issue" })[0]);
+    expect(openUrl).toHaveBeenCalledTimes(1);
+    const u = new URL((openUrl.mock.calls[0] as unknown as [string])[0]);
+    expect(u.pathname).toBe("/tomheller/octoloco/issues/new");
+    expect(u.searchParams.get("version")).toBe("0.2.0");
+  });
 });
