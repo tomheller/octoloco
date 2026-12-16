@@ -188,3 +188,166 @@ fn s7_c2_login_nocase_migration_keeps_rows_and_merges_case_variants() {
         .unwrap();
     assert_eq!(n, 0);
 }
+
+// ---- updates: backup before migrating, refuse a newer database ----
+
+mod upgrade {
+    use super::*;
+    use rusqlite_migration::{M, Migrations};
+
+    fn tmp(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("octoloco-mig-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("octoloco.db")
+    }
+
+    /// A database as an older release left it: only the first `n` migrations.
+    fn at_schema(path: &std::path::Path, n: usize) {
+        let mut conn = Connection::open(path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        let steps: Vec<M<'static>> = super::super::migration_steps()
+            .into_iter()
+            .take(n)
+            .collect();
+        Migrations::new(steps).to_latest(&mut conn).unwrap();
+        assert_eq!(version(&conn), n as i64);
+    }
+
+    fn objects(conn: &Connection) -> Vec<String> {
+        let mut st = conn
+            .prepare("SELECT type || ':' || name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY 1")
+            .unwrap();
+        st.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    fn backups(path: &std::path::Path) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+            .filter(|n| n.contains(".bak-schema-"))
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn every_released_schema_migrates_to_the_same_shape_as_a_fresh_one() {
+        let fresh = objects(&open_in_memory().unwrap());
+        for n in 1..schema_version() {
+            let path = tmp(&format!("from{n}"));
+            at_schema(&path, n);
+            let db = Db::open(&path).unwrap();
+            db.read(|c| {
+                assert_eq!(version(c) as usize, schema_version(), "from schema {n}");
+                assert_eq!(objects(c), fresh, "from schema {n}");
+                let ok: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+                assert_eq!(ok, "ok");
+                let bad = c
+                    .prepare("PRAGMA foreign_key_check")?
+                    .query_map([], |_| Ok(()))?
+                    .count();
+                assert_eq!(bad, 0, "from schema {n}");
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn an_older_database_is_backed_up_with_its_data_before_migrating() {
+        let path = tmp("backup");
+        at_schema(&path, 3);
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO setting (key, value) VALUES ('probe', '\"kept\"')",
+                [],
+            )
+            .unwrap();
+        let db = Db::open(&path).unwrap();
+        let bak = backup_path(&path, 3);
+        assert!(bak.exists(), "backup missing");
+        let old = Connection::open(&bak).unwrap();
+        assert_eq!(version(&old), 3);
+        let probe: String = old
+            .query_row("SELECT value FROM setting WHERE key = 'probe'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(probe, "\"kept\"");
+        let live: String = db
+            .read(|c| {
+                Ok(
+                    c.query_row("SELECT value FROM setting WHERE key = 'probe'", [], |r| {
+                        r.get(0)
+                    })?,
+                )
+            })
+            .unwrap();
+        assert_eq!(live, "\"kept\"");
+    }
+
+    #[test]
+    fn a_fresh_or_current_database_makes_no_backup() {
+        let path = tmp("nobackup");
+        drop(Db::open(&path).unwrap());
+        assert!(backups(&path).is_empty());
+        drop(Db::open(&path).unwrap());
+        assert!(backups(&path).is_empty());
+    }
+
+    #[test]
+    fn only_the_newest_backups_are_kept() {
+        let path = tmp("prune");
+        for n in [1, 2, 3, 10] {
+            std::fs::write(backup_path(&path, n), "x").unwrap();
+        }
+        std::fs::write(path.with_file_name("octoloco.db-wal"), "x").unwrap();
+        prune_backups(&path, 2);
+        assert_eq!(
+            backups(&path),
+            ["octoloco.db.bak-schema-10", "octoloco.db.bak-schema-3"]
+        );
+        assert!(path.with_file_name("octoloco.db-wal").exists());
+    }
+
+    #[test]
+    fn a_newer_database_is_refused_and_left_untouched() {
+        let path = tmp("toonew");
+        drop(Db::open(&path).unwrap());
+        let newer = schema_version() + 4;
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", newer as i64)
+            .unwrap();
+        match Db::open(&path) {
+            Err(DbError::TooNew { found, supported }) => {
+                assert_eq!((found, supported), (newer, schema_version()));
+            }
+            other => panic!("expected TooNew, got {:?}", other.err()),
+        }
+        assert_eq!(version(&Connection::open(&path).unwrap()), newer as i64);
+        assert!(backups(&path).is_empty());
+    }
+}
+
+#[test]
+fn the_startup_message_explains_a_newer_database_without_raw_errors() {
+    let p = std::path::Path::new("/data/octoloco.db");
+    let newer = open_failure_message(
+        &DbError::TooNew {
+            found: 20,
+            supported: 13,
+        },
+        p,
+    );
+    assert!(newer.contains("newer version") && newer.contains("/data/octoloco.db"));
+    let other = open_failure_message(&DbError::Poisoned, p);
+    assert!(other.contains("could not open") && other.contains(".bak-schema-N"));
+    assert!(!other.contains("poisoned"), "raw error text leaked");
+}

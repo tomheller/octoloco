@@ -68,6 +68,10 @@ pub enum DbError {
     MissingMe,
     #[error("writer lock poisoned")]
     Poisoned,
+    /// The file was written by a newer Octoloco than this one. Nothing was
+    /// changed; opening it with this version could corrupt it.
+    #[error("database schema {found} is newer than this version supports ({supported})")]
+    TooNew { found: usize, supported: usize },
     /// A write closure panicked; its transaction was rolled back. Carries
     /// no panic text on purpose.
     #[error("write aborted: the write closure panicked and was rolled back")]
@@ -152,7 +156,16 @@ pub const READ_POOL_SIZE: u32 = 4;
 
 /// All migrations in order. Pragmas live in connection setup, not in migrations.
 pub fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![
+    Migrations::new(migration_steps())
+}
+
+/// The schema version this build produces: the number of migrations.
+pub fn schema_version() -> usize {
+    migration_steps().len()
+}
+
+fn migration_steps() -> Vec<M<'static>> {
+    vec![
         M::up(include_str!("../../migrations/0001_init.sql")),
         M::up(include_str!("../../migrations/0002_inbox_requires_me.sql")),
         M::up(include_str!("../../migrations/0003_participant_kind.sql")),
@@ -172,7 +185,7 @@ pub fn migrations() -> Migrations<'static> {
         )),
         M::up(include_str!("../../migrations/0012_multi_account.sql")),
         M::up(include_str!("../../migrations/0013_my_team_account.sql")),
-    ])
+    ]
 }
 
 /// Applies pragmas that must be set on every connection.
@@ -196,10 +209,15 @@ pub struct Db {
 
 impl Db {
     /// Opens (creating if needed) the DB at `path`, enables WAL, and migrates.
+    ///
+    /// A database from an older schema is copied to `<file>.bak-schema-<n>`
+    /// first (the newest [`KEEP_BACKUPS`] are kept). A database from a newer
+    /// schema is refused with [`DbError::TooNew`] and left untouched.
     pub fn open(path: &Path) -> DbResult<Self> {
         let mut writer = Connection::open(path)?;
         writer.pragma_update(None, "journal_mode", "WAL")?;
         configure(&writer)?;
+        guard_and_backup(&writer, path)?;
         migrate(&mut writer)?;
         let manager = SqliteConnectionManager::file(path).with_init(|c| {
             c.busy_timeout(BUSY_TIMEOUT)?;
@@ -248,6 +266,89 @@ impl Db {
     pub fn read<T>(&self, f: impl FnOnce(&Connection) -> DbResult<T>) -> DbResult<T> {
         let conn = self.readers.get()?;
         f(&conn)
+    }
+}
+
+/// What to tell the user when the database cannot be opened at startup.
+/// Never includes raw error text; the log has that.
+pub fn open_failure_message(e: &DbError, path: &Path) -> String {
+    let file = path.display();
+    match e {
+        DbError::TooNew { .. } => format!(
+            "Your Octoloco data was written by a newer version of the app, so this older version will not open it (it could damage the data).\n\nInstall the newer version again, or move this file aside to start fresh:\n{file}"
+        ),
+        _ => format!(
+            "Octoloco could not open its data file:\n{file}\n\nQuit other copies of Octoloco and try again. Backups made before updates sit next to the file (ending in .bak-schema-N)."
+        ),
+    }
+}
+
+/// How many pre-migration backups are kept.
+pub const KEEP_BACKUPS: usize = 2;
+
+fn stored_schema(conn: &Connection) -> DbResult<usize> {
+    let v: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    Ok(usize::try_from(v).unwrap_or(0))
+}
+
+/// Refuses a database newer than this build; copies an older one aside
+/// before the migrations run. A backup that cannot be made is logged and does
+/// not stop the app from starting.
+fn guard_and_backup(conn: &Connection, path: &Path) -> DbResult<()> {
+    let found = stored_schema(conn)?;
+    let supported = schema_version();
+    if found > supported {
+        return Err(DbError::TooNew { found, supported });
+    }
+    if found == 0 || found == supported {
+        return Ok(());
+    }
+    let backup = backup_path(path, found);
+    // VACUUM INTO writes a consistent copy even in WAL mode; it refuses to
+    // overwrite, so a stale file from an earlier run is cleared first.
+    let _ = std::fs::remove_file(&backup);
+    let made = backup
+        .to_str()
+        .ok_or(rusqlite::Error::InvalidPath(backup.clone()))
+        .and_then(|b| conn.execute("VACUUM INTO ?1", [b]).map(|_| ()));
+    match made {
+        Ok(()) => prune_backups(path, KEEP_BACKUPS),
+        Err(e) => tracing::warn!(error = %e, "could not back up the database before migrating"),
+    }
+    Ok(())
+}
+
+/// `<db file>.bak-schema-<n>`, next to the database.
+pub fn backup_path(db: &Path, schema: usize) -> std::path::PathBuf {
+    let mut name = db.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".bak-schema-{schema}"));
+    db.with_file_name(name)
+}
+
+/// Deletes all but the `keep` backups of `db` with the highest schema number.
+pub fn prune_backups(db: &Path, keep: usize) {
+    let (Some(dir), Some(name)) = (db.parent(), db.file_name().and_then(|n| n.to_str())) else {
+        return;
+    };
+    let prefix = format!("{name}.bak-schema-");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut found: Vec<(usize, std::path::PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let n = e
+                .file_name()
+                .to_str()?
+                .strip_prefix(&prefix)?
+                .parse()
+                .ok()?;
+            Some((n, e.path()))
+        })
+        .collect();
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    for (_, p) in found.into_iter().skip(keep) {
+        let _ = std::fs::remove_file(p);
     }
 }
 

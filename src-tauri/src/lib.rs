@@ -113,6 +113,8 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // In-app updates: signed bundles from the GitHub releases feed.
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // Startup failures (an unreadable or too-new database) are shown in a dialog.
+        .plugin(tauri_plugin_dialog::init())
         .manage(commands::updates::PendingUpdate::default())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
@@ -160,7 +162,20 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
-    let db = Arc::new(db::Db::open(&dir.join("octoloco.db"))?);
+    let db_path = dir.join(db::DB_FILE_NAME);
+    let db = match db::Db::open(&db_path) {
+        Ok(db) => Arc::new(db),
+        Err(e) => {
+            tracing::error!(error = %e, "could not open the database");
+            use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+            app.dialog()
+                .message(db::open_failure_message(&e, &db_path))
+                .title("Octoloco cannot start")
+                .kind(MessageDialogKind::Error)
+                .blocking_show();
+            return Err(e.into());
+        }
+    };
     // A crash mid-clone leaves a partial folder; remove it.
     commands::repos::clean_partial_clones(&db);
     // Tray (native menu): first model now, refreshed after every sync.
