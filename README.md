@@ -1,8 +1,54 @@
 # Octoloco
 
-Octoloco is a read-only GitHub PR inbox-zero desktop app for one developer. It
-caches your pull requests locally and helps you work the list down to zero.
-Built with Tauri 2, Svelte 5 and Rust.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/inbox-dark.png">
+    <img alt="Octoloco: a PR inbox with the review queue on the left and the selected pull request on the right" src="docs/screenshots/inbox-light.png" width="900">
+  </picture>
+</p>
+
+Octoloco is a GitHub pull request inbox for people who review a lot of code.
+It pulls your open PRs into a local cache and sorts them into one list that
+tells you what needs *you* right now, and why. Work the list down to zero, and
+a PR only comes back when something new happens on it.
+
+Built with Tauri 2, Svelte 5 and Rust. It is **read-only**: Octoloco never
+comments, reviews, merges or changes anything on GitHub.
+
+## What it does
+
+- **One inbox, one reason per PR.** Every open PR you are involved in lands in
+  *Needs me* or *Waiting*, with a single reason in plain words: review
+  requested, re-review requested, new commits since your review, changes
+  requested, CI failing, merge conflict, ready to merge, behind base, draft,
+  awaiting reviewers, and more. Team review requests count as yours.
+- **Inbox zero that stays zero.** Mark a PR done, snooze it, or pin it. A done
+  PR resurfaces only when someone else acts on it after you; your own activity
+  never brings it back. Everything is undoable.
+- **Local-first.** It opens instantly from a SQLite cache and works offline.
+  Sync batches GraphQL queries per org, watches the rate limit and backs off,
+  and notices closed and merged PRs.
+- **Search that understands PRs.** Type free text, or filter with `repo:`,
+  `org:`, `label:`, `author:`, `reason:`, `age:` and `is:stale`, with
+  suggestions drawn from your own PRs. Save a filter to reuse it.
+- **A detail pane built for triage.** Overview, activity, review threads,
+  checks and changed files, plus a private note and checklist per PR that
+  never leave your machine.
+- **From inbox to editor in one key.** Open a PR in its own git worktree, next
+  to your clone, and launch your editor or terminal there. Your main working
+  tree is never touched, and a worktree is only removed after a clean-status
+  check and your confirmation.
+- **Several GitHub accounts.** Add a work or enterprise account alongside your
+  own; each PR is judged as the account that owns it.
+- **Quiet notifications.** Desktop alerts for the reasons you choose, with
+  quiet hours and an optional sound.
+- **Keyboard first.** `/` searches, `Ctrl/Cmd K` opens the command palette,
+  `j` and `k` move through the list. Light and dark themes follow your system.
+
+<p align="center">
+  <img alt="Search suggestions while typing author:" src="docs/screenshots/search-dark.png" width="440">
+  <img alt="The Checks tab of a pull request" src="docs/screenshots/detail-checks-dark.png" width="440">
+</p>
 
 ## Requirements
 
@@ -14,8 +60,9 @@ Built with Tauri 2, Svelte 5 and Rust.
 
 ## Read-only
 
-Octoloco only reads GitHub. It never changes GitHub state: no comments,
-reviews, merges or other writes.
+Octoloco only reads GitHub: only allow-listed read operations run, and
+anything that would write is rejected. It never asks for a token and never
+writes one to disk or to its logs; all authentication goes through `gh`.
 
 ## Run it
 
@@ -34,4 +81,15 @@ Other scripts: `pnpm test` (vitest), `pnpm check` (svelte-check),
 - `src-tauri/src/`: the Rust side (`gh`, `git`, `db`, `sync`, `inbox`,
   `commands`).
 - `design/tokens.css`: design tokens (colors, type, spacing).
-- `SPEC.md`: the requirements.
+- `SPEC.md`: the requirements. `DESIGN.md`: the design. `DOCTRINE.md`: house rules.
+- `docs/`: design notes, including the [release plan](docs/release-plan.md).
+
+## Status
+
+Octoloco is in active development and runs from source for now; packaged
+releases and auto-update are planned (see the release plan). It is developed on
+Linux; macOS and Windows builds are not yet verified.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
