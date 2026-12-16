@@ -100,7 +100,43 @@ pub fn log_rate_limits(
     Ok(())
 }
 
+/// Replaces one account's teams (other accounts' rows are left alone).
+pub fn replace_account_teams(
+    conn: &Connection,
+    account_login: &str,
+    teams: &[MyTeamRow],
+    refreshed_at: &str,
+) -> DbResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM my_team WHERE lower(account_login) = lower(?1)",
+        [account_login],
+    )?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT OR REPLACE INTO my_team (account_login, org_login, team_slug, refreshed_at)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for t in teams {
+            stmt.execute(rusqlite::params![
+                account_login,
+                t.org_login,
+                t.team_slug,
+                refreshed_at
+            ])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 impl Db {
+    /// Replaces one account's teams, through the writer connection.
+    pub fn replace_account_teams(&self, account_login: &str, teams: &[MyTeamRow]) -> DbResult<()> {
+        let now = now_iso();
+        self.write(|c| replace_account_teams(c, account_login, teams, &now))
+    }
+
     /// Replaces the viewer's teams, through the writer connection.
     pub fn replace_my_teams(&self, teams: &[MyTeamRow]) -> DbResult<()> {
         let now = now_iso();

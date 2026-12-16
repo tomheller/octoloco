@@ -167,6 +167,7 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         detail: commands::routing::Routed(commands::routing::SystemClients),
         sweep: SweepPhase::new(commands::routing::Routed(commands::routing::SystemClients)),
         catalog: commands::repo_catalog::CatalogClock::default(),
+        teams: commands::teams::TeamsClock::default(),
         sink: commands::tray::TrayRefreshSink {
             // N14: a new Needs-me item plays the alert sound; N10 also
             // raises the native notification for it.

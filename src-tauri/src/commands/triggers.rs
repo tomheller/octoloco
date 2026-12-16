@@ -219,6 +219,8 @@ pub struct AppSyncRunner {
     pub sweep: SweepPhase<Routed<SystemClients>>,
     /// Throttles the repo catalog refresh that follows a run.
     pub catalog: crate::commands::repo_catalog::CatalogClock,
+    /// Throttles the per-account team refresh that precedes a run.
+    pub teams: crate::commands::teams::TeamsClock,
     /// Emits through Tauri; refreshes the tray after `sync://done`.
     pub sink: crate::commands::tray::TrayRefreshSink<
         crate::commands::notify_sound::SoundSink<
@@ -233,6 +235,15 @@ impl SyncRunner for AppSyncRunner {
     // The trait requires this future to be `Send`; the compiler checks it
     // here and `app_sync_runner_future_is_send` checks it again.
     async fn run(&self) -> Result<(), Self::Error> {
+        // Team review requests only count once my teams are known: read them
+        // first, per account, so this run's reasons already use them.
+        if self.teams.due() {
+            crate::commands::teams::refresh_teams_routed(
+                &crate::commands::routing::SystemClients,
+                &self.db,
+            )
+            .await;
+        }
         run_sync(
             &self.db,
             &self.syncer,

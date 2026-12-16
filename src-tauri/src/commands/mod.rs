@@ -36,6 +36,7 @@ pub mod saved_filter;
 pub mod settings;
 pub mod sync;
 pub mod sync_status;
+pub mod teams;
 pub mod tray;
 pub mod tray_assets;
 pub mod tray_icons;

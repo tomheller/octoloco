@@ -29,9 +29,13 @@ pub fn load_me(conn: &Connection, me: &str) -> DbResult<Me> {
     if me.trim().is_empty() {
         return Err(DbError::MissingMe);
     }
+    // This account's teams, plus any stored before teams were per account.
     let teams = conn
-        .prepare("SELECT org_login || '/' || team_slug FROM my_team ORDER BY 1")?
-        .query_map([], |r| r.get::<_, String>(0))?
+        .prepare(
+            "SELECT org_login || '/' || team_slug FROM my_team
+             WHERE account_login = '' OR lower(account_login) = lower(?1) ORDER BY 1",
+        )?
+        .query_map([me.trim()], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     let s = settings::load(conn)?;
     Ok(Me {

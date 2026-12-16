@@ -171,6 +171,7 @@ pub fn migrations() -> Migrations<'static> {
             "../../migrations/0011_saved_filter_repo_mute.sql"
         )),
         M::up(include_str!("../../migrations/0012_multi_account.sql")),
+        M::up(include_str!("../../migrations/0013_my_team_account.sql")),
     ])
 }
 
