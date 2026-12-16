@@ -22,6 +22,8 @@
 
   const MAX_NAME = 50;
 
+  // The editable copy starts from the stored names.
+  // svelte-ignore state_referenced_locally
   let list = $state<string[]>([...workspaces]);
   let draft = $state("");
   let editing = $state<string | null>(null);

@@ -24,7 +24,10 @@
     saveChecklist?: (items: ChecklistEntry[]) => Promise<void>;
   } = $props();
 
+  // The drafts start from the saved values; a later PR re-seeds them below.
+  // svelte-ignore state_referenced_locally
   let draftNote = $state(note ?? "");
+  // svelte-ignore state_referenced_locally
   let draftChecklist = $state<ChecklistEntry[]>(checklist.map((item) => ({ ...item })));
   let draftOwner = $state<string | null>(null);
   let hydrated = $state(false);

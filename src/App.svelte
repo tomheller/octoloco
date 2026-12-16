@@ -68,6 +68,8 @@
   } = $props();
 
   // The PR detail pane reads the same commands to offer a cleanup (U29).
+  // The context value is fixed for the app's lifetime.
+  // svelte-ignore state_referenced_locally
   setContext(WORKTREES_KEY, worktreesApi);
   let worktrees = $state<WorktreeInfo_Serialize[]>([]);
   /** The code root, so the Worktrees view can show paths relative to it. */

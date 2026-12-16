@@ -34,6 +34,8 @@
 
   let phase = $state<"confirm" | "progress" | "ready" | "failed" | "uncloned">("confirm");
   let steps = $state<ProgressStep[]>([]);
+  // Starts as the plan it was opened with; Locate clone replaces it.
+  // svelte-ignore state_referenced_locally
   let located = $state<OpenPlan>(plan);
   let failure = $state<string | null>(null);
   let cloning = $state(false);
