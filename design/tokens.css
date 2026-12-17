@@ -78,7 +78,7 @@
   --icon-rail-w: 52px;
   --list-w-split: 400px;
   --detail-min-w: 560px;
-  --detail-max-w: 960px;
+  --detail-max-w: 1280px;
 
   /* Motion */
   --dur-fast: 120ms;   /* row exit, chip hover */

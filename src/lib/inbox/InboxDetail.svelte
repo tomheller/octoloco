@@ -419,12 +419,17 @@
     .cols { grid-template-columns: minmax(0, 1fr) 272px; }
     .side { position: sticky; top: 0; }
   }
+  /* Wide windows: a roomier reviewers column, and the tab strip stops scrolling. */
+  @container (min-width: 1200px) {
+    .cols { grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s-6); }
+  }
   .tabs {
     display: flex;
     gap: var(--s-1);
     border-bottom: 1px solid var(--border);
     margin-bottom: var(--s-4);
     overflow-x: auto;
+    scrollbar-width: none;
   }
   .tabs button {
     display: inline-flex;

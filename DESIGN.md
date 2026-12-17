@@ -227,7 +227,7 @@ Single-letter keys are scoped to the focused region and ignored inside inputs.
 **List** — virtualized, fixed row heights, overscan 8. Reads from SQLite only; sync diffs in place.
 Selection keyed by PR id, survives syncs; new items above viewport show a "N new above ↑" pill instead of shifting.
 
-**Responsive** — ≥1280: full sidebar; detail open → icon rail. 1100–1280: list 360px, reviewers panel becomes a
+**Responsive** — wide windows: the detail content stops at 1280px (centred) and the reviewers column grows to 340px once it has 1200px; long names wrap or truncate with a tooltip, never reflow the header. ≥1280: full sidebar; detail open → icon rail. 1100–1280: list 360px, reviewers panel becomes a
 chip row under the header. <1100 (min ~900): detail replaces list (esc back), filter row scrolls horizontally, row
 meta drops review then size (keeps chip, CI, age). Reduced motion → opacity-only transitions.
 

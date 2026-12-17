@@ -35,13 +35,14 @@
 
 {#if part !== "facts"}
 <header class="head">
-  <p class="ref">
-    {head.repo_full_name}#{head.number}
-    {#if summary?.head_ref}
-      <span aria-hidden="true">·</span> <span class="branch">{summary.head_ref}</span>
-      <Icon name="arrow" size={12} /> <span class="branch">{summary.base_ref ?? "?"}</span>
-    {/if}
-  </p>
+  <p class="ref">{head.repo_full_name}#{head.number}</p>
+  {#if summary?.head_ref}
+    <p class="refs">
+      <span class="branch" title={summary.head_ref}>{summary.head_ref}</span>
+      <Icon name="arrow" size={12} />
+      <span class="branch" title={summary.base_ref ?? "?"}>{summary.base_ref ?? "?"}</span>
+    </p>
+  {/if}
   <h2 data-testid="detail-title">{head.title}</h2>
   <div class="chips" data-testid="detail-chips">
     <span class="rchip" style:background="var({chip.bgToken})" style:color="var({chip.fgToken})" title={chip.explanation}>
@@ -98,24 +99,35 @@
     margin: 0 0 var(--s-3);
     font: var(--t-title);
     line-height: 1.3;
-    text-wrap: balance;
-    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    overflow-wrap: break-word;
   }
   .ref, .url, .mono { font: var(--t-mono); }
-  .ref {
+  .ref { margin: 0 0 var(--s-1); color: var(--muted); overflow-wrap: anywhere; }
+  /* Branch names can be very long: each pill shrinks and cuts with an ellipsis
+     (the full name is in the tooltip and in the Branches fact), so the arrow
+     and the base branch never get pushed onto a line of their own. */
+  .refs {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--s-1_5);
+    min-width: 0;
     margin: 0 0 var(--s-2);
     color: var(--muted);
+    font: var(--t-mono);
   }
+  .refs :global(svg) { flex: none; }
   .branch {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     padding: 1px var(--s-2);
     border-radius: var(--r-xs);
     background: var(--neutral-bg);
     color: var(--neutral-fg);
   }
+  .branch:last-child { flex: none; max-width: 40%; }
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin: 0 0 var(--s-3); }
   .rchip {
     display: inline-flex;

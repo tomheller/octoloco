@@ -32,11 +32,12 @@
 
 <style>
   .reviewers { margin: 0; padding: 0; list-style: none; }
-  .reviewer { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--border); font: var(--t-body); }
+  .reviewer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--border); font: var(--t-body); }
   .reviewer:last-child { border-bottom: 0; }
-  .login { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
-  .kind { padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--r-pill); font: var(--t-chip); color: var(--muted); }
+  .login { min-width: 0; flex: 1 1 8ch; overflow-wrap: anywhere; font-weight: 500; }
+  .kind { flex: none; white-space: nowrap; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--r-pill); font: var(--t-chip); color: var(--muted); }
   .state {
+    flex: none;
     margin-left: auto;
     padding: 1px var(--s-2);
     border-radius: var(--r-sm);
