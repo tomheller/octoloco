@@ -253,6 +253,7 @@
     setPrReminder: (id: string, due: string) => api.setPrReminder(id, due),
     clearPrReminder: (id: string) => api.clearPrReminder(id),
     getPrReminder: (id: string) => api.getPrReminder(id),
+    listRepos: () => api.listRepos(),
   };
   async function undoLast() {
     const t = lastUndo;

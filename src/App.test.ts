@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import App from "./App.svelte";
-import { inboxRow } from "./lib/inbox/fixtures";
+import { inboxRow, prDetail, prSummary } from "./lib/inbox/fixtures";
 import { mockApi } from "./lib/shell/mockApi";
 
 const A = inboxRow({ node_id: "PR_A", number: 11, title: "Fix login redirect", repo_full_name: "acme/web" });
@@ -11,9 +11,10 @@ const W = inboxRow({ node_id: "PR_W", number: 13, title: "Waiting on reviewers",
 
 let apiRef: ReturnType<typeof mockApi>;
 
-async function ready() {
+async function ready(setup: (api: ReturnType<typeof mockApi>) => void = () => {}) {
   const api = mockApi();
   apiRef = api;
+  setup(api);
   api.inbox = { rows: { NeedsMe: [A, B], Pinned: [], Waiting: [W], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 1, done: 0 } };
   render(App, { api });
   await waitFor(() => expect(screen.queryByTestId("inbox-loading")).toBeNull());
@@ -222,5 +223,21 @@ describe("workspace keys wiring: g 1-9 in the app", () => {
     expect(apiRef.calls.listWorkspaceRepos.length).toBe(before);
     expect(rows().join(" ")).toContain("Add billing page");
     expect(rows().join(" ")).toContain("Fix login redirect");
+  });
+});
+
+describe("Open in Claude wiring", () => {
+  it("the detail finds the repo's checkout through the app's own api", async () => {
+    await ready((api) => {
+      api.getPrDetailImpl = async () => ({ ok: prDetail({ summary: prSummary({ node_id: "PR_B", repo_full_name: "acme/api", number: 12 }) }) });
+      api.repos = [{ repo_id: 1, org: "acme", name: "api", full_name: "acme/api", default_branch: "main", is_archived: false, local_path: "/home/tom/code/acme/api", clone_target: "/home/tom/code/acme/api", open_prs: 1 } as never];
+    });
+    await ctrlK();
+    const input = await screen.findByTestId("palette-input");
+    await fireEvent.input(input, { target: { value: "billing" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(screen.getByTestId("detail-slot").dataset.id).toBe("PR_B"));
+    const line = await screen.findByTestId("claude-folder");
+    await waitFor(() => expect(line.textContent).toContain("/home/tom/code/acme/api"));
   });
 });
