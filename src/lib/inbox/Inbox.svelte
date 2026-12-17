@@ -1152,9 +1152,19 @@
     font: var(--t-mono);
     color: var(--muted);
   }
+  /* Repo and author may be very long: they give way (with an ellipsis) before the
+     reason text does, and never push the age and CI glyphs out of the row. */
+  .sub { overflow: hidden; }
   .sub > :not(.why) {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
+  .sub > [data-testid="row-ref"] { flex-shrink: 1; }
+  .sub > [data-testid="row-author"] { flex-shrink: 4; }
+  .sub > .why { flex: 1 1 0; min-width: 0; }
+  .sub > span[aria-hidden="true"] { flex: none; }
   .meta {
     display: flex;
     align-items: center;

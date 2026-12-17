@@ -258,8 +258,9 @@
         data-testid="sidebar-workspace"
         aria-pressed={selectedWorkspace === w}
         class:current={selectedWorkspace === w}
+        title={w}
         onclick={() => onSelectWorkspace(selectedWorkspace === w ? null : w)}
-      >{w}</button>
+      ><span class="ws-name">{w}</span></button>
     {/each}
   </div>
   <div class="group bottom">
@@ -303,6 +304,18 @@
     flex-direction: column;
     gap: var(--s-0_5);
   }
+  /* Many saved filters or orgs scroll inside their own group; the main nav and
+     the bottom group (Settings, gh status) always stay in view. */
+  .group[aria-label="Saved filters"],
+  .group.orgs {
+    flex: 0 1 auto;
+    min-height: 56px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .group[aria-label="Saved filters"] > *,
+  .group.orgs > * { flex: none; }
+  .ws-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sidebar.rail {
     flex-basis: var(--icon-rail-w);
     width: var(--icon-rail-w);

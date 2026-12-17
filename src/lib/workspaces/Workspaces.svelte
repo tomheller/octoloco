@@ -149,10 +149,12 @@
   ul:empty { display: none; }
   li { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4); border-top: 1px solid var(--border); }
   li:first-child { border-top: 0; }
-  li > button:first-child { flex: 1; text-align: left; border: 0; background: none; font-weight: 600; color: var(--text); }
+  li > button:first-child { flex: 1; min-width: 0; height: auto; min-height: 30px; padding: var(--s-1) 0; overflow-wrap: anywhere; text-align: left; border: 0; background: none; font-weight: 600; color: var(--text); }
   li > button:first-child[aria-pressed="true"] { color: var(--needs-fg); }
   button { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); cursor: pointer; }
   form button { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+  li > :not(:first-child) { flex: none; white-space: nowrap; }
+  li > input { flex: 1 1 auto; min-width: 0; }
   [role="alert"] { color: var(--fail-fg); }
   [role="group"] { color: var(--attn-fg); font-weight: 500; }
 </style>

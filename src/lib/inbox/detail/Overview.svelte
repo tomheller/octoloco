@@ -43,7 +43,7 @@
       <span class="branch" title={summary.base_ref ?? "?"}>{summary.base_ref ?? "?"}</span>
     </p>
   {/if}
-  <h2 data-testid="detail-title">{head.title}</h2>
+  <h2 data-testid="detail-title" title={head.title}>{head.title}</h2>
   <div class="chips" data-testid="detail-chips">
     <span class="rchip" style:background="var({chip.bgToken})" style:color="var({chip.fgToken})" title={chip.explanation}>
       <Icon name={chip.icon} size={13} />{chip.label}
@@ -101,6 +101,12 @@
     line-height: 1.3;
     text-wrap: pretty;
     overflow-wrap: break-word;
+    /* A huge title takes at most four lines; the full text is in the tooltip. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
   }
   .ref, .url, .mono { font: var(--t-mono); }
   .ref { margin: 0 0 var(--s-1); color: var(--muted); overflow-wrap: anywhere; }

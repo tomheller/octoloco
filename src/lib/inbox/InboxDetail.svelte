@@ -452,7 +452,7 @@
     border-bottom: 1px solid var(--border);
     margin-bottom: var(--s-4);
     overflow-x: auto;
-    scrollbar-width: none;
+    scrollbar-width: thin;
   }
   .tabs button {
     display: inline-flex;

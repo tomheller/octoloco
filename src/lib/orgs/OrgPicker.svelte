@@ -339,7 +339,7 @@
     padding: var(--s-2) 0;
     border-bottom: 1px solid var(--border);
   }
-  .scope { color: var(--muted); font-weight: 400; }
+  .scope { color: var(--muted); font-weight: 400; margin-left: var(--s-1); }
   .name {
     flex: 1;
     min-width: 0;

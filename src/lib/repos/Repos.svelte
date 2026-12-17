@@ -221,7 +221,7 @@
   .ic { color: var(--muted); display: inline-flex; }
   .what { display: flex; flex-direction: column; gap: var(--s-0_5); min-width: 0; }
   .name { font-weight: 500; display: inline-flex; align-items: center; gap: var(--s-2); }
-  .tag { font: var(--t-label); padding: 1px 6px; border-radius: var(--r-pill); background: var(--neutral-bg); color: var(--neutral-fg); }
+  .tag { white-space: nowrap; font: var(--t-label); padding: 1px 6px; border-radius: var(--r-pill); background: var(--neutral-bg); color: var(--neutral-fg); }
   .tag.pr { background: var(--needs-bg); color: var(--needs-fg); }
   .path { font: var(--t-mono); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .path.dim { color: var(--muted); }

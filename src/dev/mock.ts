@@ -1,5 +1,5 @@
 // Dev-only harness (pnpm dev:mock): the real App on mock data, no Tauri.
-// Query: ?dark=1 forces dark, ?zero=1 shows inbox zero, ?multi=1 adds a second account, ?update=1 finds a newer version.
+// Query: ?stress=1 loads chaos data (very long names, long lists) for layout stress tests. ?dark=1 forces dark, ?zero=1 shows inbox zero, ?multi=1 adds a second account, ?update=1 finds a newer version.
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "../app.css";
@@ -57,6 +57,41 @@ api.getPrDetailImpl = async (id: string) => ({ ok: prDetail({
   ],
   files_total: 4,
 }) });
+
+// ?stress=1: chaos data for layout stress tests (very long names, long lists in every section).
+if (q.get("stress")) {
+  const LONG = "extraordinarily-long-unbroken-identifier-that-refuses-to-wrap-naturally-";
+  const words = "Refactor the authentication middleware to support multi-tenant organisation scoped tokens while preserving backwards compatibility with legacy session cookies and the old OAuth callback flow".split(" ");
+  const title = (i: number) => (i % 7 === 0 ? LONG.repeat(3) + i : words.slice(0, 6 + (i % 24)).join(" ") + " #" + i);
+  const repos = ["acme/api", "very-long-organisation-name-incorporated/service-with-an-absurdly-long-repository-name-v2", "lumen/" + LONG.repeat(2)];
+  const reasons = ["REVIEW_REQUESTED", "RE_REVIEW_REQUESTED", "NEW_COMMITS_SINCE_MY_REVIEW", "MENTIONED", "CHANGES_REQUESTED", "CI_FAILING", "MERGE_CONFLICT", "READY_TO_MERGE"];
+  const many = Array.from({ length: 600 }, (_, i) => R(1000 + i, reasons[i % reasons.length], "NEEDS_ME", title(i), repos[i % 3], i % 5 === 0 ? "author-" + LONG : "user" + i, i % 200,
+    { additions: i * 37, deletions: i * 11, ci_state: ["SUCCESS", "FAILURE", "PENDING", null][i % 4] }));
+  const waits = Array.from({ length: 150 }, (_, i) => R(5000 + i, "AWAITING_REVIEWERS", "WAITING", title(i + 3), repos[i % 3], "me", i));
+  api.inbox = { rows: { NeedsMe: many, Pinned: [], Waiting: waits, Done: [] }, tally: { needs_me: many.length, pinned: 0, waiting: waits.length, done: 0 } };
+  api.repos = Array.from({ length: 400 }, (_, i) => RP(100 + i, i % 9 === 0 ? "very-long-organisation-name-incorporated" : "org" + (i % 30), (i % 5 === 0 ? LONG.repeat(2) : "repo-") + i, { open_prs: i % 13, local_path: i % 4 === 0 ? "/home/tom/code/" + LONG.repeat(3) + i : null, is_archived: i % 11 === 0 }));
+  api.db = Array.from({ length: 60 }, (_, i) => ({ login: i === 0 ? "tomheller" : i % 4 === 0 ? "very-long-organisation-name-incorporated-" + i : "org-" + i, enabled: i % 2 === 0, personal: i === 0 }));
+  api.workspaces = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, name: i % 3 === 0 ? "Workspace " + LONG.repeat(2) + i : "Workspace " + i }));
+  api.savedFilters = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: i % 3 === 0 ? "Saved filter " + LONG.repeat(2) + i : "Filter " + i, query_json: "{}" }));
+  const lorem = (n: number) => Array.from({ length: n }, (_, i) => words[i % words.length]).join(" ");
+  api.getPrDetailImpl = async (id: string) => ({ ok: prDetail({
+    summary: prSummary({
+      node_id: id, repo_full_name: repos[1], number: 4242, title: LONG.repeat(4) + " and a very long title " + lorem(40), author_login: "author-" + LONG,
+      head_ref: "feature/" + LONG.repeat(4), base_ref: "release/" + LONG, url: "https://github.com/" + repos[1] + "/pull/4242/files?w=1#diff-" + "a".repeat(120),
+      labels: Array.from({ length: 60 }, (_, i) => (i % 5 === 0 ? "label-" + LONG + i : "label " + i)),
+      body: Array.from({ length: 80 }, (_, i) => `- item ${i}: ${lorem(30)} ${i % 9 === 0 ? "https://example.com/" + "x".repeat(150) : ""}`).join("\n") + "\n\n```\n" + "const reallyLong = '" + "z".repeat(300) + "';\n```",
+      participants: Array.from({ length: 40 }, (_, i) => ({ login: (i % 3 === 0 ? "reviewer-" + LONG : "reviewer" + i), role: "REVIEW_REQUESTED", is_team: i % 7 === 0 })),
+    }),
+    reviews: Array.from({ length: 60 }, (_, i) => ({ id: "rv" + i, author_login: (i % 3 === 0 ? "reviewer-" + LONG : "reviewer" + i), state: ["APPROVED", "COMMENTED", "CHANGES_REQUESTED"][i % 3], commit_sha: null, submitted_at: ago(i) })),
+    check_runs: Array.from({ length: 200 }, (_, i) => ({ id: "c" + i, head_sha: "c".repeat(40), name: (i % 4 === 0 ? "ci / " + LONG.repeat(3) : "job " + i), status: "COMPLETED", conclusion: ["SUCCESS", "FAILURE", "SKIPPED", "NEUTRAL"][i % 4], is_required: i % 3 === 0, details_url: null, completed_at: ago(i % 50) })),
+    files: Array.from({ length: 800 }, (_, i) => ({ path: "src/" + (i % 3 === 0 ? LONG.repeat(5) + "/" : "") + "module" + (i % 40) + "/nested/" + "dir/".repeat(i % 6) + "file" + i + ".ts", additions: i * 3, deletions: i, status: ["added", "modified", "removed", "renamed"][i % 4] })),
+    files_total: 1500, files_truncated: true,
+    threads: Array.from({ length: 80 }, (_, i) => ({ id: "t" + i, path: "src/" + LONG.repeat(4) + "/file" + i + ".ts", line: i * 10, is_resolved: i % 3 === 0, is_outdated: i % 5 === 0,
+      comments: Array.from({ length: 1 + (i % 6) }, (_, j) => ({ id: `t${i}c${j}`, author_login: j % 2 ? "reviewer-" + LONG : "bob", body: lorem(20 + ((i + j) * 13) % 120) + (j === 0 ? "\n" + "y".repeat(250) : ""), url: null, created_at: ago(i + j) })) })),
+    comments: Array.from({ length: 80 }, (_, i) => ({ id: "cm" + i, author_login: "commenter-" + LONG, body: lorem(30 + (i * 7) % 90), url: null, created_at: ago(i) })),
+    events: Array.from({ length: 400 }, (_, i) => ({ id: "e" + i, kind: ["COMMIT_PUSHED", "REVIEW_SUBMITTED", "COMMENTED", "LABELED"][i % 4], actor_login: i % 3 === 0 ? "actor-" + LONG : "actor" + i, actor_is_bot: i % 9 === 0, occurred_at: ago(i), head_sha: (i % 4 === 0 ? String(i % 10).repeat(40) : null), payload: null })),
+  }) });
+}
 // ?update=1: a newer version waits on the next check (Settings > About, "Check for updates").
 const updates = {
   check: async () => ({ ok: q.get("update") ? { version: "0.3.0", current: "0.2.0", notes: "## v0.3.0\n- Features" } : null }),
