@@ -266,6 +266,7 @@
 >
   {#if row}
     <button type="button" class="back" data-testid="detail-back" onclick={() => onback()}><Icon name="chevron" size={12} />Back to inbox</button>
+    <button type="button" class="close" data-testid="detail-close" aria-label="Close details" title="Close (Esc)" onclick={() => onback()}><Icon name="x" size={14} /></button>
     <div class="top">
       <Overview {row} summary={detail?.summary ?? null} part={detail ? "head" : "all"} onopen={(u) => void open(u)} />
       <div class="act-row">
@@ -364,6 +365,7 @@
 
 <style>
   .detail {
+    position: relative;
     box-sizing: border-box;
     outline: none;
     min-width: 0;
@@ -389,6 +391,23 @@
     font: var(--t-chip);
     cursor: pointer;
   }
+  .close {
+    position: absolute;
+    top: var(--s-3);
+    right: var(--s-3);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--border-2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .close:hover { background: var(--hover); color: var(--text); }
+  .close:focus-visible { outline: 2px solid var(--needs); outline-offset: 1px; }
   .back :global(svg) {
     transform: rotate(180deg);
   }
@@ -396,8 +415,12 @@
     .back {
       display: inline-flex;
     }
+    .close { display: none; }
   }
   .top { padding-bottom: var(--s-2); }
+  @media (min-width: 1100px) {
+    .top { padding-right: var(--s-6); }
+  }
   /* The action bar: one quiet strip under the header. */
   .act-row {
     display: flex;

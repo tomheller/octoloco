@@ -130,3 +130,12 @@ describe("the PR link at the top of the detail", () => {
     expect(screen.getByTestId("detail-title").compareDocumentPosition(screen.getByRole("tablist")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe("close button", () => {
+  it("closes the detail through onback", async () => {
+    const onback = vi.fn();
+    render(InboxDetail, { row: inboxRow({ node_id: "PR_X" }), load: vi.fn(async () => ({ ok: prDetail({}) })), onback });
+    await fireEvent.click(screen.getByTestId("detail-close"));
+    expect(onback).toHaveBeenCalledOnce();
+  });
+});
