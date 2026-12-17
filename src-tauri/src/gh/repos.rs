@@ -17,8 +17,8 @@ pub const REPOS_PAGE_SIZE: usize = 100;
 pub const MAX_REPO_PAGES: usize = 50;
 
 pub const REPOS_QUERY: &str = "query($org: String!, $after: String) { \
-organization(login: $org) { \
-repositories(first: 100, after: $after, orderBy: {field: NAME, direction: ASC}) { \
+repositoryOwner(login: $org) { \
+repositories(first: 100, after: $after, ownerAffiliations: OWNER, orderBy: {field: NAME, direction: ASC}) { \
 pageInfo { hasNextPage endCursor } \
 nodes { id name isArchived defaultBranchRef { name } owner { login } } \
 } } }";
@@ -39,7 +39,8 @@ struct Envelope {
 }
 #[derive(Deserialize)]
 struct Data {
-    organization: Org,
+    #[serde(rename = "repositoryOwner")]
+    owner: Org,
 }
 #[derive(Deserialize)]
 struct Org {
@@ -83,7 +84,7 @@ pub struct RepoPage {
 
 pub fn parse_page(v: &Value) -> Result<RepoPage, GhError> {
     let env = Envelope::deserialize(v).map_err(|e| GhError::Parse(e.to_string()))?;
-    let c = env.data.organization.repositories;
+    let c = env.data.owner.repositories;
     let next = match (c.page_info.has_next_page, c.page_info.end_cursor) {
         (false, _) => None,
         (true, Some(cur)) if cursor_ok(&cur) => Some(cur),
@@ -144,7 +145,7 @@ mod tests {
     use serde_json::json;
 
     fn page(nodes: Value, more: bool, cur: Option<&str>) -> Value {
-        json!({"data": {"organization": {"repositories": {
+        json!({"data": {"repositoryOwner": {"repositories": {
             "pageInfo": {"hasNextPage": more, "endCursor": cur}, "nodes": nodes}}}})
     }
 

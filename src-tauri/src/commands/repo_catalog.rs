@@ -141,7 +141,7 @@ mod tests {
             .iter()
             .map(|n| json!({"id": format!("R_{n}"), "name": n, "isArchived": false, "defaultBranchRef": {"name": "main"}, "owner": {"login": "acme"}}))
             .collect();
-        json!({"data": {"organization": {"repositories": {"pageInfo": {"hasNextPage": next.is_some(), "endCursor": next}, "nodes": nodes}}}})
+        json!({"data": {"repositoryOwner": {"repositories": {"pageInfo": {"hasNextPage": next.is_some(), "endCursor": next}, "nodes": nodes}}}})
     }
 
     fn db_with_org() -> (Db, std::path::PathBuf) {

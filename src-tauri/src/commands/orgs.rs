@@ -133,9 +133,34 @@ pub async fn refresh_orgs_with<C: GhClient + OrgsClient>(
     db: &Db,
     gh: &C,
 ) -> Result<Vec<Org>, OrgsError> {
+    refresh(db, gh, false).await
+}
+
+/// [`refresh_orgs_with`] that also offers the viewer's own namespace, so
+/// repos in the personal space can be enabled like an org's: `org:` searches
+/// and the repo catalog read a user login the same way. Enterprise Managed
+/// User logins (with an underscore) have no personal repos and are left out.
+pub async fn refresh_account_with<C: GhClient + OrgsClient>(
+    db: &Db,
+    gh: &C,
+) -> Result<Vec<Org>, OrgsError> {
+    refresh(db, gh, true).await
+}
+
+async fn refresh<C: GhClient + OrgsClient>(
+    db: &Db,
+    gh: &C,
+    with_self: bool,
+) -> Result<Vec<Org>, OrgsError> {
     let me = viewer_login(gh).await?;
     let orgs = fetch_viewer_orgs(gh).await.map_err(gh_err)?;
-    let logins: Vec<&str> = orgs.iter().map(|o| o.login.as_str()).collect();
+    let mut logins: Vec<&str> = orgs.iter().map(|o| o.login.as_str()).collect();
+    if with_self
+        && crate::gh::discovery::login_ok(&me)
+        && !logins.iter().any(|l| l.eq_ignore_ascii_case(&me))
+    {
+        logins.push(&me);
+    }
     db.upsert_viewer_orgs(&me, &logins).map_err(db_err)?;
     list_orgs_with(db, gh)
 }
@@ -151,7 +176,7 @@ pub async fn refresh_all_orgs<S: crate::commands::routing::ClientSource>(
 where
     S::Client: OrgsClient,
 {
-    let primary = refresh_orgs_with(db, &src.primary()).await;
+    let primary = refresh_account_with(db, &src.primary()).await;
     for a in db
         .list_accounts()
         .map_err(db_err)?
@@ -159,7 +184,7 @@ where
         .filter(|a| a.enabled)
     {
         if let Ok(c) = src.for_account(&a.login).await {
-            let _ = refresh_orgs_with(db, &c).await;
+            let _ = refresh_account_with(db, &c).await;
         }
     }
     match primary {

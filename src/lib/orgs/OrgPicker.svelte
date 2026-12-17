@@ -150,7 +150,7 @@
 
 <div class="screen">
   <h1>Pick your orgs</h1>
-  <p class="lead">Only enabled orgs are synced. New orgs start disabled.</p>
+  <p class="lead">Only enabled orgs are synced, and new ones start disabled. Your own account is listed too, for repos in your personal space.</p>
 
   {#if steps.length}
     <ol class="steps" aria-label="Setup steps">

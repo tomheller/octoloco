@@ -157,6 +157,39 @@ fn list_orgs_on_a_fresh_database_is_empty_without_gh() {
 // --- S5 clause 2 (#36): refresh_orgs fetches through gh, stores, codes only ---
 
 #[tokio::test]
+async fn account_refresh_offers_the_viewers_own_namespace_disabled() {
+    let (db, dir) = file_db("own-space");
+    let got = refresh_account_with(&db, &CountingGh::ok("Octo", &["acme"]))
+        .await
+        .unwrap();
+    assert_eq!(
+        got.iter()
+            .map(|o| (o.login.as_str(), o.enabled))
+            .collect::<Vec<_>>(),
+        [("acme", false), ("octo", false)]
+    );
+    // Again, and with the viewer already listed as an org: still one row each.
+    let again = refresh_account_with(&db, &CountingGh::ok("octo", &["acme", "OCTO"]))
+        .await
+        .unwrap();
+    assert_eq!(again.len(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn account_refresh_leaves_out_a_managed_user_login() {
+    let (db, dir) = file_db("emu-space");
+    let got = refresh_account_with(&db, &CountingGh::ok("octo_corp", &["acme"]))
+        .await
+        .unwrap();
+    assert_eq!(
+        got.iter().map(|o| o.login.as_str()).collect::<Vec<_>>(),
+        ["acme"]
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn refresh_stores_new_orgs_disabled_for_the_gh_viewer() {
     let (db, dir) = file_db("refresh");
     let gh = CountingGh::ok("Octo", &["acme", "Beta"]);
