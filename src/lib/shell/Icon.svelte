@@ -49,6 +49,8 @@
     trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
     arrow: "M5 12h14M13 6l6 6-6 6",
     x: "M6 6l12 12M18 6L6 18",
+    code: "M8 7l-5 5 5 5M16 7l5 5-5 5",
+    terminal: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM7 10l3 2-3 2M12 15h5",
   };
 
   let { name, size = 15 }: { name: string; size?: number } = $props();

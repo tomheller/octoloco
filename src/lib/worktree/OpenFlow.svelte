@@ -97,6 +97,7 @@
 
 <svelte:window onkeydown={onkey} />
 
+<div class="scrim" aria-hidden="true"></div>
 <div class="open-flow" role="dialog" aria-modal="true" aria-label="Open worktree" data-phase={phase}>
   {#if phase === "confirm"}
     <OpenConfirm {plan} onconfirm={confirm} oncancel={onclose} />
@@ -131,7 +132,24 @@
 </div>
 
 <style>
-  .open-flow { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 32px)); background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-sm); padding: var(--s-2); }
+  .scrim { position: fixed; inset: 0; background: var(--overlay); z-index: 60; }
+  .open-flow {
+    position: fixed;
+    z-index: 61;
+    top: 14%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(520px, calc(100vw - 32px));
+    max-height: 80vh;
+    overflow-y: auto;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--r-2xl);
+    box-shadow: var(--shadow-dialog);
+    animation: flow-in var(--dur-base) var(--ease-out);
+  }
+  @keyframes flow-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px); } }
   .clone-here { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-2) 0; }
   .clone-here .primary { background: var(--primary); color: var(--on-primary); border: 0; border-radius: var(--r-md); height: 30px; padding: 0 var(--s-3); font-weight: 600; cursor: pointer; }
   .muted { color: var(--muted); font: var(--t-mono); }
