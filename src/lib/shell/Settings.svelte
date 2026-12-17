@@ -12,6 +12,7 @@
   import NotifySettings from "./NotifySettings.svelte";
   import UpdateSettings from "../updates/UpdateSettings.svelte";
   import type { Updater } from "../updates/updater";
+  import { ACCENT_PRESETS, DEFAULT_ACCENT, loadAccent, setAccent } from "../accent";
   import { createThemeSettings, THEME_OPTIONS } from "../themeSettings";
 
   let {
@@ -32,6 +33,11 @@
   // U34: theme choices apply to data-theme at once; no restart or Save needed.
   const themeSettings = createThemeSettings();
   let theme = $state(themeSettings.get());
+  let accent = $state(loadAccent() ?? DEFAULT_ACCENT);
+  const isPreset = $derived(ACCENT_PRESETS.some((p) => p.hex.toUpperCase() === accent.toUpperCase()));
+  function chooseAccent(hex: string | null) {
+    if (setAccent(hex)) accent = (hex ?? DEFAULT_ACCENT).toUpperCase();
+  }
   function chooseTheme(value: string) {
     if (themeSettings.select(value)) theme = themeSettings.get();
   }
@@ -249,6 +255,19 @@
               </label>
             {/each}
           </fieldset>
+        </div>
+        <div class="srow">
+          <div class="lab"><span class="name" id="accent-name">Accent color</span><p class="help">Pick one color; buttons, focus rings and highlights follow it in light and dark. Status colors stay as they are.</p></div>
+          <div class="accent" role="radiogroup" aria-labelledby="accent-name" data-testid="settings-accent">
+            {#each ACCENT_PRESETS as p (p.hex)}
+              <button type="button" role="radio" class="sw" class:on={accent.toUpperCase() === p.hex.toUpperCase()} aria-checked={accent.toUpperCase() === p.hex.toUpperCase()} aria-label={p.name} title={p.name} style:background={p.hex} onclick={() => chooseAccent(p.hex)}></button>
+            {/each}
+            <label class="sw custom" class:on={!isPreset} title="Custom color" style:background={isPreset ? undefined : accent}>
+              <input type="color" aria-label="Custom accent color" value={accent} oninput={(e) => chooseAccent((e.currentTarget as HTMLInputElement).value)} />
+              {#if isPreset}<span aria-hidden="true">+</span>{/if}
+            </label>
+            <button type="button" class="btn" disabled={accent.toUpperCase() === DEFAULT_ACCENT.toUpperCase()} onclick={() => chooseAccent(null)}>Reset</button>
+          </div>
         </div>
       </section>
 
@@ -480,4 +499,10 @@
     .top { padding-inline: var(--s-5); }
     .snav { position: static; flex-direction: row; flex-wrap: wrap; }
   }
+  .accent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+  .sw { position: relative; width: 26px; height: 26px; padding: 0; border-radius: var(--r-pill); border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border-2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font: var(--t-chip); overflow: hidden; }
+  .sw.on { box-shadow: 0 0 0 2px var(--text); }
+  .sw:has(input:focus-visible), .sw:focus-visible { outline: 2px solid var(--needs); outline-offset: 2px; }
+  .sw.custom { background: var(--surface); }
+  .sw.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 </style>

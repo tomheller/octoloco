@@ -3,6 +3,7 @@
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "../app.css";
+import { applyAccent, loadAccent } from "../lib/accent";
 import { mount } from "svelte";
 import App from "../App.svelte";
 import { mockApi } from "../lib/shell/mockApi";
@@ -65,4 +66,5 @@ const updates = {
   setChecks: async () => ({ ok: null as null }),
   version: async () => "0.2.0",
 };
+applyAccent(loadAccent());
 mount(App, { target: document.getElementById("app")!, props: { api, updates } });
