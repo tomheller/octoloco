@@ -46,6 +46,60 @@
   type EmptyItem = VirtualItem & { kind: "empty"; focusable: false; title: string; body: string };
   type Item = InboxItem | EmptyItem;
 
+  // The list column's width while a PR is open; dragged from the divider and kept.
+  const WIDTH_KEY = "octoloco.listWidth";
+  const MIN_W = 300;
+  const MAX_W = 720;
+  const clampW = (w: number) => Math.round(Math.min(MAX_W, Math.max(MIN_W, w)));
+  function loadWidth(): number {
+    try {
+      const v = Number(localStorage.getItem(WIDTH_KEY));
+      return Number.isFinite(v) && v > 0 ? clampW(v) : 400;
+    } catch {
+      return 400;
+    }
+  }
+  let listW = $state(loadWidth());
+  let dragging = $state(false);
+  function saveWidth() {
+    try {
+      localStorage.setItem(WIDTH_KEY, String(listW));
+    } catch {
+      // storage blocked: the width still applies this session
+    }
+  }
+  function startDrag(e: PointerEvent) {
+    const el = e.currentTarget as HTMLElement;
+    const left = (el.parentElement as HTMLElement).getBoundingClientRect().left;
+    // No text selection while dragging, anywhere on the page.
+    e.preventDefault();
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.userSelect = "none";
+    dragging = true;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => (listW = clampW(ev.clientX - left));
+    const up = () => {
+      dragging = false;
+      document.body.style.userSelect = prevSelect;
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      saveWidth();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  }
+  function gripKey(e: KeyboardEvent) {
+    const step = e.shiftKey ? 64 : 16;
+    if (e.key === "ArrowLeft") listW = clampW(listW - step);
+    else if (e.key === "ArrowRight") listW = clampW(listW + step);
+    else if (e.key === "Home") listW = 400;
+    else return;
+    e.preventDefault();
+    saveWidth();
+  }
+
   const KEY_HINTS: [string, string][] = [["j k", "move"], ["↵", "open"], ["e", "done"], ["s", "snooze"], ["p", "pin"], ["o", "browser"], ["w", "worktree"], ["⌘K", "commands"], ["?", "help"]];
   const ROW_H = 52;
   const HEADER_H = 34;
@@ -384,7 +438,7 @@
   });
 </script>
 
-<div class="inbox" class:split={openedRow !== null}>
+<div class="inbox" class:split={openedRow !== null} class:dragging style:--list-w-split="{listW}px">
   <section class="pane" aria-labelledby="inbox-h">
     <div class="head">
       <div class="head-main">
@@ -488,6 +542,23 @@
           <UndoToast message={toast.message} token={toast.token} api={actionsApi!} onundone={() => void refreshInbox()} ondismiss={() => (toast = null)} />
         </div>
       {/key}
+    {/if}
+    {#if openedRow !== null}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div
+        class="grip"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the list"
+        aria-valuemin={MIN_W}
+        aria-valuemax={MAX_W}
+        aria-valuenow={listW}
+        tabindex="0"
+        data-testid="list-grip"
+        onpointerdown={startDrag}
+        onkeydown={gripKey}
+        ondblclick={() => { listW = 400; saveWidth(); }}
+      ></div>
     {/if}
   </section>
 
@@ -623,7 +694,10 @@
     height: 100%;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    /* One definite row: the list scrolls inside it and the hints stay at the bottom. */
+    grid-template-rows: minmax(0, 1fr);
   }
+  .inbox.dragging { user-select: none; cursor: col-resize; }
   /* A PR is open: the list narrows to a compact column and the detail takes the rest. */
   .inbox.split {
     grid-template-columns: minmax(300px, var(--list-w-split)) minmax(0, 1fr);
@@ -666,7 +740,9 @@
     display: none;
   }
   .pane {
+    position: relative;
     min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     padding: 22px var(--s-7) 0;
@@ -767,11 +843,38 @@
     font-size: 11px;
     color: var(--muted);
   }
+  .grip {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -4px;
+    width: 8px;
+    z-index: 5;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .grip::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: transparent;
+    transition: background var(--dur-fast);
+  }
+  .grip:hover::after,
+  .dragging .grip::after,
+  .grip:focus-visible::after { background: var(--needs); }
+  .grip:focus-visible { outline: none; }
+  /* Pinned to the bottom of the pane: only the list above scrolls. */
   .keys {
+    flex: none;
     display: flex;
     flex-wrap: wrap;
     gap: var(--s-1) var(--s-3);
     padding: var(--s-2) 0 var(--s-3);
+    border-top: 1px solid var(--border);
     font-size: 11.5px;
     color: var(--muted);
     font: var(--t-chip);
@@ -952,6 +1055,9 @@
     gap: var(--s-3);
     padding: 0 var(--s-3);
     border-radius: var(--r-md);
+  }
+  .row {
+    cursor: pointer;
   }
   .row:hover {
     background: var(--hover);

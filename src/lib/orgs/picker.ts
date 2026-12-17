@@ -7,6 +7,8 @@ import type { OrgsError } from "../bindings";
 export interface OrgIn {
   login?: unknown;
   enabled?: unknown;
+  /** The signed-in account's own namespace rather than an organisation. */
+  personal?: unknown;
 }
 
 export interface OrgRow {
@@ -15,6 +17,8 @@ export interface OrgRow {
   /** Plain text label (never HTML). */
   label: string;
   enabled: boolean;
+  /** The signed-in account's own namespace; shown first and marked "(User scope)". */
+  personal: boolean;
   /** False for a row whose login cannot be sent back (empty, not a string). */
   toggleable: boolean;
 }
@@ -66,7 +70,7 @@ export function orgListView(orgs: unknown): OrgListView {
     let duplicates = 0;
     for (const o of Array.isArray(orgs) ? (orgs as unknown[]) : []) {
       if (typeof o !== "object" || o === null) continue;
-      const { login, enabled } = o as OrgIn;
+      const { login, enabled, personal } = o as OrgIn;
       const ok = typeof login === "string" && login.trim() !== "";
       const key = ok ? (login as string).toLowerCase() : null;
       if (key !== null) {
@@ -80,10 +84,11 @@ export function orgListView(orgs: unknown): OrgListView {
         login: ok ? (login as string) : "",
         label: ok ? label(login as string) : "(unnamed org)",
         enabled: enabled === true,
+        personal: personal === true,
         toggleable: ok,
       });
     }
-    rows.sort((a, b) => a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
+    rows.sort((a, b) => Number(b.personal) - Number(a.personal) || a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
     return { rows, enabledCount: rows.filter((r) => r.enabled).length, duplicates };
   } catch {
     return { rows: [], enabledCount: 0, duplicates: 0 };

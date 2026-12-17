@@ -188,7 +188,7 @@
       <ul class="orgs" data-testid="org-list">
         {#each view.rows as o, i (o.toggleable ? o.login.toLowerCase() : `#${i}`)}
           <li>
-            <span class="name">{o.label}</span>
+            <span class="name">{o.label}{#if o.personal} <span class="scope">(User scope)</span>{/if}</span>
             <button
               type="button"
               role="switch"
@@ -339,6 +339,7 @@
     padding: var(--s-2) 0;
     border-bottom: 1px solid var(--border);
   }
+  .scope { color: var(--muted); font-weight: 400; }
   .name {
     flex: 1;
     min-width: 0;

@@ -4,10 +4,10 @@
   // changed) wraps its body in this so they share heading and spacing.
   import type { Snippet } from "svelte";
 
-  let { id, title, children }: { id: string; title: string; children: Snippet } = $props();
+  let { id, title, compact = false, children }: { id: string; title: string; compact?: boolean; children: Snippet } = $props();
 </script>
 
-<section class="section" data-testid={`detail-section-${id}`} aria-labelledby={`detail-h-${id}`}>
+<section class="section" class:compact data-testid={`detail-section-${id}`} aria-labelledby={`detail-h-${id}`}>
   <h3 id={`detail-h-${id}`}>{title}</h3>
   <div class="sbody">{@render children()}</div>
 </section>
@@ -29,4 +29,6 @@
     color: var(--text);
   }
   .sbody { padding: var(--s-4); }
+  .compact h3 { padding: var(--s-2) var(--s-4); font-size: 13.5px; }
+  .compact .sbody { padding: var(--s-3) var(--s-4); }
 </style>

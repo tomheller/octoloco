@@ -374,7 +374,7 @@ fn r4_114_child_runs_an_op_under_a_fake_gh() {
             let got = list_orgs_with(&db, &RealGhClient).unwrap();
             assert_eq!(
                 logins(&got),
-                [("acme", false), ("beta", false), ("octo", false)]
+                [("octo", false), ("acme", false), ("beta", false)]
             );
             assert_eq!(sink.events(), vec![json!({ "ok": true, "error": null })]);
         }

@@ -202,6 +202,49 @@ impl AlertNotifier for PluginAlert {
     }
 }
 
+/// Why a test notification could not be shown. A code only, never raw text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum TestNotifyError {
+    /// The system refused or could not show the notification.
+    Failed,
+}
+
+/// The title and body of a test notification; the sound test says so.
+pub fn test_message(with_sound: bool) -> (&'static str, &'static str) {
+    if with_sound {
+        (
+            "Octoloco: test sound",
+            "If you heard a sound, alerts will sound like this.",
+        )
+    } else {
+        (
+            "Octoloco: test notification",
+            "If you can read this, notifications work.",
+        )
+    }
+}
+
+/// Shows one test notification, silent or with the alert sound. It ignores
+/// the on/off switches and the rate limit, because the point is to try the
+/// system's settings, and it carries no PR and no quick actions.
+#[tauri::command]
+#[specta::specta]
+pub fn send_test_notification(
+    app: tauri::AppHandle,
+    with_sound: bool,
+) -> Result<(), TestNotifyError> {
+    use tauri_plugin_notification::NotificationExt;
+    let (title, body) = test_message(with_sound);
+    let mut n = app.notification().builder().title(title).body(body);
+    if with_sound {
+        n = n.sound(ALERT_SOUND);
+    }
+    n.show().map_err(|e| {
+        tracing::warn!(error = %e, "test notification failed");
+        TestNotifyError::Failed
+    })
+}
+
 /// The sync runner's event sink: forwards every event to `inner` and, on
 /// `sync://done`, calls [`alert_new_needs_me`] with the Needs-me rows not
 /// seen before. Seeded at construction so rows that were already Needs-me
@@ -367,4 +410,16 @@ pub fn register_quick_actions(app: &tauri::AppHandle, db: Arc<Db>) -> tauri::Res
         })
         .map_err(to_tauri)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod test_notification_tests {
+    use super::*;
+
+    #[test]
+    fn the_two_tests_say_what_they_check() {
+        assert!(test_message(true).0.contains("sound"));
+        assert!(test_message(false).0.contains("notification"));
+        assert_ne!(test_message(true), test_message(false));
+    }
 }

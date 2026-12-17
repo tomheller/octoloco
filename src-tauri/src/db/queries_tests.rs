@@ -208,7 +208,8 @@ fn s5_c2_list_returns_every_org_with_flag_ordered_by_login() {
         OrgRow {
             id,
             login: "zeta".into(),
-            enabled: true
+            enabled: true,
+            personal: false
         }
     );
 }

@@ -6,7 +6,7 @@ import { GH_OK, mockApi } from "../shell/mockApi";
 import { FIRST_RUN_KEY } from "./firstRun";
 
 const scanClones = async () => ({ matched: 2, unmatched: 1 });
-const cleanApi = () => mockApi({ ok: GH_OK }, [], [{ login: "acme", enabled: false }]);
+const cleanApi = () => mockApi({ ok: GH_OK }, [], [{ login: "acme", enabled: false, personal: false }]);
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 beforeEach(() => localStorage.removeItem(FIRST_RUN_KEY));

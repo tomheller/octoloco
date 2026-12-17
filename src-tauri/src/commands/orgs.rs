@@ -34,6 +34,8 @@ use crate::gh::{
 pub struct Org {
     pub login: String,
     pub enabled: bool,
+    /// The signed-in account's own namespace, not an organisation.
+    pub personal: bool,
 }
 
 impl From<OrgRow> for Org {
@@ -41,6 +43,7 @@ impl From<OrgRow> for Org {
         Self {
             login: r.login,
             enabled: r.enabled,
+            personal: r.personal,
         }
     }
 }

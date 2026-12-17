@@ -367,6 +367,7 @@
     box-sizing: border-box;
     outline: none;
     min-width: 0;
+    min-height: 0;
     overflow-y: auto;
     /* The content never grows past --detail-max-w: on a wide window the extra
        width becomes side margin instead of very long lines. */

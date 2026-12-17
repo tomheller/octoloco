@@ -608,7 +608,7 @@
   });
 </script>
 
-<Shell onSearch={() => { search.open(); openSearch(); }} rail={detailOpen && (view === "inbox" || view === "Pinned" || view === "Waiting" || view === "Done")} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+<Shell onSearch={() => { search.open(); openSearch(); }} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
   savedApi={api}
   query={queryStore}
   applySavedFilter={(json) => {

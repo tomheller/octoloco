@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   setNotifyReasons: vi.fn(),
   getQuietHours: vi.fn(),
   setQuietHours: vi.fn(),
+  sendTestNotification: vi.fn(),
 }));
 vi.mock("../bindings", async (orig) => {
   const real = await orig<typeof import("../bindings")>();
@@ -30,6 +31,7 @@ beforeEach(() => {
   m.setSoundAlerts.mockResolvedValue(null);
   m.setNotifyReasons.mockResolvedValue(null);
   m.setQuietHours.mockResolvedValue(null);
+  m.sendTestNotification.mockResolvedValue(null);
 });
 
 describe("notify settings controls", () => {
@@ -89,5 +91,22 @@ describe("notify settings controls", () => {
     await fireEvent.click(box);
     await screen.findByRole("alert");
     await waitFor(() => expect(box.checked).toBe(false));
+  });
+
+  it("the test buttons send a silent or a sounding notification and say what happened", async () => {
+    await mounted();
+    await fireEvent.click(screen.getByTestId("test-notification"));
+    await waitFor(() => expect(m.sendTestNotification).toHaveBeenLastCalledWith(false));
+    await waitFor(() => expect(screen.getByTestId("test-result").textContent).toContain("Sent."));
+    await fireEvent.click(screen.getByTestId("test-sound"));
+    await waitFor(() => expect(m.sendTestNotification).toHaveBeenLastCalledWith(true));
+    await waitFor(() => expect(screen.getByTestId("test-result").textContent).toContain("with a sound"));
+  });
+
+  it("a refused test notification says so", async () => {
+    m.sendTestNotification.mockRejectedValue("Failed");
+    await mounted();
+    await fireEvent.click(screen.getByTestId("test-notification"));
+    await waitFor(() => expect(screen.getByTestId("test-result").textContent).toContain("would not show"));
   });
 });

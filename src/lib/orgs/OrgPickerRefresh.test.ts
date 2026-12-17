@@ -12,8 +12,8 @@ import type { Org } from "../bindings";
 import { mockApi, type MockApi } from "../shell/mockApi";
 
 const STORED: Org[] = [
-  { login: "acme", enabled: true },
-  { login: "beta", enabled: false },
+  { login: "acme", enabled: true, personal: false },
+  { login: "beta", enabled: false, personal: false },
 ];
 
 async function openPicker(api: MockApi) {
@@ -59,7 +59,7 @@ describe("R4 clause 3 (item 115): OrgPicker renders stored orgs and refreshes in
     await fireEvent.click(screen.getByRole("button", { name: "Refresh from GitHub" }));
     const reads = api.calls.listOrgs;
     // The background fetch stores a new org, disabled, then announces it.
-    api.db.push({ login: "gamma", enabled: false });
+    api.db.push({ login: "gamma", enabled: false, personal: false });
     api.emitOrgsRefreshed({ ok: true, error: null });
     await waitFor(() => expect(logins()).toEqual(["Sync acme", "Sync beta", "Sync gamma"]));
     expect(api.calls.listOrgs).toBeGreaterThan(reads);
@@ -84,7 +84,7 @@ describe("R4 clause 3 (item 115): OrgPicker renders stored orgs and refreshes in
     const api = mockApi(undefined, [], STORED);
     render(App, { api });
     await waitFor(() => expect(api.calls.listOrgs).toBe(1));
-    api.db.push({ login: "gamma", enabled: false });
+    api.db.push({ login: "gamma", enabled: false, personal: false });
     api.emitOrgsRefreshed({ ok: true, error: null });
     await waitFor(() => expect(api.calls.listOrgs).toBe(2));
   });

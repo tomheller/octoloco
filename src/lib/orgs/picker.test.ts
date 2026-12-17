@@ -395,4 +395,15 @@ describe("U7 (#54): first-run step headlines match the step state", () => {
       "Syncing 1/1",
     ]);
   });
+
+  it("lists the account's own namespace first and marks it personal", () => {
+    const v = orgListView([
+      { login: "acme", enabled: false, personal: false },
+      { login: "zed", enabled: false, personal: true },
+      { login: "beta", enabled: true, personal: false },
+    ]);
+    expect(v.rows.map((r) => r.login)).toEqual(["zed", "acme", "beta"]);
+    expect(v.rows[0].personal).toBe(true);
+    expect(v.rows[1].personal).toBe(false);
+  });
 });

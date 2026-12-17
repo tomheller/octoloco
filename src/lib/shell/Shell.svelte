@@ -29,7 +29,6 @@
     selectedWorkspace = null,
     onSelectWorkspace = () => {},
     counts = null,
-    rail = false,
     onCommands = () => {},
     onSearch = () => {},
     notice,
@@ -39,8 +38,6 @@
     notice?: Snippet;
     /** Sidebar badges: needs-me (Inbox), pinned, waiting, done, worktrees. */
     counts?: NavCounts | null;
-    /** Collapse the left rail to icons (a PR is open in the split view). */
-    rail?: boolean;
     onCommands?: () => void;
     onSearch?: () => void;
     pill: Pill;
@@ -60,24 +57,13 @@
     onSelectWorkspace?: (name: string | null) => void;
     children?: Snippet;
   } = $props();
-
-  // Under 1000 px the left rail is icons only, as when a PR is open.
-  let narrow = $state(false);
-  $effect(() => {
-    if (typeof matchMedia === "undefined") return;
-    const mq = matchMedia("(max-width: 1000px)");
-    const read = () => (narrow = mq.matches);
-    read();
-    mq.addEventListener("change", read);
-    return () => mq.removeEventListener("change", read);
-  });
 </script>
 
 <div class="shell">
   <TitleBar {pill} {user} {theme} {onTheme} {onCommands} {onSearch} />
   {@render notice?.()}
   <div class="body">
-    <Sidebar rail={rail || narrow} {counts} {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
+    <Sidebar {counts} {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
     <main class="main" data-testid="main-slot">
       {@render children?.()}
     </main>

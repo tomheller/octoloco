@@ -29,9 +29,9 @@ async function openPicker(api: MockApi) {
 }
 
 const STORED: Org[] = [
-  { login: "acme", enabled: true },
-  { login: "lumen-labs", enabled: false },
-  { login: "beta", enabled: false },
+  { login: "acme", enabled: true, personal: false },
+  { login: "lumen-labs", enabled: false, personal: false },
+  { login: "beta", enabled: false, personal: false },
 ];
 
 // --- U7 clause 1 (#42): lists list_orgs, toggles call set_org_enabled and persist ---
@@ -59,9 +59,9 @@ describe("U7 clause 1 (#42): picker lists and toggles stored orgs", () => {
       ["acme", false],
     ]);
     expect(api.db).toEqual([
-      { login: "acme", enabled: false },
-      { login: "lumen-labs", enabled: false },
-      { login: "beta", enabled: true },
+      { login: "acme", enabled: false, personal: false },
+      { login: "lumen-labs", enabled: false, personal: false },
+      { login: "beta", enabled: true, personal: false },
     ]);
     first.unmount();
 
@@ -91,7 +91,7 @@ describe("U7 clause 1 (#42): picker lists and toggles stored orgs", () => {
   });
 
   it("first run (no org enabled) opens the picker with the three-step stepper", async () => {
-    const api = mockApi(undefined, [], [{ login: "acme", enabled: false }]);
+    const api = mockApi(undefined, [], [{ login: "acme", enabled: false, personal: false }]);
     render(App, { api });
     await screen.findByRole("heading", { level: 1, name: "Pick your orgs" });
     const steps = within(screen.getByRole("list", { name: "Setup steps" })).getAllByRole("listitem");
@@ -147,9 +147,9 @@ describe("U7 clause 1 (#42): picker lists and toggles stored orgs", () => {
 
   it("odd names render as plain text, never as markup", async () => {
     const api = mockApi(undefined, [], [
-      { login: "<img src=x onerror=alert(1)>", enabled: false },
-      { login: "Acme", enabled: true },
-      { login: "acme", enabled: false },
+      { login: "<img src=x onerror=alert(1)>", enabled: false, personal: false },
+      { login: "Acme", enabled: true, personal: false },
+      { login: "acme", enabled: false, personal: false },
     ]);
     await openPicker(api);
     await waitFor(() => expect(screen.getAllByRole("switch")).toHaveLength(2));
@@ -159,7 +159,7 @@ describe("U7 clause 1 (#42): picker lists and toggles stored orgs", () => {
   });
 
   it("renders 500 orgs", async () => {
-    const many = Array.from({ length: 500 }, (_, i) => ({ login: `org-${i}`, enabled: i === 0 }));
+    const many = Array.from({ length: 500 }, (_, i) => ({ login: `org-${i}`, enabled: i === 0, personal: false }));
     const api = mockApi(undefined, [], many);
     await openPicker(api);
     await waitFor(() => expect(screen.getAllByRole("switch")).toHaveLength(500));
@@ -200,7 +200,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   }
 
   it("no org enabled: todo, even after the routine empty-org ok run", async () => {
-    const { api, step3 } = await picker([{ login: "acme", enabled: false }]);
+    const { api, step3 } = await picker([{ login: "acme", enabled: false, personal: false }]);
     expect(step3().dataset.state).toBe("todo");
     api.emitDone(doneEvent([]));
     await new Promise((r) => setTimeout(r, 10));
@@ -209,7 +209,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   });
 
   it("(a) empty-org ok run, then enabling the first org: current and waiting, no warning", async () => {
-    const { api, step3, toggle } = await picker([{ login: "acme", enabled: false }]);
+    const { api, step3, toggle } = await picker([{ login: "acme", enabled: false, personal: false }]);
     api.emitDone(doneEvent([]));
     await toggle("acme", "true");
     await waitFor(() => expect(step3().dataset.state).toBe("current"));
@@ -219,7 +219,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   });
 
   it("enable, sync runs, step done", async () => {
-    const { api, step3, toggle } = await picker([{ login: "acme", enabled: false }]);
+    const { api, step3, toggle } = await picker([{ login: "acme", enabled: false, personal: false }]);
     await toggle("acme", "true");
     api.emitProgress(progress("acme", 1, 1));
     await waitFor(() => expect(step3().textContent).toContain("Syncing 1/1"));
@@ -232,8 +232,8 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
 
   it("(b) a run covered A; disabling A and enabling B is not done", async () => {
     const { api, step3, toggle } = await picker([
-      { login: "acme", enabled: true },
-      { login: "beta", enabled: false },
+      { login: "acme", enabled: true, personal: false },
+      { login: "beta", enabled: false, personal: false },
     ]);
     api.emitDone(doneEvent([okOrg("acme")]));
     await waitFor(() => expect(step3().dataset.state).toBe("done"));
@@ -247,8 +247,8 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
 
   it("enabling an org while a run is in flight: that run only partly covers, so current until a full run", async () => {
     const { api, step3, toggle } = await picker([
-      { login: "acme", enabled: true },
-      { login: "beta", enabled: false },
+      { login: "acme", enabled: true, personal: false },
+      { login: "beta", enabled: false, personal: false },
     ]);
     api.emitProgress(progress("acme", 0, 1));
     await toggle("beta", "true");
@@ -260,7 +260,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   });
 
   it("disabling the last org after the first sync goes back to todo", async () => {
-    const { api, step3, toggle } = await picker([{ login: "acme", enabled: true }]);
+    const { api, step3, toggle } = await picker([{ login: "acme", enabled: true, personal: false }]);
     api.emitDone(doneEvent([okOrg("acme")]));
     await waitFor(() => expect(step3().dataset.state).toBe("done"));
     await toggle("acme", "false");
@@ -269,7 +269,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   });
 
   it("a failed run needs attention; a later ok run is done", async () => {
-    const { api, step3 } = await picker([{ login: "acme", enabled: true }]);
+    const { api, step3 } = await picker([{ login: "acme", enabled: true, personal: false }]);
     api.emitDone(doneEvent([okOrg("acme")], { ok: false, error: "Database" }));
     await waitFor(() => expect(step3().dataset.state).toBe("attention"));
     expect(step3().textContent).toContain("Step 3 · needs attention");
@@ -282,8 +282,8 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
 
   it("a failed enabled org needs attention; once that org is disabled it is ignored", async () => {
     const { api, step3, toggle } = await picker([
-      { login: "acme", enabled: true },
-      { login: "beta", enabled: true },
+      { login: "acme", enabled: true, personal: false },
+      { login: "beta", enabled: true, personal: false },
     ]);
     api.emitDone(doneEvent([okOrg("acme"), badOrg("beta")]));
     await waitFor(() => expect(step3().dataset.state).toBe("attention"));
@@ -292,7 +292,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   });
 
   it("empty-org run with a run-level error, then enabling the first org: current, says the run failed (#54 clause 3)", async () => {
-    const { api, step3, toggle } = await picker([{ login: "acme", enabled: false }]);
+    const { api, step3, toggle } = await picker([{ login: "acme", enabled: false, personal: false }]);
     api.emitDone(doneEvent([], { ok: false, error: "Database" }));
     await new Promise((r) => setTimeout(r, 10));
     expect(step3().dataset.state).toBe("todo");
@@ -304,7 +304,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   });
 
   it("#54 clause 1: an unexplained ok:false run needs attention and never reads Synced", async () => {
-    const { api, step3 } = await picker([{ login: "acme", enabled: true }]);
+    const { api, step3 } = await picker([{ login: "acme", enabled: true, personal: false }]);
     api.emitDone(doneEvent([okOrg("acme")], { ok: false }));
     await waitFor(() => expect(step3().dataset.state).toBe("attention"));
     expect(step3().textContent).toContain("Sync failed at 15:00");
@@ -313,8 +313,8 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
 
   it("#54 clause 2: once a failed org is disabled, the done step does not name its failure", async () => {
     const { api, step3, toggle } = await picker([
-      { login: "acme", enabled: true },
-      { login: "beta", enabled: true },
+      { login: "acme", enabled: true, personal: false },
+      { login: "beta", enabled: true, personal: false },
     ]);
     api.emitDone(doneEvent([okOrg("acme"), badOrg("beta")]));
     await waitFor(() => expect(step3().dataset.state).toBe("attention"));
@@ -327,8 +327,8 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
 
   it("done stays done while a later run is in flight", async () => {
     const { api, step3 } = await picker([
-      { login: "acme", enabled: true },
-      { login: "beta", enabled: true },
+      { login: "acme", enabled: true, personal: false },
+      { login: "beta", enabled: true, personal: false },
     ]);
     api.emitDone(doneEvent([okOrg("acme"), okOrg("beta")]));
     await waitFor(() => expect(step3().dataset.state).toBe("done"));
@@ -343,7 +343,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   });
 
   it("done, then a later finished run that fails an enabled org: attention", async () => {
-    const { api, step3 } = await picker([{ login: "acme", enabled: true }]);
+    const { api, step3 } = await picker([{ login: "acme", enabled: true, personal: false }]);
     api.emitDone(doneEvent([okOrg("acme")]));
     await waitFor(() => expect(step3().dataset.state).toBe("done"));
     api.emitProgress(progress("acme", 1, 1));
@@ -353,7 +353,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   });
 
   it("done, then a later run-level failure that covered no enabled org keeps step 3 current, not attention", async () => {
-    const { api, step3 } = await picker([{ login: "acme", enabled: true }]);
+    const { api, step3 } = await picker([{ login: "acme", enabled: true, personal: false }]);
     api.emitDone(doneEvent([okOrg("acme")]));
     await waitFor(() => expect(step3().dataset.state).toBe("done"));
     api.emitDone(doneEvent([], { ok: false, error: "Database" }));
@@ -361,7 +361,7 @@ describe("U7 clause 3 (#42): first-run sync step over the whole app", () => {
   });
 
   it("a stalled run needs attention", async () => {
-    const api = mockApi(undefined, [], [{ login: "acme", enabled: true }]);
+    const api = mockApi(undefined, [], [{ login: "acme", enabled: true, personal: false }]);
     let now = Date.UTC(2026, 10, 18, 15, 0);
     render(App, { api, formatTime: utc, clock: () => now, staleMs: 1000, tickMs: 10 });
     await waitFor(() => expect(api.calls.listOrgs).toBeGreaterThan(0));
@@ -527,7 +527,7 @@ describe("U7 clause 2 (#42): sync Refresh needs an enabled org", () => {
   }
 
   it("is disabled with a hint pointing to the picker", async () => {
-    const api = mockApi(undefined, [], [{ login: "acme", enabled: false }]);
+    const api = mockApi(undefined, [], [{ login: "acme", enabled: false, personal: false }]);
     await openStatus(api);
     const btn = screen.getByRole("button", { name: "Refresh" });
     await waitFor(() => expect(btn.hasAttribute("disabled")).toBe(true));
@@ -547,7 +547,7 @@ describe("U7 clause 2 (#42): sync Refresh needs an enabled org", () => {
   });
 
   it("enabling an org in the picker enables Refresh", async () => {
-    const api = mockApi(undefined, [], [{ login: "acme", enabled: false }]);
+    const api = mockApi(undefined, [], [{ login: "acme", enabled: false, personal: false }]);
     await openPicker(api);
     await waitFor(() => expect(checked("acme")).toBe("false"));
     await fireEvent.click(sw("acme"));
@@ -582,7 +582,7 @@ describe("U7 clause 2 (#56): first-run stepper keeps per-org text through the de
   });
 
   async function stepper() {
-    const api = mockApi(undefined, [], [{ login: "acme", enabled: false }]);
+    const api = mockApi(undefined, [], [{ login: "acme", enabled: false, personal: false }]);
     render(App, { api, formatTime: utc });
     await screen.findByRole("heading", { level: 1, name: "Pick your orgs" });
     const step3 = () => within(screen.getByRole("list", { name: "Setup steps" })).getAllByRole("listitem")[2];
@@ -613,5 +613,18 @@ describe("U7 clause 2 (#56): first-run stepper keeps per-org text through the de
     api.emitDone(doneEvent());
     await waitFor(() => expect(step3().dataset.state).toBe("done"));
     expect(step3().textContent).toContain("Synced at 15:00");
+  });
+
+  it("labels the personal namespace (User scope) and lists it first", async () => {
+    const api = mockApi(undefined, [], [
+      { login: "acme", enabled: false, personal: false },
+      { login: "zed", enabled: false, personal: true },
+    ]);
+    await openPicker(api);
+    const list = await screen.findByTestId("org-list");
+    const items = Array.from(list.querySelectorAll("li"));
+    expect(items[0].textContent).toContain("zed");
+    expect(items[0].textContent).toContain("(User scope)");
+    expect(items[1].textContent).not.toContain("User scope");
   });
 });

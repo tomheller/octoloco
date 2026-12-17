@@ -24,6 +24,8 @@ pub struct OrgRow {
     pub id: i64,
     pub login: String,
     pub enabled: bool,
+    /// The org row is the signed-in account's own namespace.
+    pub personal: bool,
 }
 
 fn check_login(login: &str) -> DbResult<()> {
@@ -110,13 +112,18 @@ pub fn upsert_viewer_orgs(conn: &mut Connection, me: &str, logins: &[&str]) -> D
 
 /// Every org with its flag, ordered by login (case-insensitive), then id.
 pub fn list_orgs(conn: &Connection) -> DbResult<Vec<OrgRow>> {
-    let mut stmt =
-        conn.prepare("SELECT id, login, enabled FROM org ORDER BY login COLLATE NOCASE, id")?;
+    // The account's own namespace sorts first, then by login.
+    let mut stmt = conn.prepare(
+        "SELECT o.id, o.login, o.enabled, lower(o.login) = lower(a.login)
+         FROM org o JOIN account a ON a.id = o.account_id
+         ORDER BY 4 DESC, o.login COLLATE NOCASE, o.id",
+    )?;
     let rows = stmt.query_map([], |r| {
         Ok(OrgRow {
             id: r.get(0)?,
             login: r.get(1)?,
             enabled: r.get::<_, i64>(2)? != 0,
+            personal: r.get::<_, i64>(3)? != 0,
         })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)

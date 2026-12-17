@@ -109,24 +109,26 @@
 
 {#if waiting}
   <section class="reminder" class:due aria-label="Follow-up reminder" data-testid="follow-up-reminder" data-due={due ? "true" : "false"}>
-    <h3>Follow-up reminder</h3>
-    {#if dueAt}
-      <p data-testid="reminder-due" role={due ? "status" : undefined}>
-        {#if due}Follow-up due since <time datetime={dueAt}>{dueAt}</time>.{:else}Reminder due <time datetime={dueAt}>{dueAt}</time>.{/if}
-      </p>
-    {:else}
-      <p class="hint">No reminder set.</p>
-    {/if}
-    <div class="row">
-      <label for="reminder-after">{dueAt ? "Snooze for" : "Remind me in"}</label>
-      <Select id="reminder-after" label="Reminder delay" options={Object.entries(presets).map(([key, p]) => ({ value: key, label: p.label }))} bind:value={choice} disabled={busy} />
+    <div class="line">
+      <h3>Follow-up reminder</h3>
       {#if dueAt}
-        <button type="button" class="btn sm" disabled={busy} onclick={snooze} data-testid="reminder-snooze">Snooze</button>
-        {#if due}<button type="button" class="btn sm" disabled={busy} onclick={dismiss} data-testid="reminder-dismiss">Dismiss</button>{/if}
-        <button type="button" class="btn sm" disabled={busy} onclick={clear} data-testid="reminder-clear">Clear</button>
+        <p class="state" data-testid="reminder-due" role={due ? "status" : undefined}>
+          {#if due}Follow-up due since <time datetime={dueAt}>{dueAt}</time>.{:else}Reminder due <time datetime={dueAt}>{dueAt}</time>.{/if}
+        </p>
       {:else}
-        <button type="button" class="btn sm" disabled={busy} onclick={set} data-testid="reminder-set">Set reminder</button>
+        <p class="state hint">No reminder set.</p>
       {/if}
+      <div class="row">
+        <label for="reminder-after">{dueAt ? "Snooze for" : "Remind me in"}</label>
+        <Select id="reminder-after" label="Reminder delay" options={Object.entries(presets).map(([key, p]) => ({ value: key, label: p.label }))} bind:value={choice} disabled={busy} />
+        {#if dueAt}
+          <button type="button" class="btn sm" disabled={busy} onclick={snooze} data-testid="reminder-snooze">Snooze</button>
+          {#if due}<button type="button" class="btn sm" disabled={busy} onclick={dismiss} data-testid="reminder-dismiss">Dismiss</button>{/if}
+          <button type="button" class="btn sm" disabled={busy} onclick={clear} data-testid="reminder-clear">Clear</button>
+        {:else}
+          <button type="button" class="btn sm" disabled={busy} onclick={set} data-testid="reminder-set">Set reminder</button>
+        {/if}
+      </div>
     </div>
     <p class="hint" data-testid="reminder-note">Local only. A reminder never moves this PR into Needs me; it stays in Waiting.</p>
     {#if notice}<p role="status" data-testid="reminder-notice">{notice}</p>{/if}
@@ -135,7 +137,11 @@
 {/if}
 
 <style>
-  section { margin: 0 0 var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); }
+  .line h3 { margin: 0; font: var(--t-heading); }
+  .line .state { margin: 0; }
+  .line .row { margin-left: auto; }
+  section { margin: 0 0 var(--s-3); padding: var(--s-2) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
   p { margin: var(--s-1) 0; font: var(--t-body); color: var(--text); }
   .hint { color: var(--muted); font-size: 12.5px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }

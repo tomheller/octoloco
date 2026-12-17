@@ -74,6 +74,12 @@ export const commands = {
 	getSoundAlerts: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_sound_alerts", undefined, options),
 	/**  Stores the sound-alert flag. */
 	setSoundAlerts: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_sound_alerts", { enabled }, options),
+	/**
+	 *  Shows one test notification, silent or with the alert sound. It ignores
+	 *  the on/off switches and the rate limit, because the point is to try the
+	 *  system's settings, and it carries no PR and no quick actions.
+	 */
+	sendTestNotification: (withSound: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("send_test_notification", { withSound }, options),
 	/**  Reads the reason filter. Empty means every reason may notify. */
 	getNotifyReasons: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("get_notify_reasons", undefined, options),
 	/**  Stores the reason filter; an empty list lets every reason notify. */
@@ -469,6 +475,8 @@ export type NotifyPolicyError = "BadQuietHours" | "UnknownReason" | "Database";
 export type Org = {
 	login: string,
 	enabled: boolean,
+	/**  The signed-in account's own namespace, not an organisation. */
+	personal: boolean,
 };
 
 /**  One org's result inside `sync://done`. */
@@ -1081,6 +1089,11 @@ export type SyncStatusError =
 
 /**  Safe failures; the command text is never included. */
 export type TestCommandError = "Empty" | "InvalidCharacters" | "SpawnFailed" | "Killed" | "Unreadable";
+
+/**  Why a test notification could not be shown. A code only, never raw text. */
+export type TestNotifyError = 
+/**  The system refused or could not show the notification. */
+"Failed";
 
 /**  One review thread with its comments, oldest first. */
 export type Thread = Thread_Serialize | Thread_Deserialize;

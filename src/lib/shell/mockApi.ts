@@ -203,7 +203,7 @@ export interface MockApi extends Api {
 }
 
 /** Default stored orgs: one enabled, so the app does not open first-run. */
-export const ORGS_DEFAULT: Org[] = [{ login: "acme", enabled: true }];
+export const ORGS_DEFAULT: Org[] = [{ login: "acme", enabled: true, personal: false }];
 
 export function mockApi(
   gh: GhR = { ok: GH_OK },
@@ -393,7 +393,7 @@ export function mockApi(
     listOrgsImpl: async () => ({ ok: m.db.map((o) => ({ ...o })) }),
     refreshOrgsImpl: async () => {
       for (const login of m.remoteOrgs) {
-        if (!m.db.some((o) => o.login.toLowerCase() === login.toLowerCase())) m.db.push({ login, enabled: false });
+        if (!m.db.some((o) => o.login.toLowerCase() === login.toLowerCase())) m.db.push({ login, enabled: false, personal: false });
       }
       return { ok: m.db.map((o) => ({ ...o })) };
     },

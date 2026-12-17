@@ -133,11 +133,13 @@ async fn list_orgs_reads_the_database_and_never_calls_gh() {
         vec![
             Org {
                 login: "acme".into(),
-                enabled: false
+                enabled: false,
+                personal: false
             },
             Org {
                 login: "beta".into(),
-                enabled: true
+                enabled: true,
+                personal: false
             },
         ]
     );
@@ -157,6 +159,21 @@ fn list_orgs_on_a_fresh_database_is_empty_without_gh() {
 // --- S5 clause 2 (#36): refresh_orgs fetches through gh, stores, codes only ---
 
 #[tokio::test]
+async fn the_own_namespace_is_flagged_and_listed_first() {
+    let (db, dir) = file_db("own-first");
+    let got = refresh_account_with(&db, &CountingGh::ok("Zed", &["acme", "beta"]))
+        .await
+        .unwrap();
+    assert_eq!(
+        got.iter()
+            .map(|o| (o.login.as_str(), o.personal))
+            .collect::<Vec<_>>(),
+        [("zed", true), ("acme", false), ("beta", false)]
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn account_refresh_offers_the_viewers_own_namespace_disabled() {
     let (db, dir) = file_db("own-space");
     let got = refresh_account_with(&db, &CountingGh::ok("Octo", &["acme"]))
@@ -166,7 +183,7 @@ async fn account_refresh_offers_the_viewers_own_namespace_disabled() {
         got.iter()
             .map(|o| (o.login.as_str(), o.enabled))
             .collect::<Vec<_>>(),
-        [("acme", false), ("octo", false)]
+        [("octo", false), ("acme", false)]
     );
     // Again, and with the viewer already listed as an org: still one row each.
     let again = refresh_account_with(&db, &CountingGh::ok("octo", &["acme", "OCTO"]))

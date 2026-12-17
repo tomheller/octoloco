@@ -29,6 +29,17 @@
   let start = $state("22:00");
   let end = $state("07:00");
   let error = $state(false);
+  /** Which test just ran: shown as a short confirmation or a failure line. */
+  let tested = $state<"" | "note" | "sound" | "failed">("");
+  async function sendTest(withSound: boolean) {
+    tested = "";
+    try {
+      await commands.sendTestNotification(withSound);
+      tested = withSound ? "sound" : "note";
+    } catch {
+      tested = "failed";
+    }
+  }
 
   const toTime = (min: number) =>
     `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
@@ -109,7 +120,18 @@
 <div class="notify" data-testid="settings-notify">
   <div class="srow">
     <div class="lab"><label for="n-sound" class="name">Sound alerts</label><p class="help">Play a short sound with each notification.</p></div>
-    <div class="ctl"><input id="n-sound" class="switch" type="checkbox" checked={sound} onchange={onSound} /></div>
+    <div class="ctl">
+      <button type="button" class="btn" data-testid="test-sound" onclick={() => sendTest(true)}>Play test sound</button>
+      <input id="n-sound" class="switch" type="checkbox" checked={sound} onchange={onSound} />
+    </div>
+  </div>
+
+  <div class="srow">
+    <div class="lab">
+      <span class="name">Try it</span>
+      <p class="help" role="status" data-testid="test-result">{#if tested === "note"}Sent. If nothing appeared, check your system's notification settings for Octoloco.{:else if tested === "sound"}Sent with a sound. If you heard nothing, check the system volume and notification settings.{:else if tested === "failed"}The system would not show a notification. Check its notification settings for Octoloco.{:else}Sends a sample notification, even if notifications are switched off here.{/if}</p>
+    </div>
+    <div class="ctl"><button type="button" class="btn" data-testid="test-notification" onclick={() => sendTest(false)}>Send test notification</button></div>
   </div>
 
   <div class="srow stack">
@@ -162,6 +184,7 @@
   .pill:hover span { background: var(--hover); }
   .pill:has(input:checked) span { background: var(--needs-bg); border-color: var(--needs); color: var(--needs-fg); }
   .pill:has(input:focus-visible) span { outline: 2px solid var(--needs); outline-offset: 1px; }
+  .ctl { display: inline-flex; align-items: center; gap: var(--s-3); }
   .times { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }
   .msg.error { color: var(--fail-fg); margin: 0; }
 </style>

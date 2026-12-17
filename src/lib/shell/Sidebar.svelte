@@ -233,7 +233,7 @@
   <div class="group orgs">
     <div class="label">Orgs</div>
     {#each enabled as o (o.login.toLowerCase())}
-      <span class="org"><span class="org-i">{o.label.slice(0, 1).toUpperCase()}</span>{o.label}</span>
+      <span class="org" title={o.personal ? "User scope" : undefined}><span class="org-i">{o.label.slice(0, 1).toUpperCase()}</span>{o.label}</span>
     {:else}
       <span class="empty">No orgs enabled</span>
     {/each}
