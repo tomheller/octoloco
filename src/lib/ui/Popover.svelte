@@ -22,11 +22,36 @@
   let top = $state(0);
   let left = $state(0);
 
-  $effect(() => {
+  // Placed under the anchor; flipped above it when there is no room below, and
+  // kept inside the window. Re-placed when the panel grows (Custom reveals a
+  // field), the window resizes or something scrolls under it.
+  function place() {
     if (!anchor || !el) return;
     const a = anchor.getBoundingClientRect();
-    top = a.bottom + 6;
-    left = placement === "bottom-end" ? Math.max(8, a.right - el.offsetWidth) : a.left;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const gap = 6;
+    const margin = 8;
+    const below = a.bottom + gap;
+    const fitsBelow = below + h <= window.innerHeight - margin;
+    const above = a.top - gap - h;
+    top = fitsBelow || above < margin ? Math.max(margin, Math.min(below, window.innerHeight - margin - h)) : above;
+    const want = placement === "bottom-end" ? a.right - w : a.left;
+    left = Math.max(margin, Math.min(want, window.innerWidth - margin - w));
+  }
+
+  $effect(() => {
+    if (!anchor || !el) return;
+    place();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    ro?.observe(el);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
   });
 
   $effect(() => {
