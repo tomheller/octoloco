@@ -657,7 +657,7 @@
   {:else if view === "settings"}
     <Settings {api} {gh} {ghPhase} {formatTime} {updater} />
   {:else if view === "repos"}
-    <Repos {api} />
+    <Repos {api} onPickOrgs={() => (view = "orgs")} />
   {:else if view === "worktrees"}
     <Manager {worktrees} root={codeRoot} isClean={async () => true} onremove={removeWorktreeByPath} />
   {:else if view === "orgs"}

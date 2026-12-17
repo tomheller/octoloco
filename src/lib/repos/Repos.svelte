@@ -12,10 +12,13 @@
   let {
     api,
     onchange = () => {},
+    onPickOrgs = undefined,
   }: {
     api: Pick<Api, "listRepos" | "cloneRepo" | "cancelCloneRepo" | "onRepoClone">;
     /** Called after a repo's clone state changed (the inbox re-reads its local paths). */
     onchange?: () => void;
+    /** Opens the org picker; the empty state offers it when given. */
+    onPickOrgs?: () => void;
   } = $props();
 
   type Row = RepoInfo_Serialize;
@@ -132,7 +135,12 @@
   {:else if repos === null}
     <p class="muted">Loading repos…</p>
   {:else if total === 0}
-    <p class="muted" data-testid="repos-empty">No repos yet. They appear after the first sync of an enabled org.</p>
+    <div class="empty" data-testid="repos-empty">
+      <span class="badge" aria-hidden="true"><Icon name="folder" size={26} /></span>
+      <strong>No repos yet</strong>
+      <span class="body">Every repo of the orgs you enable shows up here after the first sync, cloned or not, so you can clone them in one go. Your own account counts too.</span>
+      {#if onPickOrgs}<button type="button" class="primary" onclick={() => onPickOrgs()}>Choose orgs</button>{/if}
+    </div>
   {:else}
     {#if batchStopped}
       <p class="stop" role="alert" data-testid="batch-stopped">{batchStopped}</p>
@@ -225,6 +233,11 @@
   button.primary { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 600; }
   button.ghost { margin-left: auto; }
   button:disabled { opacity: 0.55; cursor: default; }
+  .empty { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-10) var(--s-5); text-align: center; border: 1px dashed var(--border-2); border-radius: var(--r-lg); background: var(--surface); }
+  .empty .badge { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: var(--r-pill); background: var(--needs-bg); color: var(--needs-fg); margin-bottom: var(--s-2); }
+  .empty strong { font: var(--t-heading); }
+  .empty .body { max-width: 46ch; color: var(--text-2); }
+  .empty button { margin-top: var(--s-3); }
   .fail { color: var(--fail-fg); }
   .stop { margin: 0 0 var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-lg); background: var(--attn-bg); color: var(--attn-fg); font-weight: 500; }
   .failed-bar { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-lg); background: var(--fail-bg); color: var(--fail-fg); }

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cloneFailures } from "./failures";
 import type { RepoInfo_Serialize } from "../bindings";
 import { mockApi } from "../shell/mockApi";
@@ -76,7 +76,7 @@ describe("Repos view", () => {
 
   it("no repos: explains they appear after the first sync", async () => {
     setup([]);
-    expect((await screen.findByTestId("repos-empty")).textContent).toContain("first sync");
+    expect((await screen.findByTestId("repos-empty")).textContent).toContain("after the first sync");
   });
 });
 
@@ -130,5 +130,14 @@ describe("Repos view: failed clones", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Retry failed over SSH" }));
     await waitFor(() => expect(api.cloneRepoSshCalls).toEqual([1, 2]));
     await waitFor(() => expect(screen.queryByTestId("failed-bar")).toBeNull());
+  });
+
+  it("no repos: offers to choose orgs when it can", async () => {
+    const onPickOrgs = vi.fn();
+    const api = mockApi();
+    api.repos = [];
+    render(Repos, { api, onPickOrgs });
+    await fireEvent.click(await screen.findByRole("button", { name: "Choose orgs" }));
+    expect(onPickOrgs).toHaveBeenCalledTimes(1);
   });
 });
