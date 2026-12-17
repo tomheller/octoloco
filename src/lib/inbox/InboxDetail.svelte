@@ -27,6 +27,7 @@
   import { WORKTREES_KEY, removeMessage, type WorktreesApi } from "../worktree/wiring";
   import type { WorktreeInfo_Serialize } from "../bindings";
   import { openExternal, type OpenUrl } from "../opener";
+  import { claudeLink, loadReviewConfig, openClaude, renderPrompt, type OpenClaude } from "../claude/review";
   import Kbd from "../ui/Kbd.svelte";
   import Icon from "../shell/Icon.svelte";
 
@@ -45,6 +46,7 @@
     refreshInbox = async () => {},
     now = Date.now(),
     open = openExternal,
+    openInClaude = openClaude,
     siblings = [],
     onselectpr = () => {},
     onback = () => {},
@@ -58,11 +60,13 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
-    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder">>;
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos">>;
     refreshInbox?: () => Promise<void>;
     now?: number;
     /** Opens a URL in the default browser (the opener; tests pass a double). */
     open?: OpenUrl;
+    /** Hands a claude://code/new link to the OS (Claude desktop). */
+    openInClaude?: OpenClaude;
     /** Other PRs the inbox lists; their cached summaries find this PR's stack parent and children (U22). */
     siblings?: InboxRow[];
     /** Called with a stack PR's node id; the inbox selects and opens it. */
@@ -100,6 +104,36 @@
     if (next === null) return;
     e.preventDefault();
     tab = tabs[(next + tabs.length) % tabs.length].id;
+  }
+
+  // Claude desktop hand-off: the repo's checkout, when it is cloned, becomes the session folder.
+  let checkout = $state<string | null>(null);
+  let claudeFailed = $state(false);
+  $effect(() => {
+    const repo = row?.repo_full_name.toLowerCase() ?? null;
+    checkout = null;
+    claudeFailed = false;
+    if (repo === null) return;
+    let live = true;
+    Promise.resolve(actionsApi.listRepos?.())
+      .then((r) => {
+        if (live && r && "ok" in r) checkout = r.ok.find((x) => x.full_name.toLowerCase() === repo)?.local_path ?? null;
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  });
+  async function openClaudeSession() {
+    if (!row) return;
+    const url = detail?.summary.url ?? row.url;
+    const prompt = renderPrompt(loadReviewConfig(), {
+      url,
+      repo: row.repo_full_name,
+      number: row.number,
+      title: detail?.summary.title ?? row.title,
+    });
+    claudeFailed = !(await openInClaude(claudeLink(prompt, checkout)));
   }
 
   // U29: a merged or closed PR with a recorded worktree offers a cleanup.
@@ -353,6 +387,15 @@
               {:else}
                 <p><Icon name="worktree" size={13} /> No worktree yet <span class="hint">press <Kbd keys="w" /></span></p>
               {/if}
+              <div class="claude" data-testid="claude-hand-off">
+                <button type="button" class="btn" data-testid="open-in-claude" onclick={() => void openClaudeSession()}>
+                  <Icon name="bot" size={14} /> Open in Claude
+                </button>
+                <p class="hint small" data-testid="claude-folder">
+                  {#if checkout}Session folder: <span class="mono">{checkout}</span>{:else}No checkout of this repo: opens without a folder.{/if}
+                </p>
+                {#if claudeFailed}<p class="msg err" role="alert">Could not open Claude. Is the desktop app installed?</p>{/if}
+              </div>
             </div>
           </section>
         </div>
@@ -504,6 +547,10 @@
   }
   .local .mono { font: var(--t-mono); }
   .local .hint { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--muted); }
+  .claude { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border); }
+  .claude .btn { display: inline-flex; align-items: center; gap: var(--s-2); }
+  .claude .small { margin: 0; font: var(--t-chip); }
+  .claude .msg.err { margin: 0; color: var(--fail-fg); font: var(--t-chip); }
   .note {
     margin: 0 0 var(--s-4);
     font: var(--t-body);

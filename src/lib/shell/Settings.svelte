@@ -10,6 +10,7 @@
   import Accounts from "./Accounts.svelte";
   import Select from "../ui/Select.svelte";
   import NotifySettings from "./NotifySettings.svelte";
+  import ClaudeSettings from "./ClaudeSettings.svelte";
   import UpdateSettings from "../updates/UpdateSettings.svelte";
   import type { Updater } from "../updates/updater";
   import { ACCENT_PRESETS, DEFAULT_ACCENT, loadAccent, setAccent } from "../accent";
@@ -151,6 +152,7 @@
   const SECTIONS: ReadonlyArray<[string, string]> = [
     ["settings-appearance", "Appearance"],
     ["settings-notify", "Notifications"],
+    ["settings-claude", "Claude Code review"],
     ["settings-general", "Sync & commands"],
     ["settings-accounts", "GitHub accounts"],
     ["settings-github", "GitHub status"],
@@ -283,6 +285,11 @@
           {/if}
         </div>
         <NotifySettings />
+      </section>
+
+      <section class="card" id="settings-claude" aria-labelledby="h-claude">
+        <div class="card-h"><h2 id="h-claude">Claude Code review</h2><p class="sub">What "Open in Claude" starts a session with. Each change is stored as you make it.</p></div>
+        <ClaudeSettings />
       </section>
 
       <form class="card" id="settings-general" aria-labelledby="h-general" onsubmit={onSave}>

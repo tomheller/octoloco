@@ -139,3 +139,42 @@ describe("close button", () => {
     expect(onback).toHaveBeenCalledOnce();
   });
 });
+
+describe("Open in Claude", () => {
+  async function setup(local_path: string | null) {
+    const openInClaude = vi.fn(async (_url: string) => true);
+    const listRepos = vi.fn(async () => ({
+      ok: [{ repo_id: 1, org: "acme", name: "api", full_name: "acme/api", default_branch: "main", is_archived: false, local_path, clone_target: "/x", open_prs: 1 }],
+    }));
+    const row = inboxRow({ node_id: "PR_C", repo_full_name: "acme/api", number: 42, url: "https://github.com/acme/api/pull/42" });
+    render(InboxDetail, {
+      row,
+      load: vi.fn(async () => ({ ok: prDetail({ summary: prSummary({ node_id: "PR_C", repo_full_name: "acme/api", number: 42, url: row.url }) }) })),
+      actionsApi: { ...mockApi(), listRepos } as never,
+      openInClaude,
+    });
+    await waitFor(() => expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded"));
+    return openInClaude;
+  }
+
+  it("with a checkout, the link carries its folder and the /code-review prompt", async () => {
+    localStorage.clear();
+    const openInClaude = await setup("/home/me/code/acme/api");
+    await waitFor(() => expect(screen.getByTestId("claude-folder").textContent).toContain("/home/me/code/acme/api"));
+    await fireEvent.click(screen.getByTestId("open-in-claude"));
+    const url = new URL(openInClaude.mock.calls[0][0]);
+    expect(url.protocol).toBe("claude:");
+    expect(url.searchParams.get("folder")).toBe("/home/me/code/acme/api");
+    expect(url.searchParams.get("q")).toBe("/code-review https://github.com/acme/api/pull/42");
+  });
+
+  it("without a checkout, the button still shows and the link has no folder", async () => {
+    localStorage.clear();
+    const openInClaude = await setup(null);
+    expect(screen.getByTestId("claude-folder").textContent).toContain("opens without a folder");
+    await fireEvent.click(screen.getByTestId("open-in-claude"));
+    const url = new URL(openInClaude.mock.calls[0][0]);
+    expect(url.searchParams.has("folder")).toBe(false);
+    expect(url.searchParams.get("q")).toBe("/code-review https://github.com/acme/api/pull/42");
+  });
+});
