@@ -85,4 +85,13 @@ describe("ReviewSession", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  it("Select all picks every Needs-me PR, Clear empties it, and the count follows", async () => {
+    setup();
+    expect(screen.getByTestId("session-picked").textContent).toBe("0 of 3 selected");
+    await click("Select all");
+    expect(screen.getByTestId("session-picked").textContent).toBe("3 of 3 selected");
+    await click("Clear");
+    expect(screen.getByTestId("session-picked").textContent).toBe("0 of 3 selected");
+  });
 });

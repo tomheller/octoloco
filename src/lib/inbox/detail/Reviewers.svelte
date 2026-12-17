@@ -19,7 +19,7 @@
       {#each rows as r (r.login)}
         <li class="reviewer" data-testid="reviewer" data-login={r.login} data-kind={r.kind} data-state={r.state}>
           <Avatar actor={{ kind: r.kind, login: r.login }} size={22} />
-          <span class="login">{r.login}</span>
+          <span class="login" title={r.login}>{r.login}</span>
           <span class="kind" data-testid="reviewer-kind">{KIND_LABEL[r.kind]}</span>
           <span class="state st-{r.state.toLowerCase()}" data-testid="reviewer-state">{reviewStateLabel(r.state)}</span>
         </li>
@@ -31,10 +31,11 @@
 </DetailSection>
 
 <style>
-  .reviewers { margin: 0; padding: 0; list-style: none; }
-  .reviewer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--border); font: var(--t-body); }
+  /* Hundreds of reviewers scroll inside the panel instead of stretching the column. */
+  .reviewers { margin: 0; padding: 0; list-style: none; max-height: min(60vh, 560px); overflow-y: auto; scrollbar-width: thin; }
+  .reviewer { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--border); font: var(--t-body); }
   .reviewer:last-child { border-bottom: 0; }
-  .login { min-width: 0; flex: 1 1 8ch; overflow-wrap: anywhere; font-weight: 500; }
+  .login { min-width: 0; flex: 1 1 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
   .kind { flex: none; white-space: nowrap; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--r-pill); font: var(--t-chip); color: var(--muted); }
   .state {
     flex: none;

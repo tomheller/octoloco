@@ -909,13 +909,19 @@
     cursor: pointer;
   }
   .close-btn {
-    margin: var(--s-3) 0 0;
+    flex: none;
+    align-self: flex-start;
+    margin: 0 0 var(--s-3);
   }
   .session {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    overflow: hidden;
   }
+  .session > :global(.review-session) { flex: 1 1 auto; height: auto; }
   .banner {
     display: flex;
     gap: var(--s-2);
