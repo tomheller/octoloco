@@ -163,6 +163,16 @@ describe("U35 settings Test button", () => {
     testCommand.mockReset();
   });
 
+  it("is off while the editor field holds an edit that is not saved yet", async () => {
+    await loaded();
+    const btn = screen.getByRole("button", { name: "Test editor" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    await fireEvent.input(screen.getByLabelText("Editor"), { target: { value: "other-editor" } });
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toBe("Save to test this command");
+    expect(testCommand).not.toHaveBeenCalled();
+  });
+
   it("runs the saved editor command and shows its exit status", async () => {
     testCommand.mockResolvedValue(0);
     await loaded();

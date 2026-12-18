@@ -70,6 +70,10 @@
   let mutedBots = $state("");
   let editor = $state("");
   let terminal = $state("");
+  // What the database holds: the Test button runs the saved command, so it is
+  // only offered while the field matches it.
+  let savedEditor = $state("");
+  let savedTerminal = $state("");
   // N21: opt-in native notifications; off until the stored value says on.
   let notifications = $state(false);
   let notificationsError = $state(false);
@@ -145,6 +149,8 @@
     mutedBots = s.muted_bots.join("\n");
     editor = s.editor;
     terminal = s.terminal;
+    savedEditor = s.editor;
+    savedTerminal = s.terminal;
   }
 
   /** The section in view, for the side nav's highlight. */
@@ -226,6 +232,10 @@
     };
     try {
       const r = await api.setSettings(settings);
+      if ("ok" in r) {
+        savedEditor = editor;
+        savedTerminal = terminal;
+      }
       message =
         "ok" in r
           ? { tone: "ok", text: "Settings saved." }
@@ -324,14 +334,14 @@
           <div class="lab"><label for="s-editor" class="name">Editor</label><p class="help">Opens a worktree. The path is added as the last argument.</p></div>
           <div class="ctl wide cmd">
             <input id="s-editor" class="txt mono" type="text" bind:value={editor} disabled={!loaded} />
-            <button type="button" class="btn" aria-label="Test editor" disabled={!loaded || testing} onclick={() => onTest("Editor")}>Test</button>
+            <button type="button" class="btn" aria-label="Test editor" title={editor !== savedEditor ? "Save to test this command" : undefined} disabled={!loaded || testing || editor !== savedEditor} onclick={() => onTest("Editor")}>Test</button>
           </div>
         </div>
         <div class="srow stack">
           <div class="lab"><label for="s-terminal" class="name">Terminal</label><p class="help">Opens a terminal in a worktree.</p></div>
           <div class="ctl wide cmd">
             <input id="s-terminal" class="txt mono" type="text" bind:value={terminal} disabled={!loaded} />
-            <button type="button" class="btn" aria-label="Test terminal" disabled={!loaded || testing} onclick={() => onTest("Terminal")}>Test</button>
+            <button type="button" class="btn" aria-label="Test terminal" title={terminal !== savedTerminal ? "Save to test this command" : undefined} disabled={!loaded || testing || terminal !== savedTerminal} onclick={() => onTest("Terminal")}>Test</button>
           </div>
         </div>
         {#if testStatus}
