@@ -217,12 +217,13 @@ describe("U5 clause 2 (#65): help overlay from the keymap table", () => {
   it("clause 2: adding a binding to the table adds a help row (no separate list)", () => {
     const extra: Binding = { id: "go.waiting", keys: [{ key: "g" }, { key: "w" }], description: "Go to waiting" };
     const table = [...KEYMAP, extra];
-    render(KeymapHelp, { rows: helpRows(table, "other") });
+    const help = render(KeymapHelp, { rows: helpRows(table, "other") });
     const items = rowsIn();
     expect(items).toHaveLength(KEYMAP.length + 1);
     expect(items.at(-1)!.dataset.binding).toBe("go.waiting");
     expect(items.at(-1)!.textContent).toContain("Go to waiting");
-    // The same table drives dispatch: the new binding fires.
+    // The same table drives dispatch: the new binding fires (once the modal help is gone).
+    help.unmount();
     vi.useFakeTimers();
     const { spies } = mk("other", table);
     press(document.body, "g");
@@ -540,5 +541,22 @@ describe("U5 clause 3 (#70): help overlay keyboard and focus", () => {
     expect(onclose).not.toHaveBeenCalled();
     add.mockRestore();
     remove.mockRestore();
+  });
+});
+
+
+describe("modal dialogs own the keyboard", () => {
+  it("no binding fires while an aria-modal dialog is open, and again once it closes", () => {
+    const { fired } = mk("other");
+    const dlg = document.createElement("div");
+    dlg.setAttribute("role", "dialog");
+    dlg.setAttribute("aria-modal", "true");
+    document.body.append(dlg);
+    press(dlg, "j");
+    press(document.body, "k");
+    expect(fired()).toEqual([]);
+    dlg.remove();
+    press(document.body, "j");
+    expect(fired()).toEqual(["list.next"]);
   });
 });
