@@ -4,7 +4,9 @@ import {
   DEFAULT_TEMPLATE,
   claudeLink,
   isClaudeLink,
+  formatRepoPrompts,
   loadReviewConfig,
+  parseRepoPrompts,
   renderPrompt,
   saveReviewConfig,
 } from "./review";
@@ -57,5 +59,23 @@ describe("claude review link", () => {
     expect(loadReviewConfig()).toEqual(DEFAULT_CONFIG);
     localStorage.setItem("octoloco.claudeReview", JSON.stringify({ mode: "x", template: "" }));
     expect(loadReviewConfig()).toEqual(DEFAULT_CONFIG);
+  });
+});
+
+describe("per-repo review prompts", () => {
+  const vars = { url: "https://github.com/acme/api/pull/4", repo: "acme/api", number: 4, title: "T" };
+  it("a repo's prompt wins over the built-in and custom prompts, other repos keep theirs", () => {
+    const config = { mode: "builtin" as const, template: "x {url}", repos: { "acme/api": "Check migrations in {url}" } };
+    expect(renderPrompt(config, vars)).toBe("Check migrations in https://github.com/acme/api/pull/4");
+    expect(renderPrompt(config, { ...vars, repo: "acme/web" })).toBe("/code-review https://github.com/acme/api/pull/4");
+  });
+  it("parses owner/name lines and drops the rest", () => {
+    expect(parseRepoPrompts("acme/api: Look at {url}\nnonsense\nbad key: x\nacme/web:   ")).toEqual({ "acme/api": "Look at {url}" });
+    expect(parseRepoPrompts("")).toBeUndefined();
+    expect(formatRepoPrompts({ "acme/api": "Hi" })).toBe("acme/api: Hi");
+  });
+  it("round-trips through storage", () => {
+    saveReviewConfig({ mode: "builtin", template: "x", repos: { "acme/api": "Hi" } });
+    expect(loadReviewConfig().repos).toEqual({ "acme/api": "Hi" });
   });
 });
