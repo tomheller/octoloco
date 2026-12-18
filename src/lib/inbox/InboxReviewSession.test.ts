@@ -41,6 +41,16 @@ describe("Inbox review session entry", () => {
     expect(screen.queryByRole("button", { name: "Review session" })).toBeNull();
   });
 
+  it("the picker leaves out PRs of muted repos", async () => {
+    const m = inboxRow({ node_id: "PR_M", number: 15, title: "Muted one", repo_full_name: "muted/repo" });
+    const loadDetail = vi.fn(async () => ({ ok: prDetail() }));
+    render(Inbox, { inbox: state([A, m]), muted: ["muted/repo"], now: NOW, viewportHeight: 600, loadDetail });
+    await click("Review session");
+    const section = screen.getByLabelText("Review session");
+    expect(within(section).getByLabelText(/Alpha/)).toBeTruthy();
+    expect(within(section).queryByLabelText(/Muted one/)).toBeNull();
+  });
+
   it("the picker lists only Needs-me PRs", async () => {
     setup(state([A, B], [W]));
     await click("Review session");

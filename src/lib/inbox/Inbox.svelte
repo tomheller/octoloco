@@ -313,8 +313,8 @@
     for (const r of rowByKey.values()) if (r.node_id === openedId) return r;
     return openedSnapshot;
   });
-  /** Needs-me rows the screen already loaded; the only input to a session. */
-  const needsMe = $derived(inbox.data?.rows.NeedsMe ?? []);
+  /** Needs-me rows the screen already loaded, muted repos left out; the only input to a session. */
+  const needsMe = $derived(inboxWithoutMuted(inbox.data?.rows.NeedsMe ?? [], muted, (r) => r.repo_full_name));
   /** Waiting rows grouped by reason, for the collapsed Waiting header. */
   const waitingSummary = $derived.by(() => {
     const m = new Map<string, number>();
