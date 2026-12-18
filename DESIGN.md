@@ -75,7 +75,7 @@ Needs me ──s──▶ Snoozed ──time reached OR human activity aimed at 
 | – | Interaction notes | `Interactions` |
 
 Every artboard takes a `dark` prop (a Tweak); `MainDark` imports `Main` with it on. `Main` is a working prototype: rows select, tabs switch.
-`Components`, `Tokens` and `Interactions` still show the previous look and are due a refresh; `design/tokens.css` is the source of truth.
+`Components`, `Tokens` and `Interactions` are refreshed to the same look; `design/tokens.css` is the source of truth.
 
 ### Inbox anatomy
 Title bar (search `/`, Commands `⌘K`, sync status, account) · labelled sidebar 216px

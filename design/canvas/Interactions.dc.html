@@ -8,38 +8,38 @@
 <body>
 <x-dc>
 <helmet>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;family=Instrument+Serif&amp;display=swap">
 <style>body{margin:0}</style>
 </helmet>
-<div style="width: 100%; min-height: 1400px; box-sizing: border-box; padding: 40px 48px; background: #F7F7F5; color: #1A1C1F; font-family: Inter, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; gap: 28px">
-<div style="display: flex; flex-direction: column; gap: 6px"><h1 style="margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.02em">Interaction notes</h1><span style="color: #5D626B">All state is local (SQLite). Nothing here writes to GitHub.</span></div>
+<div style="width: 100%; min-height: 1400px; box-sizing: border-box; padding: 40px 48px; background: #F6F5F1; color: #17161B; font-family: Geist, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 6px"><h1 style="margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.02em">Interaction notes</h1><span style="color: #66636D">All state is local (SQLite). Nothing here writes to GitHub.</span></div>
 
-<section aria-label="Item lifecycle" style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E4E0; display: flex; flex-direction: column; gap: 16px">
+<section aria-label="Item lifecycle" style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E6E3DB; display: flex; flex-direction: column; gap: 16px">
 <h2 style="margin: 0; font-size: 15px; font-weight: 650">Item lifecycle</h2>
 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
 <span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #F2EEE4; color: #6A5629; font-weight: 600">Waiting</span>
-<span style="font-size: 12px; color: #5D626B">— ball moves to you →</span>
+<span style="font-size: 12px; color: #66636D">— ball moves to you →</span>
 <span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me</span>
-<span style="font-size: 12px; color: #5D626B">— e →</span>
-<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid #D3D3CD; color: #42464E; font-weight: 600">Done</span>
-<span style="font-size: 12px; color: #5D626B">— relevant new activity →</span>
-<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px dashed #4F46E5; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me · back</span>
+<span style="font-size: 12px; color: #66636D">— e →</span>
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid #D2CEC4; color: #45434D; font-weight: 600">Done</span>
+<span style="font-size: 12px; color: #66636D">— relevant new activity →</span>
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px dashed #3D3DE8; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me · back</span>
 </div>
 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
 <span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me</span>
-<span style="font-size: 12px; color: #5D626B">— s →</span>
-<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid #D3D3CD; color: #42464E; font-weight: 600">Snoozed</span>
-<span style="font-size: 12px; color: #5D626B">— time reached, or human activity aimed at you →</span>
-<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px dashed #4F46E5; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me · back</span>
-<span style="font-size: 12px; color: #5D626B">· Pinned is orthogonal: a pin keeps the PR visible in any state.</span>
+<span style="font-size: 12px; color: #66636D">— s →</span>
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px solid #D2CEC4; color: #45434D; font-weight: 600">Snoozed</span>
+<span style="font-size: 12px; color: #66636D">— time reached, or human activity aimed at you →</span>
+<span style="height: 32px; display: inline-flex; align-items: center; padding: 0 12px; border-radius: 8px; border: 1px dashed #3D3DE8; background: #ECEBFF; color: #3A33B5; font-weight: 600">Needs me · back</span>
+<span style="font-size: 12px; color: #66636D">· Pinned is orthogonal: a pin keeps the PR visible in any state.</span>
 </div>
 </section>
 
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
 <sc-for list="{{cards}}" as="c" hint-placeholder-count="4">
-<section style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E4E0; display: flex; flex-direction: column; gap: 12px">
-<div style="display: flex; align-items: center; gap: 10px"><kbd style="min-width: 26px; height: 26px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; border-radius: 6px; border: 1px solid #D3D3CD; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #42464E">{{c.key}}</kbd><h2 style="margin: 0; font-size: 15px; font-weight: 650">{{c.title}}</h2></div>
-<ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: #42464E; font-size: 13px; line-height: 1.5">
+<section style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E6E3DB; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px"><kbd style="min-width: 26px; height: 26px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; border-radius: 6px; border: 1px solid #D2CEC4; font-family: 'Geist Mono', monospace; font-size: 12px; color: #45434D">{{c.key}}</kbd><h2 style="margin: 0; font-size: 15px; font-weight: 650">{{c.title}}</h2></div>
+<ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: #45434D; font-size: 13px; line-height: 1.5">
 <sc-for list="{{c.steps}}" as="s" hint-placeholder-count="5"><li>{{s}}</li></sc-for>
 </ol>
 </section>
@@ -47,16 +47,16 @@
 </div>
 
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
-<section style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E4E0; display: flex; flex-direction: column; gap: 12px">
+<section style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E6E3DB; display: flex; flex-direction: column; gap: 12px">
 <h2 style="margin: 0; font-size: 15px; font-weight: 650">Keyboard map</h2>
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px">
-<sc-for list="{{keys}}" as="k" hint-placeholder-count="14"><div style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #42464E"><kbd style="min-width: 44px; font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; border: 1px solid #D3D3CD; background: #FFFFFF; text-align: center">{{k.k}}</kbd>{{k.l}}</div></sc-for>
+<sc-for list="{{keys}}" as="k" hint-placeholder-count="14"><div style="display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #45434D"><kbd style="min-width: 44px; font-family: 'Geist Mono', monospace; font-size: 11px; padding: 2px 6px; border-radius: 4px; border: 1px solid #D2CEC4; background: #FFFFFF; text-align: center">{{k.k}}</kbd>{{k.l}}</div></sc-for>
 </div>
-<span style="font-size: 12px; color: #5D626B">Keys are scoped to the focused region; inputs swallow single-letter keys. ? shows this sheet in-app.</span>
+<span style="font-size: 12px; color: #66636D">Keys are scoped to the focused region; inputs swallow single-letter keys. ? shows this sheet in-app.</span>
 </section>
-<section style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E4E4E0; display: flex; flex-direction: column; gap: 12px">
+<section style="padding: 22px 24px; border-radius: 14px; background: #FFFFFF; border: 1px solid #E6E3DB; display: flex; flex-direction: column; gap: 12px">
 <h2 style="margin: 0; font-size: 15px; font-weight: 650">List performance &amp; narrow windows</h2>
-<ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; color: #42464E; font-size: 13px; line-height: 1.5">
+<ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; color: #45434D; font-size: 13px; line-height: 1.5">
 <sc-for list="{{list}}" as="s" hint-placeholder-count="7"><li>{{s}}</li></sc-for>
 </ul>
 </section>
