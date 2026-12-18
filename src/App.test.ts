@@ -208,6 +208,20 @@ describe("workspace keys wiring: g 1-9 in the app", () => {
     expect(rows().join(" ")).not.toContain("Add billing page");
   });
 
+  it("a workspace that gains a repo shows its PRs once the inbox is shown again", async () => {
+    await withWorkspaces();
+    await keyG("1");
+    await waitFor(() => expect(rows().join(" ")).not.toContain("Add billing page"));
+    apiRef.workspaceReposById![7] = [
+      { repo_id: 1, full_name: "acme/web", muted: false },
+      { repo_id: 2, full_name: "acme/api", muted: false },
+    ];
+    await fireEvent.click(screen.getByRole("button", { name: /Workspaces/ }));
+    await screen.findByRole("heading", { name: "Workspaces" });
+    await keyG("i");
+    await waitFor(() => expect(rows().join(" ")).toContain("Add billing page"));
+  });
+
   it("g 2 selects the second workspace", async () => {
     await withWorkspaces();
     await keyG("2");
