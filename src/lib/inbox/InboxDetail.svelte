@@ -169,15 +169,19 @@
     if (ids.length === 0) return;
     let live = true;
     (async () => {
-      const found: PrSummary[] = [];
-      for (const id of ids) {
-        try {
-          const r = await load(id);
-          if ("ok" in r && r.ok?.summary?.node_id === id) found.push(r.ok.summary);
-        } catch {
-          // a missing cache entry just leaves that PR out of the stack
-        }
-      }
+      // All at once: one slow or missing cache entry no longer holds up the rest.
+      const results = await Promise.all(
+        ids.map(async (id): Promise<PrSummary | null> => {
+          try {
+            const r = await load(id);
+            return "ok" in r && r.ok?.summary?.node_id === id ? (r.ok.summary as PrSummary) : null;
+          } catch {
+            // a missing cache entry just leaves that PR out of the stack
+            return null;
+          }
+        }),
+      );
+      const found = results.filter((s): s is PrSummary => s !== null);
       if (live) cachedSiblings = found;
     })();
     return () => {
