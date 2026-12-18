@@ -195,18 +195,28 @@
     }
   }
 
+  // The stored detail is read again when a sync updates the open PR (new
+  // remote update time or head), keeping what is shown until the answer lands.
+  const freshness = $derived(row ? `${row.remote_updated_at}|${row.head_sha ?? ""}` : "");
+  let detailFor: string | null = null;
   $effect(() => {
     const id = prId;
-    detail = null;
-    failure = null;
+    void freshness;
+    if (detailFor !== id) {
+      detail = null;
+      failure = null;
+    }
+    detailFor = id;
     if (id === null) return;
     let live = true;
     (async () => {
       try {
         const r = await load(id);
         if (!live) return;
-        if ("ok" in r && r.ok?.summary?.node_id === id) detail = r.ok;
-        else failure = "error" in r ? r.error : "NotFound";
+        if ("ok" in r && r.ok?.summary?.node_id === id) {
+          detail = r.ok;
+          failure = null;
+        } else failure = "error" in r ? r.error : "NotFound";
       } catch {
         if (live) failure = "Unknown";
       }
