@@ -49,7 +49,7 @@ describe("accent css and storage", () => {
   });
 
   it("the built-in indigo adds nothing", () => {
-    applyAccent("#4F46E5");
+    applyAccent("#3D3DE8");
     expect(document.getElementById("octoloco-accent")).toBeNull();
   });
 

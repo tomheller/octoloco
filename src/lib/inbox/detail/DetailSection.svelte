@@ -13,22 +13,16 @@
 </section>
 
 <style>
-  /* A card: a heading strip over the body. Every tab's sections share it. */
+  /* Flat: a quiet label over the body, no card. Every tab's sections share it. */
   .section {
-    margin: 0 0 var(--s-4);
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    background: var(--surface);
-    overflow: hidden;
+    margin: 0 0 var(--s-7);
   }
   h3 {
-    margin: 0;
-    padding: var(--s-3) var(--s-4);
-    border-bottom: 1px solid var(--border);
-    font: var(--t-heading);
-    color: var(--text);
+    margin: 0 0 var(--s-3);
+    font: var(--t-chip);
+    font-weight: 500;
+    color: var(--muted);
   }
-  .sbody { padding: var(--s-4); }
-  .compact h3 { padding: var(--s-2) var(--s-4); font-size: 13.5px; }
-  .compact .sbody { padding: var(--s-3) var(--s-4); }
+  .compact { margin-bottom: var(--s-5); }
+  .compact h3 { margin-bottom: var(--s-2); }
 </style>

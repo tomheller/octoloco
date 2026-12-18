@@ -139,7 +139,7 @@
     top: 14%;
     left: 50%;
     transform: translateX(-50%);
-    width: min(520px, calc(100vw - 32px));
+    width: min(580px, calc(100vw - 32px));
     max-height: 80vh;
     overflow-y: auto;
     background: var(--surface);

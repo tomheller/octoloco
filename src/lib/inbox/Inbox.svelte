@@ -101,7 +101,7 @@
   }
 
   const KEY_HINTS: [string, string][] = [["j k", "move"], ["↵", "open"], ["e", "done"], ["s", "snooze"], ["p", "pin"], ["o", "browser"], ["w", "worktree"], ["⌘K", "commands"], ["?", "help"]];
-  const ROW_H = 52;
+  const ROW_H = 60;
   const HEADER_H = 34;
   const EMPTY_H = 280;
   const FALLBACK_VIEWPORT = 600;
@@ -620,18 +620,6 @@
     {@const diff = diffParts(r.additions, r.deletions)}
     {@const fresh = newEventsLabel(r.new_events_since_viewed)}
     <div class="row" class:selected={_st.selected} data-testid="inbox-row" data-bucket={item.bucket} data-id={r.node_id}>
-      <span
-        class="chip"
-        data-testid="reason-chip"
-        data-reason={chip.code}
-        data-icon={chip.icon}
-        title={chip.explanation}
-        style:background="var({chip.bgToken})"
-        style:color="var({chip.fgToken})"
-      >
-        <Icon name={chip.icon} size={13} />
-        <span>{chip.label}</span>
-      </span>
       <span class="who">
         <Avatar actor={actorFromLogin(r.author_login)} size={24} />
         <span class="main">
@@ -642,6 +630,18 @@
             {/if}
           </span>
           <span class="sub">
+            <span
+              class="chip"
+              data-testid="reason-chip"
+              data-reason={chip.code}
+              data-icon={chip.icon}
+              title={chip.explanation}
+              style:background="var({chip.bgToken})"
+              style:color="var({chip.fgToken})"
+            >
+              <Icon name={chip.icon} size={13} />
+              <span>{chip.label}</span>
+            </span>
             <span data-testid="row-ref">{r.repo_full_name}#{r.number}</span>
             {#if multiAccount}
               <span class="acct" data-testid="row-account" title="GitHub account">{accountOf(r.repo_full_name.split("/")[0]) ?? "?"}</span>
@@ -722,16 +722,9 @@
     padding: 18px var(--s-3) 0;
   }
   .split .row {
-    grid-template-columns: 26px minmax(0, 1fr) auto;
     gap: var(--s-2);
-    padding: 0 var(--s-2);
+    padding: 0 var(--s-3);
   }
-  .split .chip {
-    padding: var(--s-1);
-    justify-self: center;
-  }
-  .split .chip span,
-  .split .why,
   .split .rv-text,
   .split .add,
   .split .del,
@@ -896,7 +889,7 @@
   }
   .headline .count {
     font: var(--t-count);
-    letter-spacing: -0.03em;
+    letter-spacing: -0.02em;
     color: var(--text);
   }
   .review-btn,
@@ -1058,11 +1051,11 @@
   .row {
     height: 100%;
     display: grid;
-    grid-template-columns: 172px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--s-3);
     padding: 0 var(--s-3);
-    border-radius: var(--r-md);
+    border-radius: var(--r-lg);
   }
   .row {
     cursor: pointer;
@@ -1071,8 +1064,8 @@
     background: var(--hover);
   }
   .row.selected {
-    background: var(--sel);
-    box-shadow: inset 0 0 0 1px var(--needs);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1.5px var(--needs), var(--shadow-pop);
   }
   .who {
     min-width: 0;
@@ -1116,9 +1109,12 @@
     display: inline-flex;
     align-items: center;
     gap: var(--s-1);
-    padding: var(--s-1) var(--s-2);
+    flex: none;
+    height: 22px;
+    padding: 0 var(--s-2) 0 var(--s-1_5);
     border-radius: var(--r-sm);
     font: var(--t-chip);
+    font-weight: 500;
     white-space: nowrap;
   }
   .main {
@@ -1163,6 +1159,7 @@
   /* Repo and author may be very long: they give way (with an ellipsis) before the
      reason text does, and never push the age and CI glyphs out of the row. */
   .sub { overflow: hidden; }
+  .sub { align-items: center; }
   .sub > :not(.why) {
     flex: 0 1 auto;
     min-width: 0;
@@ -1171,7 +1168,8 @@
   }
   .sub > [data-testid="row-ref"] { flex-shrink: 1; }
   .sub > [data-testid="row-author"] { flex-shrink: 4; }
-  .sub > .why { flex: 1 1 0; min-width: 0; }
+  /* One loud thing per row: the chip says why; the longer explanation lives in its tooltip and the detail. */
+  .sub > .why { display: none; }
   .sub > span[aria-hidden="true"] { flex: none; }
   .meta {
     display: flex;
@@ -1230,16 +1228,7 @@
       overflow-x: hidden;
     }
     .row {
-      grid-template-columns: 112px minmax(0, 1fr) auto;
       gap: var(--s-2);
-    }
-    .chip {
-      max-width: 112px;
-      overflow: hidden;
-    }
-    .chip span {
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
     .add,
     .del {

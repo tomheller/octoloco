@@ -407,41 +407,39 @@
 <style>
   .settings { height: 100%; overflow: auto; font: var(--t-body); color: var(--text); }
   .top { padding: var(--s-5) var(--s-7) var(--s-4); }
-  h1 { font: var(--t-title); margin: 0; }
+  h1 { font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; margin: 0; }
   .lede { margin: var(--s-1) 0 0; color: var(--muted); }
   .layout { display: grid; grid-template-columns: 188px minmax(0, 760px); gap: var(--s-7); padding: 0 var(--s-7) var(--s-10); }
   .snav { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: var(--s-0_5); }
   .snav a {
     padding: var(--s-1_5) var(--s-3);
     border-radius: var(--r-md);
-    border-left: 2px solid transparent;
     color: var(--text-2);
     text-decoration: none;
     font-weight: 500;
   }
   .snav a:hover { background: var(--hover); color: var(--text); }
-  .snav a.on { color: var(--text); background: var(--hover); border-left-color: var(--needs); font-weight: 600; }
-  .content { display: flex; flex-direction: column; gap: var(--s-5); min-width: 0; }
+  .snav a.on { color: var(--text); background: var(--surface); box-shadow: 0 0 0 1px var(--border); font-weight: 500; }
+  .content { display: flex; flex-direction: column; gap: var(--s-7); min-width: 0; }
 
   /* Shared by this screen's cards, including Accounts and NotifySettings. */
-  .settings :global(.card) { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
-  .settings :global(.card-h) { padding: var(--s-4) var(--s-5) var(--s-3); border-bottom: 1px solid var(--border); }
-  .settings :global(.card-h h2) { font: var(--t-heading); margin: 0; }
+  .settings :global(.card) { background: transparent; }
+  .settings :global(.card-h) { padding: 0 0 var(--s-2); }
+  .settings :global(.card-h h2) { font: var(--t-heading); font-size: 16px; margin: 0; }
   .settings :global(.card-h .sub) { margin: var(--s-0_5) 0 0; color: var(--muted); font-size: 12.5px; }
-  .settings :global(.card-f) { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); padding: var(--s-3) var(--s-5); background: var(--hover); border-top: 1px solid var(--border); }
+  .settings :global(.card-f) { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--border); }
   .settings :global(.srow) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--s-2) var(--s-5);
-    padding: var(--s-3) var(--s-5);
-    border-bottom: 1px solid var(--border);
+    padding: var(--s-4) 0;
+    border-top: 1px solid var(--border);
   }
-  .settings :global(.srow:last-child) { border-bottom: 0; }
   .settings :global(.srow.stack) { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .settings :global(.srow .wide) { grid-column: 1 / -1; }
   .settings :global(.lab) { min-width: 0; }
-  .settings :global(.name) { display: block; font-weight: 600; color: var(--text); }
+  .settings :global(.name) { display: block; font-weight: 500; color: var(--text); }
   .settings :global(.help) { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
   .settings :global(.ctl) { display: flex; align-items: center; gap: var(--s-2); }
   .settings :global(.ctl.wide) { width: 100%; }
@@ -497,7 +495,7 @@
   .state { padding: 2px 10px; border-radius: var(--r-pill); font: var(--t-chip); font-weight: 600; white-space: nowrap; }
   .state.ok { background: var(--ok-bg); color: var(--ok-fg); }
   .state.bad { background: var(--fail-bg); color: var(--fail-fg); }
-  .rates { padding: var(--s-2) var(--s-5) var(--s-4); }
+  .rates { padding: var(--s-2) 0 var(--s-4); }
   h3 { font: var(--t-label); text-transform: uppercase; letter-spacing: 0.06em; margin: var(--s-2) 0 var(--s-2); color: var(--muted); }
   table { border-collapse: collapse; width: 100%; font: var(--t-mono); }
   th, td { text-align: left; padding: var(--s-1_5) var(--s-3) var(--s-1_5) 0; border-bottom: 1px solid var(--border); font-weight: 400; }

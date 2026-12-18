@@ -7,8 +7,8 @@
 export const ACCENT_KEY = "octoloco.accent";
 
 /** Neutral surfaces the derived text must stay readable on (tokens.css). */
-const SURFACE = { light: "#FFFFFF", dark: "#181B1F" } as const;
-const BG = { light: "#F7F7F5", dark: "#121417" } as const;
+const SURFACE = { light: "#FFFFFF", dark: "#17171B" } as const;
+const BG = { light: "#F6F5F1", dark: "#0F0F12" } as const;
 
 type Lch = { l: number; c: number; h: number };
 
@@ -100,7 +100,7 @@ export interface AccentTokens {
 
 /** The accent tokens for a picked colour, for the light and the dark theme. */
 export function deriveAccent(hex: string): { light: AccentTokens; dark: AccentTokens } {
-  const { l, c, h } = toLch(isHex(hex) ? hex : "#4F46E5");
+  const { l, c, h } = toLch(isHex(hex) ? hex : "#3D3DE8");
   // Greys carry no hue; keep them neutral rather than tinting by noise.
   const chroma = c < 0.02 ? 0 : c;
 
@@ -147,7 +147,7 @@ export function accentCss(hex: string): string {
 }
 
 export const ACCENT_PRESETS: ReadonlyArray<{ name: string; hex: string }> = [
-  { name: "Indigo", hex: "#4F46E5" },
+  { name: "Ultramarine", hex: "#3D3DE8" },
   { name: "Blue", hex: "#2563EB" },
   { name: "Teal", hex: "#0F766E" },
   { name: "Green", hex: "#15803D" },

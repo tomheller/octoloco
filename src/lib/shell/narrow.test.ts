@@ -39,8 +39,9 @@ describe("U40: 900 px window", () => {
     expect(list).toBeGreaterThan(0);
     // pane padding is var(--s-4) each side; row padding var(--s-3) each side.
     const content = list - 2 * token("--s-4") - 2 * token("--s-3");
-    const chip = Number(/grid-template-columns:\s*(\d+)px/.exec(rule(block, ".row"))?.[1]);
-    const gaps = 2 * token("--s-2");
+    // The reason chip sits under the title now, so the row has no fixed chip column.
+    const chip = 0;
+    const gaps = token("--s-2");
     const metaBudget = 110; // CI glyph, review glyph and age, with the diff size hidden
     expect(block).toMatch(/\.add,\s*\.del\s*\{\s*display:\s*none/);
     expect(chip + gaps + metaBudget).toBeLessThan(content);

@@ -7,33 +7,33 @@
 
 :root {
   /* Surfaces & text */
-  --bg: #F7F7F5;          /* app background, list */
+  --bg: #F6F5F1;          /* app background, list */
   --surface: #FFFFFF;     /* detail pane, cards, popovers */
-  --rail: #F0F0ED;        /* title bar, sidebar */
-  --hover: #F2F2EF;
-  --sel: #EEEFFC;         /* selected / keyboard-focused row */
-  --border: #E4E4E0;
-  --border-2: #D3D3CD;    /* inputs, kbd, outlines */
-  --text: #1A1C1F;
-  --text-2: #42464E;      /* secondary, >= 7:1 */
-  --muted: #5D626B;       /* meta, >= 4.5:1 on --bg */
+  --rail: #EFEDE7;        /* title bar, sidebar */
+  --hover: #ECE9E2;
+  --sel: #EBEBFF;         /* selected / keyboard-focused row */
+  --border: #E6E3DB;
+  --border-2: #D2CEC4;    /* inputs, kbd, outlines */
+  --text: #17161B;
+  --text-2: #45434D;      /* secondary, >= 7:1 */
+  --muted: #66636D;       /* meta, >= 4.5:1 on --bg */
   --kbd: #FFFFFF;
-  --off: #C9C9C3;         /* switch track off */
+  --off: #C9C6BD;         /* switch track off */
 
-  --primary: #4F46E5;
+  --primary: #3D3DE8;
   --on-primary: #FFFFFF;
   --danger: #B42318;
-  --inv-bg: #1F2226;      /* toasts */
+  --inv-bg: #1F1E24;      /* toasts */
   --inv-fg: #F3F4F6;
 
   /* Semantic status — always paired with a glyph, never color-only */
-  --needs: #4F46E5;       --needs-bg: #ECEBFF;   --needs-fg: #3A33B5;   /* someone waits on you; focus ring */
-  --attn-bg: #FFEDE0;     --attn-fg: #9A3D0A;    /* your PR needs work */
-  --fail-bg: #FDEBE9;     --fail-fg: #A1221A;    /* blocked: CI failing, conflict */
-  --ok-bg: #E2F2E8;       --ok-fg: #1B6942;      /* ready, passing, approved */
-  --wait-bg: #F2EEE4;     --wait-fg: #6A5629;    /* waiting on others; CI pending */
+  --needs: #3D3DE8;       --needs-bg: #E9E9FF;   --needs-fg: #2E2EB8;   /* someone waits on you; focus ring */
+  --attn-bg: #FFE9D6;     --attn-fg: #8F3A05;    /* your PR needs work */
+  --fail-bg: #FDE4E1;     --fail-fg: #9B1C14;    /* blocked: CI failing, conflict */
+  --ok-bg: #DDF3E4;       --ok-fg: #17613B;      /* ready, passing, approved */
+  --wait-bg: #F1ECDD;     --wait-fg: #66531F;    /* waiting on others; CI pending */
   --pending-bg: var(--wait-bg); --pending-fg: var(--wait-fg);
-  --neutral-bg: #EDEDEA;  --neutral-fg: #42464E; /* behind base, housekeeping */
+  --neutral-bg: #ECEAE4;  --neutral-fg: #45434D; /* behind base, housekeeping */
   --done-bg: var(--neutral-bg); --done-fg: var(--neutral-fg);
   --bot-bg: #EFE9F8;      --bot-fg: #5B3D96;     /* bot actors only */
   --merged-fg: #5B3D96;
@@ -41,15 +41,16 @@
   --av-1: #DCE7F7; --av-2: #F6E0D2; --av-3: #DDF0E3; --av-4: #EEDDF3; --av-5: #F4EAC8; --av-6: #D6EEF0;
 
   /* Elevation */
-  --shadow-pop: 0 1px 2px rgb(16 18 22 / .06), 0 12px 32px rgb(16 18 22 / .12);
-  --shadow-dialog: 0 24px 60px rgb(16 18 22 / .25);
+  --shadow-pop: 0 1px 2px rgb(23 22 27 / .06), 0 8px 24px rgb(23 22 27 / .1);
+  --shadow-dialog: 0 30px 80px rgb(23 22 27 / .3);
   --overlay: rgb(24 26 30 / .32);
 
   /* Type */
-  --font-sans: Inter, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --t-count: 650 46px/1 var(--font-sans);      /* letter-spacing -0.03em */
-  --t-title: 650 21px/1.3 var(--font-sans);    /* -0.015em */
+  --font-sans: Geist, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --t-count: 400 64px/0.9 var(--font-serif);    /* letter-spacing -0.02em */
+  --t-title: 600 24px/1.25 var(--font-sans);   /* -0.02em */
   --t-heading: 650 15px/1.4 var(--font-sans);
   --t-row: 500 13.5px/1.35 var(--font-sans);
   --t-body: 400 13px/1.5 var(--font-sans);
@@ -63,18 +64,18 @@
 
   /* Radii */
   --r-xs: 4px;   /* kbd, tags */
-  --r-sm: 6px;   /* reason chip, small buttons */
-  --r-md: 8px;   /* buttons, inputs, rows */
-  --r-lg: 10px;  /* cards, banners, toast */
-  --r-xl: 12px;  /* popovers */
-  --r-2xl: 14px; /* dialogs, palette */
+  --r-sm: 7px;   /* reason chip, small buttons */
+  --r-md: 10px;  /* buttons, inputs, rows */
+  --r-lg: 12px;  /* cards, banners, toast */
+  --r-xl: 14px;  /* popovers */
+  --r-2xl: 18px; /* dialogs, palette */
   --r-pill: 999px;
 
   /* Layout */
-  --row-h: 52px;
+  --row-h: 60px;
   --row-h-compact: 44px;
   --titlebar-h: 44px;
-  --sidebar-w: 232px;
+  --sidebar-w: 216px;
   --icon-rail-w: 52px;
   --list-w-split: 400px;
   --detail-min-w: 560px;
@@ -91,16 +92,16 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #121417; --surface: #181B1F; --rail: #0E1012; --hover: #1D2125; --sel: #20233F;
-    --border: #262A2F; --border-2: #353A41; --text: #E8EAED; --text-2: #BCC1C8; --muted: #959CA6;
-    --kbd: #22262B; --off: #4A4F57;
-    --primary: #9EA0FF; --on-primary: #11122A; --danger: #C2362B; --inv-bg: #E8EAED; --inv-fg: #15171A;
-    --needs: #9EA0FF; --needs-bg: #25264B; --needs-fg: #C9CAFF;
-    --attn-bg: #3A2312; --attn-fg: #FFB68A;
-    --fail-bg: #3B1815; --fail-fg: #FF9C92;
-    --ok-bg: #132A1E;   --ok-fg: #7DD6A3;
-    --wait-bg: #29251C; --wait-fg: #D9C89F;
-    --neutral-bg: #23272B; --neutral-fg: #C4C9D0;
+    --bg: #0F0F12; --surface: #17171B; --rail: #0B0B0D; --hover: #1D1D22; --sel: #22224A;
+    --border: #26252C; --border-2: #38363F; --text: #F1F0F4; --text-2: #C4C2CC; --muted: #9C99A6;
+    --kbd: #212026; --off: #4A4852;
+    --primary: #A3A3FF; --on-primary: #12122E; --danger: #C2362B; --inv-bg: #F1F0F4; --inv-fg: #17161B;
+    --needs: #A3A3FF; --needs-bg: #26264D; --needs-fg: #CFCFFF;
+    --attn-bg: #3A2412; --attn-fg: #FFBE94;
+    --fail-bg: #3C1714; --fail-fg: #FFA89F;
+    --ok-bg: #12301F;   --ok-fg: #86DBA9;
+    --wait-bg: #2B261A; --wait-fg: #DFCFA4;
+    --neutral-bg: #24232A; --neutral-fg: #C9C7D1;
     --bot-bg: #2A2238;  --bot-fg: #CBB3F7; --merged-fg: #CBB3F7;
     --av-1: #2B3B55; --av-2: #4A3122; --av-3: #22412E; --av-4: #40284A; --av-5: #45391A; --av-6: #1F3F44;
     --shadow-pop: 0 1px 2px rgb(0 0 0 / .4), 0 16px 40px rgb(0 0 0 / .5);
@@ -111,16 +112,16 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #121417; --surface: #181B1F; --rail: #0E1012; --hover: #1D2125; --sel: #20233F;
-  --border: #262A2F; --border-2: #353A41; --text: #E8EAED; --text-2: #BCC1C8; --muted: #959CA6;
-  --kbd: #22262B; --off: #4A4F57;
-  --primary: #9EA0FF; --on-primary: #11122A; --danger: #C2362B; --inv-bg: #E8EAED; --inv-fg: #15171A;
-  --needs: #9EA0FF; --needs-bg: #25264B; --needs-fg: #C9CAFF;
-  --attn-bg: #3A2312; --attn-fg: #FFB68A;
-  --fail-bg: #3B1815; --fail-fg: #FF9C92;
-  --ok-bg: #132A1E;   --ok-fg: #7DD6A3;
-  --wait-bg: #29251C; --wait-fg: #D9C89F;
-  --neutral-bg: #23272B; --neutral-fg: #C4C9D0;
+  --bg: #0F0F12; --surface: #17171B; --rail: #0B0B0D; --hover: #1D1D22; --sel: #22224A;
+  --border: #26252C; --border-2: #38363F; --text: #F1F0F4; --text-2: #C4C2CC; --muted: #9C99A6;
+  --kbd: #212026; --off: #4A4852;
+  --primary: #A3A3FF; --on-primary: #12122E; --danger: #C2362B; --inv-bg: #F1F0F4; --inv-fg: #17161B;
+  --needs: #A3A3FF; --needs-bg: #26264D; --needs-fg: #CFCFFF;
+  --attn-bg: #3A2412; --attn-fg: #FFBE94;
+  --fail-bg: #3C1714; --fail-fg: #FFA89F;
+  --ok-bg: #12301F;   --ok-fg: #86DBA9;
+  --wait-bg: #2B261A; --wait-fg: #DFCFA4;
+  --neutral-bg: #24232A; --neutral-fg: #C9C7D1;
   --bot-bg: #2A2238;  --bot-fg: #CBB3F7; --merged-fg: #CBB3F7;
   --av-1: #2B3B55; --av-2: #4A3122; --av-3: #22412E; --av-4: #40284A; --av-5: #45391A; --av-6: #1F3F44;
   --shadow-pop: 0 1px 2px rgb(0 0 0 / .4), 0 16px 40px rgb(0 0 0 / .5);

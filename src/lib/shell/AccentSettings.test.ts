@@ -20,7 +20,7 @@ describe("Settings accent colour", () => {
 
   it("starts on indigo with Reset disabled", async () => {
     await open();
-    expect(screen.getByRole("radio", { name: "Indigo" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Ultramarine" }).getAttribute("aria-checked")).toBe("true");
     expect((screen.getByRole("button", { name: "Reset" }) as HTMLButtonElement).disabled).toBe(true);
   });
 

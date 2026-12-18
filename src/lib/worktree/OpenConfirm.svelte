@@ -72,19 +72,19 @@
 </section>
 
 <style>
-  .open-confirm { display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-5); }
+  .open-confirm { display: flex; flex-direction: column; gap: var(--s-5); padding: var(--s-7) var(--s-7) var(--s-5); }
   header { display: flex; align-items: center; gap: var(--s-3); }
   .badge { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--r-lg); background: var(--needs-bg); color: var(--needs-fg); }
-  h2 { margin: 0; font: var(--t-heading); font-weight: 600; color: var(--text); }
+  h2 { margin: 0; font: var(--t-title); color: var(--text); }
   .sub { margin: 2px 0 0; font: var(--t-body); color: var(--muted); }
   dl { display: flex; flex-direction: column; margin: 0; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); }
-  .fact { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) var(--s-4); align-items: baseline; }
+  .fact { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3) var(--s-4); align-items: baseline; }
   .fact + .fact { border-top: 1px solid var(--border); }
-  dt { font: var(--t-chip); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  dt { font: var(--t-chip); font-weight: 400; color: var(--muted); }
   dd { margin: 0; min-width: 0; font: var(--t-body); color: var(--text-2); overflow-wrap: anywhere; }
   code { font: var(--t-mono); color: var(--text); }
   fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-  legend { padding: 0; margin-bottom: var(--s-2); font: var(--t-chip); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  legend { padding: 0; margin-bottom: var(--s-2); font: var(--t-body); font-weight: 500; color: var(--text); }
   .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
   .choice {
     position: relative;
