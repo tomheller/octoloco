@@ -204,3 +204,23 @@ describe("U12 clause 3 (item 118): each thread opens in the browser through the 
     for (const bad of ["javascript:alert(1)", "file:///x", "", null, "not a url"]) expect(isWebUrl(bad)).toBe(false);
   });
 });
+
+describe("review thread navigator", () => {
+  it("Next and Previous unresolved move focus through unresolved threads only, wrapping", async () => {
+    render(ReviewThreads, { props: { threads: THREADS, prUrl: PR_URL } });
+    const ids = () => (document.activeElement as HTMLElement | null)?.dataset.id;
+    await fireEvent.click(screen.getByTestId("thread-next"));
+    expect(ids()).toBe("T1");
+    await fireEvent.click(screen.getByTestId("thread-next"));
+    expect(ids()).toBe("T3");
+    await fireEvent.click(screen.getByTestId("thread-next"));
+    expect(ids()).toBe("T1");
+    await fireEvent.click(screen.getByTestId("thread-prev"));
+    expect(ids()).toBe("T3");
+  });
+
+  it("offers no navigator when every thread is resolved", () => {
+    render(ReviewThreads, { props: { threads: [th("R1", { is_resolved: true })], prUrl: PR_URL } });
+    expect(screen.queryByTestId("thread-next")).toBeNull();
+  });
+});
