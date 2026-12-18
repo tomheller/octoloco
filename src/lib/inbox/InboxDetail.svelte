@@ -342,7 +342,7 @@
     {/if}
     {#if detail}
       {#key row.node_id}
-        <ChangedSince events={detail.events} lastViewedSha={row.last_viewed_sha} onseen={() => viewed.markViewed(row.node_id, row.head_sha ?? null)} />
+        <ChangedSince events={detail.events} lastViewedSha={row.last_viewed_sha} newEvents={row.new_events_since_viewed} onseen={() => viewed.markViewed(row.node_id, row.head_sha ?? null)} />
       {/key}
       <div class="cols">
         <div class="main">
