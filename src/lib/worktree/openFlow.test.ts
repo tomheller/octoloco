@@ -46,7 +46,7 @@ describe("W8, W9, G3: open-in-worktree flow", () => {
     let finish!: () => void;
     api.openWorktreeImpl = (prId) =>
       new Promise((res) => {
-        finish = () => res({ ok: { id: 1, pr_id: prId, path: "/home/me/code/acme/web.worktrees/pr-11", branch: "b", head_sha: "h", created_at: "t" } });
+        finish = () => res({ ok: { id: 1, pr_id: prId, path: "/home/me/code/acme/web.worktrees/pr-11", branch: "b", head_sha: "h", created_at: "t", pr_closed: false } });
       });
     await w();
     await fireEvent.click(await screen.findByRole("button", { name: "Open" }));

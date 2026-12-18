@@ -113,6 +113,8 @@ pub struct WorktreeInfo {
     pub branch: String,
     pub head_sha: String,
     pub created_at: String,
+    /// The PR is merged or closed, so the worktree can be offered for cleanup (W6).
+    pub pr_closed: bool,
 }
 
 /// Which step of opening a worktree a progress event reports.
@@ -177,6 +179,7 @@ fn info(
         branch: row.0,
         head_sha: row.1,
         created_at: row.2,
+        pr_closed: false,
     }
 }
 
@@ -184,16 +187,20 @@ fn info(
 pub fn list_worktrees_with(db: &Db) -> Result<Vec<WorktreeInfo>, WorktreeCommandError> {
     Ok(db.read(|c| {
         let mut st = c.prepare(
-            "SELECT id, pr_id, path, COALESCE(branch, ''), COALESCE(head_sha, ''), created_at
-               FROM worktree WHERE removed_at IS NULL ORDER BY id",
+            "SELECT w.id, w.pr_id, w.path, COALESCE(w.branch, ''), COALESCE(w.head_sha, ''), w.created_at,
+                    COALESCE(p.closed_at IS NOT NULL OR p.merged_at IS NOT NULL, 0)
+               FROM worktree w LEFT JOIN pull_request p ON p.node_id = w.pr_id
+              WHERE w.removed_at IS NULL ORDER BY w.id",
         )?;
         let rows = st.query_map([], |r| {
-            Ok(info(
+            let mut w = info(
                 r.get(0)?,
                 r.get(1)?,
                 r.get(2)?,
                 (r.get(3)?, r.get(4)?, r.get(5)?),
-            ))
+            );
+            w.pr_closed = r.get(6)?;
+            Ok(w)
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     })?)

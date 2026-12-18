@@ -3,7 +3,7 @@
   // Remove button asks for confirmation, then the clean-status check runs and
   // the removal is refused when the worktree has uncommitted changes (W2).
   import Icon from "../shell/Icon.svelte";
-  type Recorded = { id: number; path: string; branch: string; head_sha: string };
+  type Recorded = { id: number; path: string; branch: string; head_sha: string; pr_closed?: boolean };
 
   let {
     worktrees = [],
@@ -38,6 +38,34 @@
       return q === "" || `${w.path} ${w.branch}`.toLowerCase().includes(q);
     }),
   );
+  // W6: worktrees of merged or closed PRs are offered for cleanup, all at once
+  // after one confirmation; each still gets the clean-status check (W2).
+  const closed = $derived(worktrees.filter((w) => w.pr_closed));
+  let askClean = $state(false);
+  async function cleanClosed() {
+    if (busy) return;
+    busy = true;
+    message = null;
+    let removed = 0;
+    const kept: string[] = [];
+    for (const wt of closed) {
+      try {
+        if (!(await isClean(wt.path))) {
+          kept.push(wt.path);
+          continue;
+        }
+        await onremove(wt.path);
+        removed += 1;
+      } catch {
+        kept.push(wt.path);
+      }
+    }
+    message =
+      `Removed ${removed} ${removed === 1 ? "worktree" : "worktrees"}.` +
+      (kept.length ? ` Kept ${kept.length} with uncommitted changes or errors: ${kept.join(", ")}.` : "");
+    askClean = false;
+    busy = false;
+  }
   let pending = $state<string | null>(null);
   let message = $state<string | null>(null);
   let busy = $state(false);
@@ -72,6 +100,19 @@
     {/if}
   </header>
 
+  {#if closed.length > 0}
+    <div class="cleanup" data-testid="worktree-cleanup">
+      {#if askClean}
+        <span role="alert" class="ask">Remove {closed.length} {closed.length === 1 ? "worktree" : "worktrees"} of merged or closed PRs? Ones with uncommitted changes are kept.</span>
+        <button type="button" class="btn danger" disabled={busy} data-testid="worktree-cleanup-confirm" onclick={cleanClosed}>Confirm clean up</button>
+        <button type="button" class="btn" onclick={() => (askClean = false)}>Keep</button>
+      {:else}
+        <span>{closed.length} {closed.length === 1 ? "worktree belongs" : "worktrees belong"} to merged or closed PRs.</span>
+        <button type="button" class="btn" data-testid="worktree-cleanup-ask" onclick={() => (askClean = true)}>Clean up…</button>
+      {/if}
+    </div>
+  {/if}
+
   {#if worktrees.length === 0}
     <p class="empty">No worktrees recorded.</p>
   {:else}
@@ -81,7 +122,7 @@
           <span class="ic"><Icon name="worktree" size={15} /></span>
           <span class="what">
             <code title={wt.path}>{relToRoot(wt.path, root)}</code>
-            <span class="branch">{wt.branch}</span>
+            <span class="branch">{wt.branch}{#if wt.pr_closed} · PR merged or closed{/if}</span>
           </span>
           <span class="acts">
             {#if pending === wt.path}
@@ -109,6 +150,7 @@
   h2 { margin: 0; font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; }
   .sub { color: var(--muted); }
   .filter { margin-left: auto; height: 30px; width: 220px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
+  .cleanup { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
   .empty { color: var(--muted); }
   ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--border); }
   li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-1); border-top: 1px solid var(--border); }
