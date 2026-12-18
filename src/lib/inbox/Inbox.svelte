@@ -187,10 +187,12 @@
     for (const r of inbox.data?.rows.NeedsMe ?? []) m.set(r.reason, (m.get(r.reason) ?? 0) + 1);
     return [...m].map(([code, n]) => ({ code, n, spec: REASONS[code as ReasonCode] })).filter((c) => c.spec);
   });
+  /** Switched-on reasons that still have a chip: a reason whose last row left cannot keep hiding the list. */
+  const reasonActive = $derived(reasonOn.filter((c) => reasonCounts.some((rc) => rc.code === c)));
   function toggleReason(code: string) {
-    reasonOn = reasonOn.includes(code) ? reasonOn.filter((c) => c !== code) : [...reasonOn, code];
+    reasonOn = reasonActive.includes(code) ? reasonActive.filter((c) => c !== code) : [...reasonActive, code];
   }
-  const needsFilter = (rows: InboxRow[]) => (reasonOn.length === 0 ? rows : rows.filter((r) => reasonOn.includes(r.reason)));
+  const needsFilter = (rows: InboxRow[]) => (reasonActive.length === 0 ? rows : rows.filter((r) => reasonActive.includes(r.reason)));
 
   let toast = $state<{ id: number; message: string; token: UndoToken_Serialize } | null>(null);
   let toastSeq = 0;
@@ -475,7 +477,7 @@
           <button
             type="button"
             class="rchip tone-{c.spec.tone}"
-            aria-pressed={reasonOn.includes(c.code)}
+            aria-pressed={reasonActive.includes(c.code)}
             onclick={() => toggleReason(c.code)}
           >
             <Icon name={c.spec.icon} size={12} />{c.spec.label}<span class="rn">{c.n}</span>

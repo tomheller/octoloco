@@ -551,3 +551,17 @@ describe("multiple accounts in the inbox", () => {
     expect(screen.queryByTestId("row-account")).toBeNull();
   });
 });
+
+describe("reason filter", () => {
+  it("a switched-on reason whose last row left cannot keep hiding the list", async () => {
+    const a = inboxRow({ node_id: "PR_A", reason: "REVIEW_REQUESTED", title: "Alpha" });
+    const b = inboxRow({ node_id: "PR_B", reason: "CI_FAILING", title: "Beta" });
+    const mk = (rows: typeof a[]) => ({ status: "ready" as const, error: null, data: { rows: { NeedsMe: rows, Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: rows.length, pinned: 0, waiting: 0, done: 0 } } });
+    const view = render(Inbox, { inbox: mk([a, b]) as never, now: Date.UTC(2026, 10, 20), viewportHeight: 600 });
+    const chip = within(screen.getByTestId("reason-filters")).getAllByRole("button").find((x) => x.textContent?.includes("Review requested"))!;
+    await fireEvent.click(chip);
+    expect(screen.queryByText("Beta")).toBeNull();
+    await view.rerender({ inbox: mk([b]) as never, now: Date.UTC(2026, 10, 20), viewportHeight: 600 });
+    expect(screen.getByText("Beta")).toBeTruthy();
+  });
+});
