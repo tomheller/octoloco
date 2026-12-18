@@ -205,10 +205,15 @@
   async function onSave(e: Event) {
     e.preventDefault();
     if (saving || !loaded) return;
-    saving = true;
     message = null;
+    // An empty or fractional field must not quietly become 0, which turns staleness off.
+    if (!/^\d{1,5}$/.test(String(staleDays ?? "").trim())) {
+      message = { tone: "error", text: "Stale days must be a whole number, 0 or more." };
+      return;
+    }
+    saving = true;
     const settings: SettingsView = {
-      stale_days: Number(staleDays),
+      stale_days: Number(String(staleDays).trim()),
       sync_interval_s: Number(syncInterval),
       sweep_interval_s: Number(sweepInterval),
       worktree_root: worktreeRoot,

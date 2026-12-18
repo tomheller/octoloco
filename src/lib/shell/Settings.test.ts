@@ -93,6 +93,14 @@ describe("U17 settings screen", () => {
     await screen.findByText("Settings saved.");
   });
 
+  it("refuses to save an empty stale-days field instead of turning staleness off", async () => {
+    const api = await loaded();
+    await fireEvent.input(screen.getByLabelText("Stale days"), { target: { value: "" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Stale days must be a whole number, 0 or more.");
+    expect(api.setSettingsCalls.length).toBe(0);
+  });
+
   it("shows gh authentication and rate limits", async () => {
     await loaded();
     expect(screen.getByTestId("settings-gh-auth").textContent).toContain("Authenticated as tosca");
