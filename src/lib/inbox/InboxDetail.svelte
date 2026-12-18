@@ -195,18 +195,28 @@
     }
   }
 
+  // The stored detail is read again when a sync updates the open PR (new
+  // remote update time or head), keeping what is shown until the answer lands.
+  const freshness = $derived(row ? `${row.remote_updated_at}|${row.head_sha ?? ""}` : "");
+  let detailFor: string | null = null;
   $effect(() => {
     const id = prId;
-    detail = null;
-    failure = null;
+    void freshness;
+    if (detailFor !== id) {
+      detail = null;
+      failure = null;
+    }
+    detailFor = id;
     if (id === null) return;
     let live = true;
     (async () => {
       try {
         const r = await load(id);
         if (!live) return;
-        if ("ok" in r && r.ok?.summary?.node_id === id) detail = r.ok;
-        else failure = "error" in r ? r.error : "NotFound";
+        if ("ok" in r && r.ok?.summary?.node_id === id) {
+          detail = r.ok;
+          failure = null;
+        } else failure = "error" in r ? r.error : "NotFound";
       } catch {
         if (live) failure = "Unknown";
       }
@@ -469,12 +479,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--s-3);
-    padding: var(--s-2) var(--s-3);
-    margin-bottom: var(--s-4);
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    background: var(--bg);
+    gap: var(--s-2);
+    margin-bottom: var(--s-6);
   }
   .open-link { padding: 0 var(--s-3); }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); align-items: start; }
@@ -512,30 +518,15 @@
     cursor: pointer;
   }
   .tabs button:hover { color: var(--text); }
-  .tabs button[aria-selected="true"] { border-bottom-color: var(--needs); color: var(--text); font-weight: 600; }
+  .tabs button[aria-selected="true"] { border-bottom-color: var(--needs); color: var(--text); font-weight: 500; }
   .n {
-    padding: 0 var(--s-2);
-    border-radius: var(--r-pill);
-    background: var(--neutral-bg);
-    color: var(--neutral-fg);
+    color: var(--muted);
     font: var(--t-mono);
-    font-size: 11px;
+    font-size: 11.5px;
   }
   .side { min-width: 0; }
-  .local {
-    margin: 0 0 var(--s-4);
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    background: var(--surface);
-    overflow: hidden;
-  }
-  .local h3 {
-    margin: 0;
-    padding: var(--s-3) var(--s-4);
-    border-bottom: 1px solid var(--border);
-    font: var(--t-heading);
-  }
-  .lbody { padding: var(--s-3) var(--s-4); }
+  .local { margin: 0 0 var(--s-7); }
+  .local h3 { margin: 0 0 var(--s-3); font: var(--t-chip); font-weight: 500; color: var(--muted); }
   .local p {
     display: flex;
     align-items: center;

@@ -14,7 +14,8 @@
   import { WORKTREES_KEY, removeMessage, tauriWorktrees, type WorktreesApi } from "./lib/worktree/wiring";
   import type { AccountInfo, WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
-  import { planFor, type OpenPlan } from "./lib/worktree/openFlow";
+  import { planFor, type LaunchChoice, type OpenPlan } from "./lib/worktree/openFlow";
+import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/claude/review";
   import { batchAdvice, clearFailure, isFailure, MESSAGES as CLONE_MESSAGES, recordFailure, stopsBatch } from "./lib/repos/failures";
   import Repos from "./lib/repos/Repos.svelte";
   import OrgFailures from "./lib/status/OrgFailures.svelte";
@@ -329,7 +330,7 @@
   }
 
   /** G3, W8: the worktree flow for the focused row (the w key); null when closed. */
-  let openFlow = $state<{ prId: string; plan: OpenPlan; repoId: number; repoFullName: string } | null>(null);
+  let openFlow = $state<{ prId: string; plan: OpenPlan; repoId: number; repoFullName: string; url: string; number: number; title: string } | null>(null);
   async function startOpenFlow() {
     const row = inboxScreen?.focusedPr();
     if (!row || openFlow) return;
@@ -338,7 +339,22 @@
     const repos = await api.listRepos();
     const local = "ok" in repos ? (repos.ok.find((x) => x.repo_id === row.repo_id)?.local_path ?? null) : null;
     const plan = planFor(row.repo_full_name, row.number, r.ok, local);
-    if (plan) openFlow = { prId: row.node_id, plan, repoId: row.repo_id, repoFullName: row.repo_full_name };
+    if (plan) openFlow = { prId: row.node_id, plan, repoId: row.repo_id, repoFullName: row.repo_full_name, url: row.url, number: row.number, title: row.title };
+  }
+  /** Starts the chosen launch for a ready worktree: editor, terminal, or a Claude Code session in the worktree folder. */
+  async function launchWorktree(path: string, launch: LaunchChoice) {
+    try {
+      if (launch === "claude") {
+        const f = openFlow;
+        if (!f) return;
+        const prompt = renderPrompt(loadReviewConfig(), { url: f.url, repo: f.repoFullName, number: f.number, title: f.title });
+        await openClaude(claudeLink(prompt, path));
+      } else {
+        await api.launchWorktree(path, launch === "terminal" ? "Terminal" : "Editor");
+      }
+    } catch {
+      // the worktree is open either way; the launch can be repeated by hand
+    }
   }
   /** The inbox no longer hosts the mute panel (U42), so the stored mutes are read here. */
   async function loadMutedRepos() {
@@ -729,7 +745,7 @@
     plan={openFlow.plan}
     repoId={openFlow.repoId}
     repoFullName={openFlow.repoFullName}
-    onready={(info, launch) => void api.launchWorktree(info.path, launch === "terminal" ? "Terminal" : "Editor").catch(() => {})}
+    onready={(info, launch) => void launchWorktree(info.path, launch)}
     onclose={() => (openFlow = null)}
   />
 {/if}

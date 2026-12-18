@@ -202,7 +202,7 @@
   .wizard { max-width: 560px; margin: 0 auto; padding: 48px var(--s-5); display: flex; flex-direction: column; gap: var(--s-5); color: var(--text); font: var(--t-body); }
   .hero { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
   .logo { width: 40px; height: 40px; border-radius: 11px; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center; }
-  h2 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
+  h2 { margin: 0; font: var(--t-count); font-size: 48px; line-height: 1; letter-spacing: -0.02em; }
   .hero p { margin: 0; font-size: 14px; color: var(--text-2); }
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }
   ol li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 600; }

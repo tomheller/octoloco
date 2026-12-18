@@ -15,6 +15,7 @@
 // - Keys typed into input, textarea, select, contenteditable or role=textbox
 //   elements (or anything inside one), key repeats and IME composition are
 //   ignored. targetKind() is the one pure decision about the event target.
+// - While a modal dialog (aria-modal="true") is in the document, no binding fires.
 // - Enter on a focused button, link or summary (native or ARIA role=button /
 //   role=link, or anything inside one) is left to the browser: the keymap does
 //   not call the Enter handler and does not preventDefault, so the element
@@ -197,6 +198,13 @@ export function createKeymap(opts: KeymapOptions = {}): Keymap {
 
   function handleKeydown(e: KeyboardEvent): boolean {
     if (e.repeat || e.isComposing || e.keyCode === 229) return false;
+    // A modal dialog owns the keyboard: j, e, s, w and the rest must not act on
+    // the list behind it.
+    const doc = (e.target as Node | null)?.ownerDocument ?? (typeof document === "undefined" ? null : document);
+    if (doc?.querySelector('[aria-modal="true"]')) {
+      clearPending();
+      return false;
+    }
     const kind = targetKind(e.target);
     if (kind === "text-entry" || (kind === "activatable" && e.key === "Enter")) {
       clearPending();

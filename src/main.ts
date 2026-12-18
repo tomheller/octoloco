@@ -1,6 +1,7 @@
 // Design tokens are imported here, once, for the whole app (U20).
-import "@fontsource-variable/inter";
-import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import "@fontsource/instrument-serif";
 import "../design/tokens.css";
 import "./app.css";
 import { mount } from "svelte";

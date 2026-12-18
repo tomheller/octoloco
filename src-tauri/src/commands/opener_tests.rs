@@ -52,7 +52,7 @@ fn u9_142_c2_core_default_is_kept() {
 }
 
 #[test]
-fn u9_142_c2_open_url_is_scoped_to_http_and_https_exactly() {
+fn u9_142_c2_open_url_is_scoped_to_http_https_and_the_claude_new_session_link_exactly() {
     let perms = permissions();
     let open: Vec<&Value> = perms
         .iter()
@@ -72,7 +72,8 @@ fn u9_142_c2_open_url_is_scoped_to_http_and_https_exactly() {
         })
         .collect();
     urls.sort_unstable();
-    assert_eq!(urls, vec!["http://*", "https://*"]);
+    // claude://code/new? is the Open in Claude hand-off; no other claude:// path is allowed.
+    assert_eq!(urls, vec!["claude://code/new?*", "http://*", "https://*"]);
     assert!(entry.get("deny").is_none(), "{entry:?}");
 }
 

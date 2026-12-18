@@ -164,11 +164,11 @@
         {/each}
       {:else}
         {#each matches as r, i (r.node_id)}
+          {@const chip = reasonChip(r.reason)}
           <li role="option" aria-selected={i === cursor} class:active={i === cursor} data-node={r.node_id}>
             <button type="button" tabindex="-1" onclick={() => choose(i)}>
-              <span class="ic tone-{reasonChip(r.reason).tone}"><Icon name={reasonChip(r.reason).icon} size={14} /></span>
-              <span class="title">{r.title}</span>
-              <span class="meta">{r.repo_full_name} #{r.number}</span>
+              <span class="two"><span class="title">{r.title}</span><span class="meta">{r.repo_full_name}#{r.number}</span></span>
+              <span class="rchip" style:background="var({chip.bgToken})" style:color="var({chip.fgToken})"><Icon name={chip.icon} size={12} />{chip.label}</span>
             </button>
           </li>
         {/each}
@@ -186,10 +186,10 @@
   .palette {
     position: fixed;
     z-index: 61;
-    top: 14%;
+    top: 12%;
     left: 50%;
     transform: translateX(-50%);
-    width: min(640px, calc(100vw - 32px));
+    width: min(680px, calc(100vw - 32px));
     background: var(--surface);
     color: var(--text);
     border: 1px solid var(--border);
@@ -199,20 +199,18 @@
     animation: pal-in var(--dur-base) var(--ease-out);
   }
   @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px); } }
-  .search { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4); height: 52px; border-bottom: 1px solid var(--border); color: var(--muted); }
-  input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: var(--t-heading); font-weight: 500; }
+  .search { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4); height: 60px; border-bottom: 1px solid var(--border); color: var(--muted); }
+  input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: var(--t-heading); font-size: 17px; font-weight: 500; letter-spacing: -0.01em; }
   .scope { color: var(--muted); font: var(--t-chip); font-weight: 400; white-space: nowrap; }
   ul { list-style: none; margin: 0; padding: var(--s-2); max-height: 50vh; overflow-y: auto; }
-  li button { display: flex; align-items: center; gap: var(--s-3); width: 100%; text-align: left; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; padding: var(--s-2) var(--s-3); font: var(--t-body); cursor: pointer; }
-  li.active button { background: var(--sel); box-shadow: inset 0 0 0 1px var(--needs); }
+  li button { display: flex; align-items: center; gap: var(--s-3); width: 100%; text-align: left; border: 0; border-radius: var(--r-lg); background: transparent; color: inherit; padding: var(--s-2) var(--s-3); min-height: 52px; font: var(--t-body); cursor: pointer; }
+  li.active button { background: var(--needs-bg); }
   .ic { flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); background: var(--neutral-bg); color: var(--neutral-fg); }
-  .ic.tone-needs { background: var(--needs-bg); color: var(--needs-fg); }
-  .ic.tone-attn { background: var(--attn-bg); color: var(--attn-fg); }
-  .ic.tone-fail { background: var(--fail-bg); color: var(--fail-fg); }
-  .ic.tone-ok { background: var(--ok-bg); color: var(--ok-fg); }
-  .ic.tone-wait { background: var(--wait-bg); color: var(--wait-fg); }
   .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .two { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .two .title { flex: none; }
   .meta { color: var(--muted); font: var(--t-mono); white-space: nowrap; }
+  .rchip { flex: none; display: inline-flex; align-items: center; gap: var(--s-1); height: 22px; padding: 0 var(--s-2) 0 var(--s-1_5); border-radius: var(--r-sm); font: var(--t-chip); font-weight: 500; white-space: nowrap; }
   .empty { padding: var(--s-3); color: var(--muted); font: var(--t-body); }
   .foot { display: flex; gap: var(--s-4); padding: var(--s-2) var(--s-4); border-top: 1px solid var(--border); background: var(--rail); color: var(--muted); font: var(--t-chip); font-weight: 400; }
   .foot span { display: inline-flex; align-items: center; gap: var(--s-1_5); }

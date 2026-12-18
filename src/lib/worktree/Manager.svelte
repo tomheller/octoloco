@@ -106,13 +106,12 @@
 <style>
   .worktree-manager { padding: var(--s-5) var(--s-7); font: var(--t-body); color: var(--text); max-width: 960px; }
   .head { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
-  h2 { margin: 0; font: var(--t-title); }
+  h2 { margin: 0; font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; }
   .sub { color: var(--muted); }
   .filter { margin-left: auto; height: 30px; width: 220px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
   .empty { color: var(--muted); }
-  ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
-  li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--border); }
-  li:first-child { border-top: 0; }
+  ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--border); }
+  li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-1); border-top: 1px solid var(--border); }
   .ic { color: var(--muted); display: inline-flex; }
   .what { display: flex; flex-direction: column; gap: var(--s-0_5); min-width: 0; }
   code { font: var(--t-mono); color: var(--text); overflow-wrap: anywhere; }

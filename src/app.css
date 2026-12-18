@@ -1,7 +1,7 @@
 /* Variable fonts are bundled (main.ts); the token names stay the fallbacks. */
 :root {
-  --font-sans: "Inter Variable", Inter, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  --font-sans: "Geist Variable", Geist, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
 }
 
 /* Global base. Colours come only from design/tokens.css variables. */

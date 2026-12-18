@@ -178,3 +178,24 @@ describe("Open in Claude", () => {
     expect(url.searchParams.get("q")).toBe("/code-review https://github.com/acme/api/pull/42");
   });
 });
+
+describe("detail refresh after a sync", () => {
+  it("reads the stored detail again when the open PR's update time moves, keeping the pane while it loads", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: prDetail({ events: EVENTS }) })
+      .mockImplementationOnce(async () => {
+        await gate;
+        return { ok: prDetail({ events: EVENTS }) };
+      });
+    const row = inboxRow({ node_id: "PR_D", head_sha: C });
+    const view = render(InboxDetail, { row, load });
+    await waitFor(() => expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded"));
+    await view.rerender({ row: { ...row, ["remote_updated_at"]: "2099-01-01T00:00:00Z" }, load });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded");
+    release();
+  });
+});

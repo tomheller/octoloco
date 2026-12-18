@@ -4,7 +4,8 @@
 // event onto a Progress step.
 import type { WorktreeProgress_Deserialize } from "../bindings";
 
-export type LaunchChoice = "editor" | "terminal";
+/** Where a new worktree is launched: the editor, a terminal, or a Claude Code desktop session. */
+export type LaunchChoice = "editor" | "terminal" | "claude";
 
 export type OpenPlan = {
   path: string;

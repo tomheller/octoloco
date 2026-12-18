@@ -140,15 +140,14 @@
 
 <style>
   .workspaces { padding: var(--s-5) var(--s-7) var(--s-3); font: var(--t-body); color: var(--text); max-width: 720px; }
-  h2 { margin: 0 0 var(--s-4); font: var(--t-title); }
+  h2 { margin: 0 0 var(--s-4); font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; }
   form { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); }
   form label { color: var(--text-2); font-weight: 500; }
   input { height: 32px; padding: 0 var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
   form input { flex: 1; max-width: 280px; }
-  ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+  ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--border); }
   ul:empty { display: none; }
-  li { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4); border-top: 1px solid var(--border); }
-  li:first-child { border-top: 0; }
+  li { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-3) var(--s-1); border-top: 1px solid var(--border); }
   li > button:first-child { flex: 1; min-width: 0; height: auto; min-height: 30px; padding: var(--s-1) 0; overflow-wrap: anywhere; text-align: left; border: 0; background: none; font-weight: 600; color: var(--text); }
   li > button:first-child[aria-pressed="true"] { color: var(--needs-fg); }
   button { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); cursor: pointer; }

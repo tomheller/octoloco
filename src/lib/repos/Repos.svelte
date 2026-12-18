@@ -209,7 +209,7 @@
 <style>
   .repos { padding: var(--s-5) var(--s-7); font: var(--t-body); color: var(--text); max-width: 960px; overflow: auto; }
   .head { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
-  h2 { margin: 0; font: var(--t-title); }
+  h2 { margin: 0; font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; }
   .sub, .muted { color: var(--muted); }
   .filter { margin-left: auto; height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); min-width: 220px; }
   .org { margin-bottom: var(--s-5); }

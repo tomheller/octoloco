@@ -18,6 +18,7 @@ describe("W8: open worktree confirmation", () => {
     expect(screen.getByTestId("open-fetch").textContent).toContain(plan.fetch.refspec);
     expect(screen.getByLabelText("Editor")).toBeTruthy();
     expect(screen.getByLabelText("Terminal")).toBeTruthy();
+    expect(screen.getByLabelText("Claude")).toBeTruthy();
   });
 
   it("preselects the editor as the launch action", () => {
@@ -32,5 +33,13 @@ describe("W8: open worktree confirmation", () => {
     await fireEvent.click(screen.getByLabelText("Terminal"));
     await fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(calls).toEqual([{ ...plan, launch: "terminal" }]);
+  });
+
+  it("confirms with a Claude session in the worktree", async () => {
+    const calls: unknown[] = [];
+    render(OpenConfirm, { plan, onconfirm: (p: unknown) => calls.push(p) });
+    await fireEvent.click(screen.getByLabelText("Claude"));
+    await fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(calls).toEqual([{ ...plan, launch: "claude" }]);
   });
 });

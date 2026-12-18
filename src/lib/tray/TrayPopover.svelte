@@ -72,7 +72,7 @@
   .tray { color: var(--text); background: var(--surface); font: var(--t-body); }
   header { padding: 14px 16px 12px; border-bottom: 1px solid var(--border); }
   h1 { margin: 0; display: flex; align-items: baseline; gap: var(--s-2); }
-  .n { font-size: 28px; line-height: 1; font-weight: 650; letter-spacing: -0.02em; }
+  .n { font: var(--t-count); font-size: 32px; line-height: 1; letter-spacing: -0.02em; }
   .l { font: var(--t-body); color: var(--text-2); }
   ul { list-style: none; margin: 0; padding: 6px; }
   li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border-radius: var(--r-md); }

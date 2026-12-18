@@ -1,7 +1,16 @@
 // G3, W8, W9: w on a focused row confirms, then shows progress, then ready;
 // Esc during progress cancels.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const invoked = vi.hoisted(() => [] as Array<[string, unknown]>);
+vi.mock("@tauri-apps/api/core", async (orig) => ({
+  ...(await orig<typeof import("@tauri-apps/api/core")>()),
+  invoke: async (cmd: string, args: unknown) => {
+    invoked.push([cmd, args]);
+    return null;
+  },
+}));
 import App from "../../App.svelte";
 import { inboxRow } from "../inbox/fixtures";
 import { mockApi } from "../shell/mockApi";
@@ -74,6 +83,23 @@ describe("W8, W9, G3: open-in-worktree flow", () => {
     await fireEvent.click(screen.getByRole("radio", { name: label }));
     await fireEvent.click(screen.getByRole("button", { name: "Open" }));
     await waitFor(() => expect(api.launchWorktreeCalls).toEqual([["/wt/PR_A", target]]));
+  });
+
+  it("choosing Claude opens a Claude Code session in the new worktree with the review prompt", async () => {
+    const api = await ready();
+    invoked.length = 0;
+    await w();
+    await dialog();
+    await fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(invoked.length).toBe(1));
+    const [cmd, args] = invoked[0] as [string, { url: string }];
+    expect(cmd).toBe("plugin:opener|open_url");
+    const u = new URL(args.url);
+    expect(u.protocol).toBe("claude:");
+    expect(u.searchParams.get("folder")).toBe("/wt/PR_A");
+    expect(u.searchParams.get("q")).toBe(`/code-review ${A.url}`);
+    expect(api.launchWorktreeCalls).toEqual([]);
   });
 
   it("Esc on the confirmation closes it without opening", async () => {
