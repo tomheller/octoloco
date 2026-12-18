@@ -51,6 +51,15 @@ describe("SnoozePopover", () => {
     await fireEvent.keyDown(window, { key: "Enter" });
     expect(onpick).toHaveBeenCalledWith(snoozeUntil("week", NOW), "week");
   });
+  it("Enter on a focused option is left to that option, not repeated as the last", async () => {
+    const onpick = vi.fn();
+    const { container } = render(SnoozePopover, { props: { anchor: anchor(), now: NOW, last: "week", onpick, onclose: () => {} } });
+    const custom = document.body.querySelector('[data-snooze="custom"]') as HTMLElement;
+    expect(custom).toBeTruthy();
+    await fireEvent.keyDown(custom, { key: "Enter" });
+    expect(onpick).not.toHaveBeenCalled();
+    expect(container).toBeTruthy();
+  });
   it("Custom reveals a date field and snoozes only to a future time", async () => {
     const onpick = vi.fn();
     render(SnoozePopover, { props: { anchor: anchor(), now: NOW, onpick, onclose: () => {} } });
