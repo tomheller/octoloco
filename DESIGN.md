@@ -5,7 +5,7 @@ Calm, fast, keyboard-driven. **Read-only against GitHub**: the only actions are 
 local git actions (worktree, open in editor/terminal). All triage state (done, snooze, pin, last-seen)
 lives in the local SQLite cache — see `docs/schema.sql` and `docs/sync-design.md`.
 
-- Live canvas (hi-fi screens): https://claude.ai/artifact/P1RQ56KixNfMcxsiHe6PPd
+- Live canvas (hi-fi screens, current look): https://claude.ai/artifact/5dmunZhL1WFFeYqvPAoD3A
 - Screen definitions: `design/canvas/*.dc.html` (+ `design/canvas/canvas.json` for layout)
 - Tokens: `design/tokens.css` — import once, theme with `data-theme` on `<html>`
 - Logo, app icon, tray icons, badges: `design/logo/` (overview: `design/logo/preview.png`)
@@ -74,24 +74,25 @@ Needs me ──s──▶ Snoozed ──time reached OR human activity aimed at 
 | – | Token sheet | `Tokens` |
 | – | Interaction notes | `Interactions` |
 
-`Main` and `Detail` take a `dark` prop; `Main` also takes `zero` and `toast`. The dark/zero artboards import them.
+Every artboard takes a `dark` prop (a Tweak); `MainDark` imports `Main` with it on. `Main` is a working prototype: rows select, tabs switch.
+`Components`, `Tokens` and `Interactions` still show the previous look and are due a refresh; `design/tokens.css` is the source of truth.
 
 ### Inbox anatomy
-Title bar (44px: search `/`, Commands `⌘K`, sync status, API meter, account) · sidebar 232px
+Title bar (search `/`, Commands `⌘K`, sync status, account) · labelled sidebar 216px
 (Inbox count, Pinned, Snoozed, Waiting, Done, Orgs, Workspaces, Saved filters, Worktrees, Settings, gh status) ·
 header with big **"N left"** + today's progress · reason filter chips · sections Needs me / Pinned / Waiting (collapsed) /
 Done recently (collapsed) · keyboard hint footer.
 
-**Row** (52px, grid `172px | 1fr | auto`): reason chip (loudest) · avatar · title + `repo#num · author · via` ·
-right meta `new-activity (human/bot) | CI glyph | review decision | +add −del | age`.
-Selected row: `--sel` background + 1px inset `--needs` ring; meta swaps for action buttons
+**Row** (60px, grid `1fr | auto`): avatar · title, with the **reason chip (text + glyph) under it** next to `repo#num · author` ·
+right meta `new-activity (human/bot) | CI glyph | review decision | +add −del | age`. The longer reason explanation is the chip tooltip.
+Selected row: `--surface` card with a 1.5px inset `--needs` ring and `--shadow-pop`; meta swaps for action buttons
 (Done e, Snooze s, Pin p, Open o, Worktree w). Resurfaced rows carry a dashed `back · new activity` tag.
 
 ### PR detail
-Split view: 52px icon rail + 400px compact list + detail. Header (breadcrumb, branch → base, title,
+Split view: 216px sidebar + 400px compact list + detail. Header (breadcrumb, branch → base, title,
 reason chip, checks, my review state, diff size, actions). **"Changed since you last looked"** card
 (new commits, replies, re-request, bot updates; *Mark seen*). Tabs: Overview · Activity · Review threads ·
-Checks · Files changed (list only). Timeline has a "New since you last looked" divider; bot events are compact
+Checks · Files changed (list only). Sections are flat (a quiet label over the body, no nested cards) and tab counts are plain numerals. Timeline has a "New since you last looked" divider; bot events are compact
 single lines (collapsible). Right panel 272px: reviewers (user/team/bot + state), Local (clone, worktree), labels, branch.
 
 ---
@@ -107,7 +108,8 @@ single lines (collapsible). Right panel 272px: reviewers (user/team/bot + state)
 - **One primary button per view** (`--primary`).
 - **Inbox zero** is quiet: concentric hairline rings + check, "Inbox zero", next-up links (snoozed returning, waiting). No confetti.
 - Light and dark are equal citizens; dark uses lighter tints for fg and deep low-chroma bgs. Text ≥ 4.5:1 everywhere.
-- Fonts: Inter (UI), JetBrains Mono (repo#num, SHAs, paths, sizes, kbd) with tabular numerals.
+- Fonts: Geist (UI), Geist Mono (repo#num, SHAs, paths, sizes, kbd) with tabular numerals, Instrument Serif for the "N left" count and page titles.
+- Surfaces are warm paper (`--bg #F6F5F1`), the accent is ultramarine (`--primary #3D3DE8`; dark `#A3A3FF`). Settings-style pages are flat: hairline-separated rows, no card boxes.
 - Icons: 24-grid stroke icons, 1.8px stroke, round caps (Lucide-compatible shapes). Sizes 13–17px.
 
 ## 3b. Logo, tray & badges (`design/logo/`)
@@ -157,17 +159,17 @@ Error beats count; offline shows no badge. Inbox zero shows the check, never a `
 
 | Semantic | Light bg / fg | Dark bg / fg |
 |---|---|---|
-| needs-me | `#ECEBFF` / `#3A33B5` | `#25264B` / `#C9CAFF` |
-| attn (changes) | `#FFEDE0` / `#9A3D0A` | `#3A2312` / `#FFB68A` |
-| failure | `#FDEBE9` / `#A1221A` | `#3B1815` / `#FF9C92` |
-| success | `#E2F2E8` / `#1B6942` | `#132A1E` / `#7DD6A3` |
-| pending / waiting | `#F2EEE4` / `#6A5629` | `#29251C` / `#D9C89F` |
-| done / neutral | `#EDEDEA` / `#42464E` | `#23272B` / `#C4C9D0` |
+| needs-me | `#E9E9FF` / `#2E2EB8` | `#26264D` / `#CFCFFF` |
+| attn (changes) | `#FFE9D6` / `#8F3A05` | `#3A2412` / `#FFBE94` |
+| failure | `#FDE4E1` / `#9B1C14` | `#3C1714` / `#FFA89F` |
+| success | `#DDF3E4` / `#17613B` | `#12301F` / `#86DBA9` |
+| pending / waiting | `#F1ECDD` / `#66531F` | `#2B261A` / `#DFCFA4` |
+| done / neutral | `#ECEAE4` / `#45434D` | `#24232A` / `#C9C7D1` |
 | bot | `#EFE9F8` / `#5B3D96` | `#2A2238` / `#CBB3F7` |
 
-Type: count 46/650 · title 21/650 · heading 15/650 · row 13.5/500 · body 13/400 · chip 12/600 · label 11/600 caps · mono 11.5.
-Spacing 4px base (2, 4, 6, 8, 12, 16, 20, 24, 28, 40). Radii 4 / 6 / 8 / 10 / 12 / 14 / pill.
-Sizes: row 52 (compact 44), title bar 44, sidebar 232, icon rail 52, split list 400, detail min 560.
+Type: count 64/400 serif · title 24/600 · heading 15/650 · row 13.5/500 · body 13/400 · chip 12/600 · label 11/600 caps · mono 11.5.
+Spacing 4px base (2, 4, 6, 8, 12, 16, 20, 24, 28, 40). Radii 4 / 7 / 10 / 12 / 14 / 18 / pill.
+Sizes: row 60 (compact 44), title bar 44, sidebar 216, split list 400, detail min 560.
 
 ## 5. Components (Svelte, no UI framework)
 
