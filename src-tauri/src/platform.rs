@@ -8,6 +8,12 @@
 //! * Windows has no `HOME`; [`home_dir`] falls back to `USERPROFILE`.
 //! * Windows `canonicalize` returns `\\?\C:\...`, which many editors and
 //!   terminals reject; [`plain_path`] drops that prefix when it is harmless.
+//! * A Windows GUI app that starts `gh` or `git` would flash a console window
+//!   for each call; [`hide_window`] starts background children without one.
+//!   Editor and terminal launches are not hidden: a terminal needs its window.
+//! * Windows does not find `code.cmd` from the bare name `code`;
+//!   [`resolve_program`] looks a program up on PATH with the PATHEXT
+//!   extensions, so the saved command `code` works as it does in a shell.
 //! * Editor and terminal commands are one line of text; [`split_command`]
 //!   honours quotes so a program path may contain spaces.
 
@@ -117,6 +123,88 @@ pub fn split_command(text: &str) -> Vec<String> {
         words.push(cur);
     }
     words
+}
+
+/// Windows process creation flag: do not create a console window.
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Starts `cmd` without a console window on Windows; no effect elsewhere.
+pub fn hide_window(cmd: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+/// [`hide_window`] for a tokio command.
+pub fn hide_window_tokio(cmd: &mut tokio::process::Command) {
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+/// Extensions tried, in order, when PATHEXT is unset.
+const DEFAULT_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+
+/// Finds `program` the way a Windows shell does: a name that already has an
+/// extension, or a path, is used as given when it exists; a bare name is
+/// tried in each PATH directory with each PATHEXT extension. `exists` is the
+/// file check (a parameter so tests need no Windows). Returns `None` when
+/// nothing matches.
+pub fn find_program(
+    program: &str,
+    path: Option<&OsStr>,
+    pathext: Option<&OsStr>,
+    exists: &dyn Fn(&std::path::Path) -> bool,
+) -> Option<PathBuf> {
+    let direct = std::path::Path::new(program);
+    let has_dir = program.contains('/') || program.contains('\\');
+    let has_ext = direct.extension().is_some();
+    let exts: Vec<String> = pathext
+        .and_then(OsStr::to_str)
+        .unwrap_or(DEFAULT_PATHEXT)
+        .split(';')
+        .filter(|e| !e.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let with_exts = |base: PathBuf| -> Option<PathBuf> {
+        if has_ext && exists(&base) {
+            return Some(base);
+        }
+        exts.iter().find_map(|e| {
+            let mut name = base.clone().into_os_string();
+            name.push(e);
+            let p = PathBuf::from(name);
+            exists(&p).then_some(p)
+        })
+    };
+    if has_dir {
+        return with_exts(direct.to_path_buf());
+    }
+    std::env::split_paths(path?)
+        .filter(|d| !d.as_os_str().is_empty())
+        .find_map(|d| with_exts(d.join(program)))
+}
+
+/// The program to start for a saved command's first word: on Windows its
+/// resolved path (so `code` finds `code.cmd`), else the word unchanged.
+pub fn resolve_program(program: &str) -> OsString {
+    if !cfg!(windows) {
+        return OsString::from(program);
+    }
+    let found = find_program(
+        program,
+        std::env::var_os("PATH").as_deref(),
+        std::env::var_os("PATHEXT").as_deref(),
+        &|p| p.is_file(),
+    );
+    found.map_or_else(|| OsString::from(program), PathBuf::into_os_string)
 }
 
 /// What follows a leading `~/` or `~\` in `root`, if it starts that way.

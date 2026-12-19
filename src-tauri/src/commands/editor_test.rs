@@ -36,7 +36,7 @@ pub fn test_command_with(command: &str) -> Result<i32, TestCommandError> {
     }
     let mut words = command.split_whitespace();
     let program = words.next().ok_or(TestCommandError::Empty)?;
-    let status = Command::new(program)
+    let status = Command::new(crate::platform::resolve_program(program))
         .args(words)
         .arg("--version")
         .stdin(Stdio::null())

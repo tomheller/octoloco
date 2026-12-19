@@ -42,8 +42,8 @@ impl From<crate::db::DbError> for GitError {
 
 /// `git -C dir args...`; stdout on success.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
-    let out = Command::new("git")
-        .arg("-C")
+    let mut cmd = Command::new("git");
+    cmd.arg("-C")
         .arg(dir)
         .args(args)
         // A hook or parent git may export these; they would point git at
@@ -55,15 +55,15 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
         .env_remove("GIT_OBJECT_DIRECTORY")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
-        .envs(crate::platform::tool_path().map(|p| ("PATH", p)))
-        .output()
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => GitError::GitMissing,
-            _ => GitError::Failed {
-                op: args.first().unwrap_or(&"").to_string(),
-                stderr: e.to_string(),
-            },
-        })?;
+        .envs(crate::platform::tool_path().map(|p| ("PATH", p)));
+    crate::platform::hide_window(&mut cmd);
+    let out = cmd.output().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => GitError::GitMissing,
+        _ => GitError::Failed {
+            op: args.first().unwrap_or(&"").to_string(),
+            stderr: e.to_string(),
+        },
+    })?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         return Err(GitError::Failed {

@@ -485,7 +485,7 @@ pub struct SystemSpawner;
 
 impl Spawner for SystemSpawner {
     fn spawn(&self, program: &str, args: &[String]) -> Result<(), LaunchError> {
-        let mut child = std::process::Command::new(program)
+        let mut child = std::process::Command::new(crate::platform::resolve_program(program))
             .args(args)
             .envs(crate::platform::tool_path().map(|p| ("PATH", p)))
             .stdin(std::process::Stdio::null())

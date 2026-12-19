@@ -95,6 +95,7 @@ impl Git {
         cmd.env("GIT_TERMINAL_PROMPT", "0");
         cmd.envs(crate::platform::tool_path().map(|p| ("PATH", p)));
         cmd.envs(self.extra_env.iter().map(|(k, v)| (k, v)));
+        crate::platform::hide_window(&mut cmd);
         cmd
     }
 

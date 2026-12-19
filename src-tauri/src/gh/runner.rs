@@ -76,6 +76,7 @@ fn scrubbed(program: &str, args: &[String], parent: HashMap<OsString, OsString>)
     let mut cmd = Command::new(program);
     cmd.args(args).kill_on_drop(true);
     cmd.env_clear().envs(child_env(parent));
+    crate::platform::hide_window_tokio(&mut cmd);
     cmd
 }
 

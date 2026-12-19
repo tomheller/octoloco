@@ -95,3 +95,112 @@ fn tilde_rest_accepts_both_separators() {
     assert_eq!(tilde_rest("~"), None);
     assert_eq!(tilde_rest("/abs"), None);
 }
+
+// --- Windows launcher lookup (find_program) ---
+
+fn files(present: &[&str]) -> impl Fn(&std::path::Path) -> bool + use<> {
+    let set: Vec<PathBuf> = present.iter().map(PathBuf::from).collect();
+    move |p| set.contains(&p.to_path_buf())
+}
+
+fn path_of(dirs: &[&str]) -> OsString {
+    std::env::join_paths(dirs).unwrap()
+}
+
+#[test]
+fn a_bare_name_finds_a_cmd_launcher_on_path() {
+    let path = path_of(&["/a", "/b"]);
+    let got = find_program(
+        "code",
+        Some(&path),
+        Some(&os(".COM;.EXE;.BAT;.CMD")),
+        &files(&["/b/code.cmd"]),
+    );
+    assert_eq!(got, Some(PathBuf::from("/b/code.cmd")));
+}
+
+#[test]
+fn extensions_are_tried_in_pathext_order_and_earlier_dirs_win() {
+    let path = path_of(&["/a", "/b"]);
+    let both = files(&["/a/code.cmd", "/a/code.exe", "/b/code.exe"]);
+    assert_eq!(
+        find_program("code", Some(&path), Some(&os(".EXE;.CMD")), &both),
+        Some(PathBuf::from("/a/code.exe"))
+    );
+    assert_eq!(
+        find_program("code", Some(&path), Some(&os(".CMD;.EXE")), &both),
+        Some(PathBuf::from("/a/code.cmd"))
+    );
+}
+
+#[test]
+fn an_unset_pathext_uses_the_usual_extensions() {
+    let path = path_of(&["/a"]);
+    assert_eq!(
+        find_program("code", Some(&path), None, &files(&["/a/code.bat"])),
+        Some(PathBuf::from("/a/code.bat"))
+    );
+}
+
+#[test]
+fn a_name_with_an_extension_is_used_as_is_when_it_exists() {
+    let path = path_of(&["/a"]);
+    assert_eq!(
+        find_program("code.cmd", Some(&path), None, &files(&["/a/code.cmd"])),
+        Some(PathBuf::from("/a/code.cmd"))
+    );
+}
+
+#[test]
+fn an_explicit_path_is_not_searched_for_on_path() {
+    let path = path_of(&["/a"]);
+    let only_on_path = files(&["/a/code.cmd"]);
+    assert_eq!(
+        find_program("/x/code", Some(&path), None, &only_on_path),
+        None
+    );
+    assert_eq!(
+        find_program("/x/code", Some(&path), None, &files(&["/x/code.cmd"])),
+        Some(PathBuf::from("/x/code.cmd"))
+    );
+    assert_eq!(
+        find_program(
+            r"C:\tools\code",
+            None,
+            None,
+            &files(&[r"C:\tools\code.exe"])
+        ),
+        Some(PathBuf::from(r"C:\tools\code.exe"))
+    );
+}
+
+#[test]
+fn nothing_found_is_none_and_never_panics_on_odd_input() {
+    let path = path_of(&["/a"]);
+    assert_eq!(find_program("code", Some(&path), None, &files(&[])), None);
+    assert_eq!(
+        find_program("code", None, None, &files(&["/a/code.exe"])),
+        None
+    );
+    assert_eq!(find_program("", Some(&path), None, &files(&[])), None);
+    assert_eq!(
+        find_program("code", Some(&os("")), Some(&os(";;")), &files(&[])),
+        None
+    );
+}
+
+#[test]
+fn off_windows_the_program_is_left_alone() {
+    if !cfg!(windows) {
+        assert_eq!(resolve_program("code"), os("code"));
+        assert_eq!(resolve_program("/usr/bin/vim"), os("/usr/bin/vim"));
+    }
+}
+
+#[test]
+fn hiding_the_window_changes_nothing_off_windows() {
+    let mut c = std::process::Command::new("true");
+    hide_window(&mut c);
+    assert!(c.status().unwrap().success());
+    assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
+}
