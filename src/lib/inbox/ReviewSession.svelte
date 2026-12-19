@@ -12,19 +12,28 @@
   //              PR, add one left out, change the budget or order to re-plan,
   //              then "Start session" runs the plan as the queue
   //   active  -> one PR at a time, Previous / Next move only within the queue,
-  //              Done / Skip mark the current PR, "End session" finishes
-  //   summary -> completed and skipped counts, "New session" returns to select
+  //              Done / Skip mark the current PR, "End session" finishes.
+  //              A clock runs on the current PR (U50): elapsed against the
+  //              budget for a planned session, a soft "time's up" nudge that
+  //              never ends the session, and Pause / Resume.
+  //   summary -> completed and skipped counts, minutes spent per PR against
+  //              its estimate; a planned session is saved to the local history
+  //              (D10) as it ends; "New session" returns to select
   import type { InboxRow, LeftOut, PlannedPr, SessionOrder, SessionPlan } from "../bindings";
   import type { Api } from "../api";
   import { estLabel } from "./rowMeta";
+  import { budgetShare, fmtClock, fmtSpent } from "./sessionTime";
 
   let {
     rows,
     onselect = () => {},
     api = null,
+    clock = () => Date.now(),
   }: {
-    /** Plans the session (U46); without it the session is pick-yourself only. */
-    api?: Partial<Pick<Api, "planReviewSession">> | null;
+    /** Plans the session (U46) and saves it to history (D10); without it the session is pick-yourself only. */
+    api?: Partial<Pick<Api, "planReviewSession" | "recordReviewSession">> | null;
+    /** Milliseconds now; tests pass their own. */
+    clock?: () => number;
     /** Candidate PRs; only Needs-me rows are offered. */
     rows: InboxRow[];
     /** Called with the PR id each time navigation lands on a PR. */
@@ -58,6 +67,42 @@
   let token = 0;
   /** The plan's per-PR estimates once a planned session has started. */
   let estimates = $state<Record<string, number | null>>({});
+  /** The plan's unscaled estimate per PR, kept to record the session. */
+  let bases = $state<Record<string, number | null>>({});
+  let timed = $state(false);
+
+  // The clock (U50). `spent` holds seconds per PR; the running PR's current
+  // stretch is added on top, so nothing is lost when time is settled.
+  let spent = $state<Record<string, number>>({});
+  let paused = $state(false);
+  let stamp = $state(0);
+  let tickAt = $state(0);
+  let nudged = $state(false);
+  let sessionId = "";
+  let recorded = $state<"idle" | "saved" | "failed">("idle");
+
+  const running = $derived(phase === "active" && !paused);
+  const liveSpent = (id: string): number => (spent[id] ?? 0) + (running && id === current ? Math.max(0, (tickAt - stamp) / 1000) : 0);
+  const elapsed = $derived(queue.reduce((n, id) => n + liveSpent(id), 0));
+  const timeUp = $derived(timed && elapsed >= budget * 60);
+
+  /** Adds the running PR's time up to now into `spent`. */
+  function settle() {
+    const t = clock();
+    if (current !== null && phase === "active" && !paused) {
+      spent = { ...spent, [current]: (spent[current] ?? 0) + Math.max(0, (t - stamp) / 1000) };
+    }
+    stamp = t;
+    tickAt = t;
+  }
+
+  $effect(() => {
+    if (!running) return;
+    const h = setInterval(() => {
+      tickAt = clock();
+    }, 1000);
+    return () => clearInterval(h);
+  });
 
   const planned = $derived(planItems.reduce((n, p) => n + (p.est_min ?? 0) + OVERHEAD_MIN, 0));
   const overBy = $derived(Math.max(0, Math.round((planned - budget) * 2) / 2));
@@ -120,10 +165,9 @@
     const ids = planItems.map((p) => p.pr_id).filter((id) => candidates.some((r) => r.node_id === id));
     if (ids.length === 0) return;
     estimates = Object.fromEntries(planItems.map((p) => [p.pr_id, p.est_min]));
-    queue = ids;
-    marks = {};
-    phase = "active";
-    land(0);
+    bases = Object.fromEntries(planItems.map((p) => [p.pr_id, p.base_min]));
+    timed = true;
+    begin(ids);
   }
 
   const current = $derived(queue[index] ?? null);
@@ -137,6 +181,12 @@
 
   function land(i: number) {
     if (i < 0 || i >= queue.length) return;
+    if (phase === "active") {
+      settle();
+      paused = false;
+      stamp = clock();
+      tickAt = stamp;
+    }
     index = i;
     onselect(queue[i]);
   }
@@ -145,21 +195,59 @@
     // Keep candidate order, drop ids no longer offered; empty cannot start.
     const ids = candidates.map((r) => r.node_id).filter((id) => picked.includes(id));
     if (ids.length === 0) return;
+    estimates = {};
+    bases = {};
+    timed = false;
+    begin(ids);
+  }
+
+  function begin(ids: string[]) {
     queue = ids;
     marks = {};
-    estimates = {};
+    spent = {};
+    paused = false;
+    nudged = false;
+    recorded = "idle";
+    sessionId = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `s-${clock()}`;
+    index = 0;
+    stamp = clock();
+    tickAt = stamp;
     phase = "active";
     land(0);
   }
 
   function mark(m: Mark) {
     if (current === null) return;
+    settle();
     marks = { ...marks, [current]: m };
     if (index < queue.length - 1) land(index + 1);
   }
 
-  function end() {
+  function togglePause() {
+    settle();
+    paused = !paused;
+    stamp = clock();
+    tickAt = stamp;
+  }
+
+  async function end() {
+    settle();
     phase = "summary";
+    await save();
+  }
+
+  /** Saves a planned session's finished PRs to the local history; manual sessions have no estimate and are not kept. */
+  async function save() {
+    if (!timed || !api?.recordReviewSession) return;
+    const results = queue
+      .filter((id) => marks[id] !== undefined && (bases[id] ?? 0) > 0)
+      .map((id) => {
+        const row = candidates.find((r) => r.node_id === id);
+        return { pr_id: id, reason: row?.reason ?? "REVIEW_REQUESTED", est_min: bases[id] as number, actual_min: (spent[id] ?? 0) / 60, done: marks[id] === "done" };
+      });
+    if (results.length === 0) return;
+    const r = await api.recordReviewSession(sessionId, results);
+    recorded = "error" in r ? "failed" : "saved";
   }
 
   function reset() {
@@ -167,6 +255,11 @@
     queue = [];
     marks = {};
     estimates = {};
+    bases = {};
+    timed = false;
+    spent = {};
+    paused = false;
+    nudged = false;
     index = 0;
     phase = "select";
   }
@@ -284,21 +377,52 @@
     <h2>Review session</h2>
     <p class="pos" data-testid="session-position">{index + 1} of {queue.length}</p>
     <div class="meter" aria-hidden="true"><span style:width="{((index + 1) / queue.length) * 100}%"></span></div>
+    <p class="clock" data-testid="session-timer" data-paused={paused}>
+      <span class="now">{fmtClock(elapsed)}</span>{#if timed}<span class="of">{` of ${fmtClock(budget * 60)}`}</span>{/if}{#if paused}<span class="of">{" · paused"}</span>{/if}
+    </p>
+    {#if timed}
+      <div class="meter time" class:over={timeUp} aria-hidden="true"><span style:width="{budgetShare(elapsed, budget) * 100}%"></span></div>
+    {/if}
+    {#if timeUp && !nudged}
+      <p class="nudge" role="status" data-testid="session-timeup">
+        Time's up. Wrap up this one, or keep going.
+        <button type="button" class="link" onclick={() => (nudged = true)}>Keep going</button>
+        <button type="button" class="link" onclick={() => void end()}>End session</button>
+      </p>
+    {/if}
     {#if currentRow}
       <p class="cur" data-testid="session-current" title={currentRow.title}>#{currentRow.number} {currentRow.title}</p>
-      <p class="repo">{currentRow.repo_full_name}{#if estLabel(estimates[currentRow.node_id])} · <span data-testid="session-est">{estLabel(estimates[currentRow.node_id])}</span>{/if}</p>
+      <p class="repo-line"><span class="repo">{currentRow.repo_full_name}</span>{#if estLabel(estimates[currentRow.node_id])}<span class="repo" aria-hidden="true">·</span><span class="repo" data-testid="session-est">{estLabel(estimates[currentRow.node_id])}</span>{/if}</p>
     {/if}
     <div class="session-actions">
       <button type="button" disabled={index === 0} onclick={() => land(index - 1)}>Previous</button>
       <button type="button" disabled={index >= queue.length - 1} onclick={() => land(index + 1)}>Next</button>
       <button type="button" onclick={() => mark("done")}>Done</button>
       <button type="button" onclick={() => mark("skipped")}>Skip</button>
-      <button type="button" onclick={end}>End session</button>
+      <button type="button" onclick={togglePause}>{paused ? "Resume" : "Pause"}</button>
+      <button type="button" onclick={() => void end()}>End session</button>
     </div>
   {:else}
     <h2>Session summary</h2>
     <p data-testid="session-completed">Completed: {completed}</p>
     <p data-testid="session-skipped">Skipped: {skipped}</p>
+    <p data-testid="session-total" class="muted">Time: {fmtSpent(elapsed)}{timed ? ` of ${budget} min` : ""}</p>
+    {#if queue.length > 0}
+      <ul class="plan summary" data-testid="session-spent-list">
+        {#each queue as id (id)}
+          {@const row = candidates.find((r) => r.node_id === id)}
+          <li data-testid="session-spent" data-id={id} data-mark={marks[id] ?? "none"}>
+            <span class="est">{marks[id] === undefined ? "–" : fmtSpent(spent[id] ?? 0)}</span>
+            <span class="what">
+              <span class="t" title={row?.title ?? id}>#{row?.number ?? "?"} {row?.title ?? id}</span>
+              <span class="why">{marks[id] === "done" ? "Done" : marks[id] === "skipped" ? "Skipped" : "Not reached"}{#if estLabel(estimates[id]) && marks[id] !== undefined}{` · estimated ${estLabel(estimates[id])}`}{/if}</span>
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if recorded === "saved"}<p class="muted" data-testid="session-saved">Saved to your local history; later estimates adjust to your pace.</p>{/if}
+    {#if recorded === "failed"}<p class="err" role="alert" data-testid="session-save-failed">Couldn't save this session to your history.</p>{/if}
     <button type="button" onclick={reset}>New session</button>
   {/if}
 </section>
@@ -319,6 +443,14 @@
   .pick-list label:hover { background: var(--hover); }
   .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--t-row); }
   .repo { min-width: 0; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--t-mono); }
+  .repo-line { display: flex; gap: var(--s-2); min-width: 0; }
+  .clock { font: var(--t-mono); font-variant-numeric: tabular-nums; }
+  .clock .now { font-size: 1.4em; color: var(--text); }
+  .clock .of { color: var(--muted); }
+  .meter.time span { background: var(--primary); }
+  .meter.time.over span { background: var(--fail-fg); }
+  .nudge { padding: var(--s-2) var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+  .plan.summary li { grid-template-columns: 8ch minmax(0, 1fr); }
   .fit { margin-right: var(--s-2); }
   .budget { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
   .chip { padding: var(--s-1) var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-pill); background: var(--surface); color: var(--text); font: var(--t-chip); cursor: pointer; }
