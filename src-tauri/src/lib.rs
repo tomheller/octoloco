@@ -35,6 +35,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::orgs::set_org_enabled,
             commands::inbox::inbox_list,
             commands::session_plan::plan_review_session,
+            commands::session_plan::record_review_session,
             commands::inbox::inbox_counts,
             commands::reminders::set_pr_reminder,
             commands::reminders::clear_pr_reminder,

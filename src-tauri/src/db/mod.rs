@@ -42,6 +42,9 @@ mod repo_ignore_tests;
 pub mod repo_mute;
 #[cfg(test)]
 mod repo_mute_tests;
+pub mod review_session;
+#[cfg(test)]
+mod review_session_tests;
 #[cfg(test)]
 mod saved_filter_tests;
 pub mod sync_state;
@@ -124,6 +127,13 @@ pub enum DbError {
         field: &'static str,
         why: &'static str,
     },
+    /// A review-session history field failed its check. Names the field and
+    /// the rule only, never the refused value.
+    #[error("review session {field} refused: {why}")]
+    InvalidReviewSession {
+        field: &'static str,
+        why: &'static str,
+    },
     /// A workspace field failed its check. Names the field and the rule
     /// only, never the refused value.
     #[error("workspace {field} refused: {why}")]
@@ -185,6 +195,7 @@ fn migration_steps() -> Vec<M<'static>> {
         )),
         M::up(include_str!("../../migrations/0012_multi_account.sql")),
         M::up(include_str!("../../migrations/0013_my_team_account.sql")),
+        M::up(include_str!("../../migrations/0014_review_session.sql")),
     ]
 }
 

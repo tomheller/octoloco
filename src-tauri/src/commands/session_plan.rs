@@ -6,10 +6,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use rusqlite::Connection;
+use serde::Deserialize;
+use specta::Type;
 use tauri::State;
 
 use super::inbox::{Bucket, InboxError, InboxRow, inbox_list_with};
 use crate::db::pr_files::load_pr_files;
+use crate::db::review_session::{Outcome, SessionEntry, record_session, speed_factor};
 use crate::db::{Db, DbError};
 use crate::inbox::session_plan::{
     Candidate, FileStat, SessionOrder, SessionPlan, estimate_minutes, plan, round_half,
@@ -68,18 +71,24 @@ fn extras(c: &Connection, me: &str, ids: &[&str]) -> Result<HashMap<String, Extr
     Ok(out)
 }
 
+/// What a row says about a PR, for its estimate.
+pub struct RowFacts<'a> {
+    pub reason: &'a str,
+    pub additions: Option<u32>,
+    pub deletions: Option<u32>,
+    pub viewed_before: bool,
+    pub author: Option<&'a str>,
+}
+
 /// The review estimate shown on a PR, in minutes to the half: `None` for a PR
 /// that is not review work. Reads only the stored sizes.
 pub fn estimate_for(
     c: &Connection,
     id: &str,
-    reason: &str,
-    additions: Option<u32>,
-    deletions: Option<u32>,
-    viewed_before: bool,
-    author: Option<&str>,
+    row: &RowFacts<'_>,
+    speed: f64,
 ) -> Result<Option<f64>, DbError> {
-    if !crate::inbox::session_plan::is_review_work(reason) {
+    if !crate::inbox::session_plan::is_review_work(row.reason) {
         return Ok(None);
     }
     let files: Vec<FileStat> = load_pr_files(c, id)?
@@ -103,23 +112,25 @@ pub fn estimate_for(
         repo_full_name: String::new(),
         number: 0,
         title: String::new(),
-        reason: reason.to_string(),
+        reason: row.reason.to_string(),
         bucket: "NEEDS_ME".into(),
         is_draft: false,
         my_role: String::new(),
         files,
         files_truncated: truncated,
-        additions,
-        deletions,
+        additions: row.additions,
+        deletions: row.deletions,
         waiting_hours: None,
         direct_request: false,
         pinned: false,
         is_stale: false,
         ci_state: None,
-        viewed_before,
-        author_is_bot: author.is_some_and(|a| a.to_ascii_lowercase().ends_with("[bot]")),
+        viewed_before: row.viewed_before,
+        author_is_bot: row
+            .author
+            .is_some_and(|a| a.to_ascii_lowercase().ends_with("[bot]")),
     };
-    Ok(estimate_minutes(&cand, 1.0).map(round_half))
+    Ok(estimate_minutes(&cand, speed).map(round_half))
 }
 
 fn hours_between(from: &str, now: &str) -> Option<f64> {
@@ -196,14 +207,62 @@ pub fn plan_review_session(
     budget_minutes: u32,
     order: SessionOrder,
 ) -> Result<SessionPlan, InboxError> {
-    // The personal speed factor arrives with the session history (D10).
+    let speed = db.read(speed_factor).map_err(db_err)?;
     plan_review_session_with(
         &db,
         budget_minutes,
         order,
-        1.0,
+        speed,
         &crate::db::writers::now_iso(),
     )
+}
+
+/// One PR worked in a finished session.
+#[derive(Debug, Clone, PartialEq, Deserialize, Type)]
+pub struct SessionPrResult {
+    pub pr_id: String,
+    pub reason: String,
+    /// The plan's `base_min` for this PR.
+    pub est_min: f64,
+    pub actual_min: f64,
+    /// True when the PR was marked done, false when skipped.
+    pub done: bool,
+}
+
+/// Records a finished session's PRs into the local history (D10).
+pub fn record_review_session_with(
+    db: &Db,
+    session_id: &str,
+    results: &[SessionPrResult],
+    now: &str,
+) -> Result<(), InboxError> {
+    let entries: Vec<SessionEntry> = results
+        .iter()
+        .map(|r| SessionEntry {
+            pr_id: r.pr_id.clone(),
+            reason: r.reason.clone(),
+            est_min: r.est_min,
+            actual_min: r.actual_min,
+            outcome: if r.done {
+                Outcome::Done
+            } else {
+                Outcome::Skipped
+            },
+        })
+        .collect();
+    db.write(|c| record_session(c, session_id, &entries, now))
+        .map_err(db_err)
+}
+
+/// Saves how a review session went; local only.
+#[tauri::command]
+#[specta::specta]
+pub fn record_review_session(
+    db: State<'_, Arc<Db>>,
+    session_id: String,
+    results: Vec<SessionPrResult>,
+) -> Result<(), InboxError> {
+    record_review_session_with(&db, &session_id, &results, &crate::db::writers::now_iso())
 }
 
 #[cfg(test)]

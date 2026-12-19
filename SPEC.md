@@ -40,7 +40,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - D7 [retired, aim] How many days are merged/closed PRs kept for search before the retention job deletes them? Answered by N11: 30 days.
 - D8 [approved, must] The signed-in account and PR participants may be GitHub Enterprise Managed User logins (handle, one underscore, alphanumeric shortcode, at most 39 characters in all); org names and search qualifiers keep the strict login alphabet. | gate: src-tauri/src/db/login_tests.rs
 - D9 [approved, aim] Users keep private notes and reusable per-PR checklists locally; sync preserves them and never posts them to GitHub. | gate: review
-- D10 [approved, aim] Review session history (per PR: reason, estimated and actual minutes, outcome, when) is stored locally and never sent to GitHub; a personal speed factor, the average of actual over estimated minutes clamped to 0.5 to 2, scales later estimates. | gate: src-tauri/src/db/review_session_tests.rs | serves: U47
+- D10 [approved, aim] Review session history (per PR: reason, estimated and actual minutes, outcome, when) is stored locally and never sent to GitHub; a personal speed factor, the average of actual over estimated minutes clamped to 0.5 to 2, scales later estimates (estimates are stored unscaled; only the last 50 finished PRs count, with at least 3 needed; skipped PRs and PRs left open over 3 hours are ignored). | gate: src-tauri/src/db/review_session_tests.rs | serves: U47
 
 ## S · Sync
 - S1 [approved, must] Discovery uses a bounded number of GraphQL search queries per org per cycle, not per-repo calls. | gate: src-tauri/src/sync/discovery_tests.rs

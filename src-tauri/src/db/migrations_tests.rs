@@ -86,7 +86,7 @@ fn foreign_keys_are_enforced() {
 #[test]
 fn latest_version_covers_all_migrations() {
     let conn = open_in_memory().unwrap();
-    assert_eq!(version(&conn), 13);
+    assert_eq!(version(&conn), 14);
 }
 
 #[test]
@@ -342,7 +342,7 @@ fn the_startup_message_explains_a_newer_database_without_raw_errors() {
     let newer = open_failure_message(
         &DbError::TooNew {
             found: 20,
-            supported: 13,
+            supported: 14,
         },
         p,
     );

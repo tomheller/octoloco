@@ -125,8 +125,11 @@ pub struct PlannedPr {
     pub number: u32,
     pub title: String,
     pub reason: String,
-    /// Estimated minutes of review, rounded to the half minute.
+    /// Estimated minutes of review at your pace, to the half minute.
     pub est_min: f64,
+    /// The same estimate at average pace (speed 1.0): what session history
+    /// records, so the speed factor does not compound.
+    pub base_min: f64,
     /// Relative worth; only the order matters.
     pub value: u32,
     /// Plain-words reasons it was picked.
@@ -159,6 +162,8 @@ pub struct LeftOut {
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 pub struct SessionPlan {
     pub budget_min: u32,
+    /// Your speed factor the estimates were scaled by (1.0 = average).
+    pub speed: f64,
     /// Estimated minutes of the picks, switching overhead included.
     pub planned_min: f64,
     pub items: Vec<PlannedPr>,
@@ -170,6 +175,8 @@ pub struct SessionPlan {
 struct Scored<'a> {
     c: &'a Candidate,
     est: f64,
+    /// `est` at average pace.
+    base: f64,
     value: f64,
     /// Whole half-minutes of `est + OVERHEAD_MIN`.
     cost: usize,
@@ -329,9 +336,11 @@ fn score<'a>(c: &'a Candidate, speed: f64) -> Option<Scored<'a>> {
             effective_lines(c).round() as u64
         ),
     );
+    let base = estimate_minutes(c, 1.0)?;
     Some(Scored {
         c,
         est,
+        base,
         value,
         cost: half_minutes(est + OVERHEAD_MIN),
         why,
@@ -376,6 +385,7 @@ fn planned(s: &Scored<'_>) -> PlannedPr {
         title: s.c.title.clone(),
         reason: s.c.reason.clone(),
         est_min: round_half(s.est),
+        base_min: round_half(s.base),
         value: s.value.round() as u32,
         why: s.why.clone(),
     }
@@ -453,6 +463,7 @@ pub fn plan(
     let planned_cost: usize = chosen.iter().map(|s| s.cost).sum();
     SessionPlan {
         budget_min,
+        speed: clamp_speed(speed),
         planned_min: planned_cost as f64 / UNIT,
         items: ordered(chosen, order),
         left_out: left,

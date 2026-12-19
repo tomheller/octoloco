@@ -200,6 +200,7 @@ pub fn inbox_list_with(
                 .collect::<Result<Vec<_>, _>>()?;
             let new_events = new_events_since_viewed(c)?;
             let labels = labels_by_pr(c)?;
+            let speed = crate::db::review_session::speed_factor(c)?;
             let estimates = items
                 .iter()
                 .zip(&shas)
@@ -207,11 +208,14 @@ pub fn inbox_list_with(
                     super::session_plan::estimate_for(
                         c,
                         &i.node_id,
-                        &i.reason,
-                        i.additions.and_then(|n| u32::try_from(n).ok()),
-                        i.deletions.and_then(|n| u32::try_from(n).ok()),
-                        viewed.is_some(),
-                        i.author_login.as_deref(),
+                        &super::session_plan::RowFacts {
+                            reason: &i.reason,
+                            additions: i.additions.and_then(|n| u32::try_from(n).ok()),
+                            deletions: i.deletions.and_then(|n| u32::try_from(n).ok()),
+                            viewed_before: viewed.is_some(),
+                            author: i.author_login.as_deref(),
+                        },
+                        speed,
                     )
                 })
                 .collect::<Result<Vec<_>, _>>()?;

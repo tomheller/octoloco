@@ -47,6 +47,8 @@ export const commands = {
 	inboxList: (bucket: Bucket, repoId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<InboxRow_Serialize[]>("inbox_list", { bucket, repoId }, options),
 	/**  Plans a time-boxed review session of `budget_minutes`. */
 	planReviewSession: (budgetMinutes: number, order: SessionOrder, options?: InvokeOptions) => __TAURI_INVOKE<SessionPlan>("plan_review_session", { budgetMinutes, order }, options),
+	/**  Saves how a review session went; local only. */
+	recordReviewSession: (sessionId: string, results: SessionPrResult[], options?: InvokeOptions) => __TAURI_INVOKE<null>("record_review_session", { sessionId, results }, options),
 	/**  Counts every inbox bucket (database only; never starts gh). */
 	inboxCounts: (options?: InvokeOptions) => __TAURI_INVOKE<InboxTally>("inbox_counts", undefined, options),
 	setPrReminder: (prId: string, dueAt: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_pr_reminder", { prId, dueAt }, options),
@@ -606,8 +608,13 @@ export type PlannedPr = {
 	number: number,
 	title: string,
 	reason: string,
-	/**  Estimated minutes of review, rounded to the half minute. */
+	/**  Estimated minutes of review at your pace, to the half minute. */
 	est_min: number | null,
+	/**
+	 *  The same estimate at average pace (speed 1.0): what session history
+	 *  records, so the speed factor does not compound.
+	 */
+	base_min: number | null,
 	/**  Relative worth; only the order matters. */
 	value: number,
 	/**  Plain-words reasons it was picked. */
@@ -923,11 +930,24 @@ export type SessionOrder =
 /**  The planner's answer. */
 export type SessionPlan = {
 	budget_min: number,
+	/**  Your speed factor the estimates were scaled by (1.0 = average). */
+	speed: number | null,
 	/**  Estimated minutes of the picks, switching overhead included. */
 	planned_min: number | null,
 	items: PlannedPr[],
 	/**  Qualifying PRs that are not in the plan, best value first. */
 	left_out: LeftOut[],
+};
+
+/**  One PR worked in a finished session. */
+export type SessionPrResult = {
+	pr_id: string,
+	reason: string,
+	/**  The plan's `base_min` for this PR. */
+	est_min: number | null,
+	actual_min: number | null,
+	/**  True when the PR was marked done, false when skipped. */
+	done: boolean,
 };
 
 /**  Safe settings failures; values supplied by the caller are never included. */

@@ -303,3 +303,69 @@ fn inbox_rows_carry_an_estimate_for_review_work_only() {
     assert_eq!(est(2), None);
     assert_eq!(est(3), Some(6.5));
 }
+
+// --- session history and the speed factor (D10) ---
+
+fn result(n: i64, est: f64, actual: f64, done: bool) -> SessionPrResult {
+    SessionPrResult {
+        pr_id: id(n),
+        reason: "REVIEW_REQUESTED".into(),
+        est_min: est,
+        actual_min: actual,
+        done,
+    }
+}
+
+#[test]
+fn recorded_sessions_are_stored_locally() {
+    let t = temp_db("record", vec![], true);
+    record_review_session_with(
+        &t.db,
+        "s1",
+        &[result(1, 10.0, 12.0, true), result(2, 5.0, 0.0, false)],
+        NOW,
+    )
+    .unwrap();
+    let n: i64 =
+        t.db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM review_session_pr", [], |r| r.get(0))?))
+            .unwrap();
+    assert_eq!(n, 2);
+    assert_eq!(
+        record_review_session_with(&t.db, "", &[result(1, 10.0, 1.0, true)], NOW),
+        Err(InboxError::Database)
+    );
+}
+
+#[test]
+fn history_scales_later_plans_and_keeps_the_unscaled_estimate_for_recording() {
+    let t = temp_db("speed", vec![pr(1, "alice", 400, None)], true);
+    derive(&t.db, 1, "NEEDS_ME", "REVIEW_REQUESTED", "REVIEWER");
+    let before = plan_review_session_with(&t.db, 120, SessionOrder::Value, 1.0, NOW).unwrap();
+    assert_eq!(
+        (
+            before.speed,
+            before.items[0].est_min,
+            before.items[0].base_min
+        ),
+        (1.0, 13.0, 13.0)
+    );
+    // Three reviews that each took 1.5x the estimate: you are 1.5x slower.
+    let past: Vec<_> = (11..=13).map(|n| result(n, 10.0, 15.0, true)).collect();
+    record_review_session_with(&t.db, "s1", &past, NOW).unwrap();
+    let speed = t.db.read(crate::db::review_session::speed_factor).unwrap();
+    let after = plan_review_session_with(&t.db, 120, SessionOrder::Value, speed, NOW).unwrap();
+    assert!((after.speed - 1.5).abs() < 1e-9);
+    assert_eq!(after.items[0].est_min, 19.5);
+    // The unscaled figure is what a recorded session should store.
+    assert_eq!(after.items[0].base_min, 13.0);
+}
+
+#[test]
+fn row_estimates_use_your_speed_factor_like_the_plan() {
+    let t = temp_db("rowspeed", vec![pr(1, "alice", 400, None)], true);
+    derive(&t.db, 1, "NEEDS_ME", "REVIEW_REQUESTED", "REVIEWER");
+    let past: Vec<_> = (11..=13).map(|n| result(n, 10.0, 20.0, true)).collect();
+    record_review_session_with(&t.db, "s1", &past, NOW).unwrap();
+    let rows = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    assert_eq!(rows[0].est_min, Some(26.0));
+}
