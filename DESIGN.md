@@ -207,7 +207,7 @@ default; configurable), muted bots never count. Item returns with dashed "back �
 
 **Controls** — no browser-native control shows: menus are `ui/Select` (a button plus listbox, keyboard and screen-reader complete), checkboxes and radios are restyled globally in `app.css`, `class="switch"` makes a checkbox a switch, buttons use `.btn` (`.primary` for the one main action, `.sm` for compact). Times and dates are `ui/TimeField` and `ui/DateTimeField` (built on Select); number fields keep the platform editor without spin arrows. `/` and the title-bar search work on every screen: they filter the inbox, focus the Repos filter, or jump to the inbox first.
 
-**Details pane** — header (repo#number, branch chips, title, status chips, URL), an action bar (Open in browser, Mark done as the one primary, Snooze, Pin), the changed-since banner, tabs with an underline, then cards (`DetailSection`): Overview (a bordered facts grid, then the description at 13.5px/1.6, max 68ch), Stack, and Private notes & checklist side by side; Reviewers (state chips) and Local sit in a sticky right column from 860px.
+**Details pane** — header (repo#number, branch chips, title, status chips, URL), an action bar (Open in browser, Mark done as the one primary, Snooze, Pin), the changed-since banner, tabs with an underline, then cards (`DetailSection`): Overview (flat facts, a quiet caption over each value, then the description at 13.5px/1.6, max 68ch), Stack, and Private notes & checklist side by side; Reviewers (state chips) and Local sit in a sticky right column from 860px.
 
 **Sync cadence** — Settings picks the sync interval (30 s to 1 h) and the closed-PR check interval (5 min to 6 h); stored as `sync_interval_s` (floor 10 s) and `sweep_interval_s` (floor 60 s).
 
