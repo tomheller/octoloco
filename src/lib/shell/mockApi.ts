@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { AccountInfo, RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError } from "../bindings";
+import type { AccountInfo, RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -92,6 +92,11 @@ export interface MockApi extends Api {
   saveSavedFilterImpl: (name: string, queryJson: string) => Promise<{ ok: number } | { error: SavedFilterError | "Unknown" }>;
   /** Override to fail remove_saved_filter; the default deletes from savedFilters. */
   removeSavedFilterImpl: (id: number) => Promise<{ ok: null } | { error: SavedFilterError | "Unknown" }>;
+  /** Override to control plan_review_session; the default plans nothing. */
+  planReviewSessionImpl: (budgetMinutes: number, order: SessionOrder) => Promise<Awaited<ReturnType<Api["planReviewSession"]>>>;
+  planReviewSessionCalls: Array<[number, SessionOrder]>;
+  /** Every record_review_session(sessionId, results) call. */
+  recordReviewSessionCalls: Array<[string, SessionPrResult[]]>;
   /** What trayPopoverView resolves to (N9). */
   trayView: TrayPopoverView_Serialize;
   /** Override to control open_worktree; the default resolves with a worktree at path "/wt/<pr id>". */
@@ -268,6 +273,17 @@ export function mockApi(
       return { ok: (m.inbox.rows[bucket] ?? []).filter((r) => !muted.has(r.repo_full_name.toLowerCase())).map((r) => ({ ...r })) };
     },
     inboxCountsImpl: async () => ({ ok: { ...m.inbox.tally } }),
+    planReviewSessionImpl: async (budget) => ({ ok: { budget_min: budget, speed: 1, planned_min: 0, items: [], left_out: [] } }),
+    planReviewSessionCalls: [],
+    recordReviewSessionCalls: [],
+    async planReviewSession(budget, order) {
+      m.planReviewSessionCalls.push([budget, order]);
+      return m.planReviewSessionImpl(budget, order);
+    },
+    async recordReviewSession(sessionId, results) {
+      m.recordReviewSessionCalls.push([sessionId, results]);
+      return { ok: null };
+    },
     async inboxList(bucket, repoId) {
       m.calls.inboxList.push([bucket, repoId]);
       return m.inboxListImpl(bucket, repoId);

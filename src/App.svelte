@@ -30,7 +30,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   import { createInboxScreen } from "./lib/inbox/screen";
   import { createKeymap, type Keymap } from "./lib/keyboard/keymap";
   import { APP_KEYMAP, WORKSPACE_DIGITS, stepTab } from "./lib/keyboard/rowKeys";
-  import type { UndoToken_Serialize } from "./lib/bindings";
+  import type { SessionOrder, UndoToken_Serialize } from "./lib/bindings";
   import { createQueryStore } from "./lib/stores/query";
   import { createSearchChips } from "./lib/stores/chips";
   import { anyOrgEnabled, firstRunSteps, orgListView } from "./lib/orgs/picker";
@@ -254,6 +254,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     clearPrReminder: (id: string) => api.clearPrReminder(id),
     getPrReminder: (id: string) => api.getPrReminder(id),
     listRepos: () => api.listRepos(),
+    planReviewSession: (minutes: number, order: SessionOrder) => api.planReviewSession(minutes, order),
   };
   async function undoLast() {
     const t = lastUndo;

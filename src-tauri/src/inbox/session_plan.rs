@@ -154,6 +154,8 @@ pub struct LeftOut {
     pub title: String,
     pub reason: String,
     pub est_min: f64,
+    /// The same estimate at average pace, as in [`PlannedPr`].
+    pub base_min: f64,
     pub value: u32,
     pub cause: LeftOutCause,
 }
@@ -399,6 +401,7 @@ fn left_out(s: &Scored<'_>, cause: LeftOutCause) -> LeftOut {
         title: s.c.title.clone(),
         reason: s.c.reason.clone(),
         est_min: round_half(s.est),
+        base_min: round_half(s.base),
         value: s.value.round() as u32,
         cause,
     }

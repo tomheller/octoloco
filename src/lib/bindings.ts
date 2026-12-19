@@ -489,6 +489,8 @@ export type LeftOut = {
 	title: string,
 	reason: string,
 	est_min: number | null,
+	/**  The same estimate at average pace, as in [`PlannedPr`]. */
+	base_min: number | null,
 	value: number,
 	cause: LeftOutCause,
 };

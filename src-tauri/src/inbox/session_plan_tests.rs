@@ -417,3 +417,16 @@ fn estimates_are_rounded_to_the_half_minute_in_the_output() {
     );
     assert_eq!(p.items[0].est_min, 5.0);
 }
+
+#[test]
+fn left_out_prs_carry_the_unscaled_estimate_too() {
+    let p = plan(
+        &[cand("huge", "REVIEW_REQUESTED", 400)],
+        5,
+        SessionOrder::Value,
+        2.0,
+    );
+    assert_eq!(p.left_out[0].est_min, 26.0);
+    assert_eq!(p.left_out[0].base_min, 13.0);
+    assert_eq!(p.speed, 2.0);
+}

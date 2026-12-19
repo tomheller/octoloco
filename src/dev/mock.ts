@@ -29,6 +29,15 @@ const needs = [
 const wait = [R(201, "AWAITING_REVIEWERS", "WAITING", "Split the invoice export job", "acme/api", "tomheller", 20), R(202, "DRAFT", "WAITING", "Spike: offline mode for the editor", "acme/web", "tomheller", 70, { is_draft: true })];
 api.inbox = { rows: { NeedsMe: q.get("zero") ? [] : needs, Pinned: [], Waiting: wait, Done: [R(301, "REVIEW_REQUESTED", "NEEDS_ME", "Add dark mode toggle", "acme/web", "priya-r", 200)] },
   tally: { needs_me: q.get("zero") ? 0 : needs.length, pinned: 0, waiting: 2, done: 1 } };
+// Dev-only stand-in for the Rust planner: review work, 3 + lines/40 minutes, greedy within 85%.
+api.planReviewSessionImpl = async (budget: number) => {
+  const work = needs.filter((r) => ["REVIEW_REQUESTED", "RE_REVIEW_REQUESTED", "NEW_COMMITS_SINCE_MY_REVIEW", "READY_TO_MERGE"].includes(r.reason));
+  const est = (r: any) => Math.round((3 + ((r.additions ?? 0) + (r.deletions ?? 0)) / 40) * (r.reason === "READY_TO_MERGE" ? 0.3 : r.reason === "REVIEW_REQUESTED" ? 1 : 0.4) * 2) / 2;
+  const mk = (r: any) => ({ pr_id: r.node_id, repo_full_name: r.repo_full_name, number: r.number, title: r.title, reason: r.reason, est_min: est(r), base_min: est(r), value: 100 });
+  let used = 0; const items: any[] = []; const left_out: any[] = [];
+  for (const r of work) { const e = est(r) + 1; if (used + e <= budget * 0.85) { used += e; items.push({ ...mk(r), why: [`about ${est(r)} min for ~${(r.additions ?? 0) + (r.deletions ?? 0)} lines`, "you were asked by name"] }); } else left_out.push({ ...mk(r), cause: e > budget ? "TooBig" : "NoRoom" }); }
+  return { ok: { budget_min: budget, speed: 1, planned_min: used, items, left_out } };
+};
 const RP = (id: number, org: string, name: string, over: any = {}) => ({ repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false, local_path: null, clone_target: `/home/tom/code/${org}/${name}`, open_prs: 0, ...over });
 api.repos = [RP(1, "acme", "api", { local_path: "/home/tom/code/acme/api", open_prs: 5 }), RP(2, "acme", "web", { open_prs: 2 }), RP(3, "acme", "infra"), RP(4, "acme", "legacy-billing", { is_archived: true }), RP(5, "lumen", "docs"), RP(6, "lumen", "sdk", { local_path: "/home/tom/code/lumen/sdk" })];
 api.accounts = multi ? [

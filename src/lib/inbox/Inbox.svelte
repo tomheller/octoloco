@@ -164,7 +164,7 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
-    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos">>;
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos" | "planReviewSession">>;
     refreshInbox?: () => Promise<void>;
   } = $props();
 
@@ -521,7 +521,7 @@
       <p class="loading" role="status" data-testid="inbox-loading">Loading your inbox…</p>
     {:else if vm && reviewing && !bucketView}
       <div class="session">
-        <ReviewSession rows={needsMe} onselect={onsessionselect} />
+        <ReviewSession rows={needsMe} onselect={onsessionselect} api={actionsApi ?? null} />
         <button type="button" class="close-btn" onclick={() => (reviewing = false)}>Close</button>
       </div>
     {:else if vm}

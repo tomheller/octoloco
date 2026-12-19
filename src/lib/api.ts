@@ -13,6 +13,9 @@ import {
   type InboxError,
   type InboxRow_Serialize,
   type InboxTally,
+  type SessionOrder,
+  type SessionPlan,
+  type SessionPrResult,
   type LocalReviewError,
   type RepoIgnoreError,
   type RepoMuteError,
@@ -97,6 +100,10 @@ export interface Api {
   inboxList(bucket: Bucket, repoId: number | null): Promise<Result<InboxRow_Serialize[], InboxError>>;
   /** Every bucket's count from the local database (never starts gh). */
   inboxCounts(): Promise<Result<InboxTally, InboxError>>;
+  /** Plans a time-boxed review session of the given minutes over the Needs-me PRs (U46-U48); reads SQLite only. */
+  planReviewSession(budgetMinutes: number, order: SessionOrder): Promise<Result<SessionPlan, InboxError>>;
+  /** Saves how a finished session went into the local history (D10). */
+  recordReviewSession(sessionId: string, results: SessionPrResult[]): Promise<Result<null, InboxError>>;
   /** The tray popover's data: the Needs-me count and the top five Needs-me rows (N9). */
   trayPopoverView(): Promise<Result<TrayPopoverView_Serialize, InboxError>>;
   /** One PR's summary and stored detail from the local database (never starts gh). */
@@ -262,6 +269,8 @@ export const tauriApi: Api = {
   setRepoMuted: (repoId, muted) => call(async () => (await commands.setRepoMuted(repoId, muted), null), REPO_MUTE_CODES),
   inboxList: (bucket, repoId) => call(() => commands.inboxList(bucket, repoId), INBOX_CODES),
   inboxCounts: () => call(() => commands.inboxCounts(), INBOX_CODES),
+  planReviewSession: (budgetMinutes, order) => call(() => commands.planReviewSession(budgetMinutes, order), INBOX_CODES),
+  recordReviewSession: (sessionId, results) => call(() => commands.recordReviewSession(sessionId, results), INBOX_CODES),
   trayPopoverView: () => call(() => commands.trayPopoverView(), INBOX_CODES),
   getPrDetail: (prId) => call(() => commands.getPrDetail(prId), DETAIL_CODES),
   getPrNote: (prId) => call(() => commands.getPrNote(prId), LOCAL_REVIEW_CODES),
