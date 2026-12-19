@@ -79,3 +79,45 @@ describe("Worktrees view: root-relative paths and filter", () => {
     expect(screen.queryAllByTestId("worktree-row")).toHaveLength(0);
   });
 });
+
+describe("W6: clean up worktrees of merged or closed PRs", () => {
+  const mixed = [
+    { id: 1, path: "/w/pr-1", branch: "octoloco/pr-1", head_sha: "a", pr_closed: true },
+    { id: 2, path: "/w/pr-2", branch: "octoloco/pr-2", head_sha: "b", pr_closed: true },
+    { id: 3, path: "/w/pr-3", branch: "octoloco/pr-3", head_sha: "c", pr_closed: false },
+  ];
+  function run(dirty: string[] = []) {
+    const removed: string[] = [];
+    render(Manager, {
+      worktrees: mixed,
+      isClean: async (p: string) => !dirty.includes(p),
+      onremove: async (p: string) => {
+        removed.push(p);
+      },
+    });
+    return removed;
+  }
+
+  it("offers cleanup only for closed ones and asks before removing", async () => {
+    const removed = run();
+    expect(screen.getByTestId("worktree-cleanup").textContent).toContain("2 worktrees belong to merged or closed PRs");
+    await fireEvent.click(screen.getByTestId("worktree-cleanup-ask"));
+    expect(removed).toEqual([]);
+    await fireEvent.click(screen.getByTestId("worktree-cleanup-confirm"));
+    await waitFor(() => expect(removed).toEqual(["/w/pr-1", "/w/pr-2"]));
+    expect(screen.getByRole("status").textContent).toContain("Removed 2 worktrees.");
+  });
+
+  it("keeps a closed PR's worktree that has uncommitted changes", async () => {
+    const removed = run(["/w/pr-1"]);
+    await fireEvent.click(screen.getByTestId("worktree-cleanup-ask"));
+    await fireEvent.click(screen.getByTestId("worktree-cleanup-confirm"));
+    await waitFor(() => expect(removed).toEqual(["/w/pr-2"]));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Kept 1"));
+  });
+
+  it("shows no cleanup offer when no PR is closed", () => {
+    setup();
+    expect(screen.queryByTestId("worktree-cleanup")).toBeNull();
+  });
+});

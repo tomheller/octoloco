@@ -44,6 +44,8 @@
         e.stopPropagation();
         choose(hit.id);
       } else if (e.key === "Enter") {
+        // A focused option takes its own Enter; only a bare Enter repeats the last.
+        if (e.target instanceof HTMLElement && e.target.closest("[data-snooze]")) return;
         e.preventDefault();
         e.stopPropagation();
         choose(last);

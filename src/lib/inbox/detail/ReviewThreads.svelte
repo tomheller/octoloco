@@ -15,6 +15,21 @@
   }: { threads?: readonly Thread[]; prUrl?: string | null; open?: OpenUrl } = $props();
 
   const unresolved = $derived(threads.filter((t) => !t.is_resolved).length);
+
+  // Next unresolved: moves focus to the thread after the current one (wrapping),
+  // counting only unresolved threads.
+  let list: HTMLElement | undefined = $state();
+  let at = $state(-1);
+  function jump(step: 1 | -1) {
+    const open = threads.filter((t) => !t.is_resolved);
+    if (open.length === 0 || !list) return;
+    at = (((at + step) % open.length) + open.length) % open.length;
+    const el = [...list.querySelectorAll<HTMLElement>("[data-testid='thread']")].find((n) => n.dataset.id === open[at].id);
+    if (!el) return;
+    el.setAttribute("tabindex", "-1");
+    el.focus();
+    el.scrollIntoView?.({ block: "nearest" });
+  }
 </script>
 
 <DetailSection id="threads" title="Review threads">
@@ -22,7 +37,13 @@
     <p class="tally" data-testid="detail-threads-tally">
       {unresolved} unresolved, {threads.length - unresolved} resolved
     </p>
-    <ul class="threads" data-testid="detail-threads">
+    {#if unresolved > 0}
+      <div class="nav">
+        <button type="button" class="open" data-testid="thread-prev" onclick={() => jump(-1)}>Previous unresolved</button>
+        <button type="button" class="open" data-testid="thread-next" onclick={() => jump(1)}>Next unresolved</button>
+      </div>
+    {/if}
+    <ul class="threads" data-testid="detail-threads" bind:this={list}>
       {#each threads as thread (thread.id)}
         {@const url = threadUrl(thread, prUrl)}
         <li
@@ -142,4 +163,5 @@
     color: var(--muted);
     font: var(--t-body);
   }
+  .nav { display: flex; gap: var(--s-2); margin: 0 0 var(--s-2); }
 </style>

@@ -2,7 +2,7 @@
   // Wires the shell to the backend through the Api wrapper. Everything it
   // shows is derived by the pure functions in lib/status; this file only
   // collects inputs.
-  import { onMount, setContext, tick } from "svelte";
+  import { onMount, setContext, tick, untrack } from "svelte";
   import Shell from "./lib/shell/Shell.svelte";
   import StatusScreen from "./lib/status/StatusScreen.svelte";
   import Settings from "./lib/shell/Settings.svelte";
@@ -385,6 +385,22 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     selectedWorkspace = name;
     scopeRepoIds = new Set(r.ok.map((x) => x.repo_id));
   }
+  /** Reads the selected workspace's repos again, so edits made elsewhere reach the inbox; a failed read keeps the old scope. */
+  async function refreshScope() {
+    const name = selectedWorkspace;
+    const id = name === null ? undefined : workspaceId(name);
+    if (id === undefined) return;
+    try {
+      const r = await api.listWorkspaceRepos(id);
+      if ("ok" in r && selectedWorkspace === name) scopeRepoIds = new Set(r.ok.map((x) => x.repo_id));
+    } catch {
+      // keep the scope already shown
+    }
+  }
+  // Back on the inbox, the selected workspace may have gained or lost repos.
+  $effect(() => {
+    if (view === "inbox" && untrack(() => selectedWorkspace) !== null) void refreshScope();
+  });
   /** The inbox as loaded, limited to the selected workspace's repos; counts follow the rows. */
   const scopedInbox = $derived.by(() => {
     const scope = scopeRepoIds;

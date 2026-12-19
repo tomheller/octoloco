@@ -5,14 +5,18 @@
   // view, nothing renders. "Mark seen" calls onseen and the card hides.
   import type { Event } from "../../bindings";
   import { newCommitsSince, normSha } from "../../stores/viewed";
+  import { timelineEntries } from "./timeline";
 
   let {
     events,
     lastViewedSha,
+    newEvents = null,
     onseen = () => {},
   }: {
     events: Event[];
     lastViewedSha: string | null | undefined;
+    /** The row's count of events after last_viewed_at; the newest that many events are "new". */
+    newEvents?: number | null;
     onseen?: () => void;
   } = $props();
 
@@ -30,17 +34,35 @@
     ),
   );
   const fresh = $derived(count === null || count <= 0 ? [] : commits.slice(commits.length - count));
+  // The newest `newEvents` events that are not commits (those are listed above).
+  const others = $derived.by(() => {
+    const n = typeof newEvents === "number" && newEvents > 0 ? Math.floor(newEvents) : 0;
+    if (n === 0) return [];
+    const newest = timelineEntries(events, []).slice(-n);
+    return newest.filter((e) => e.label !== "commit pushed");
+  });
+  const show = $derived(fresh.length > 0 || others.length > 0);
 </script>
 
-{#if !seen && fresh.length > 0}
+{#if !seen && show}
   <section class="changed" aria-label="Changed since you last looked" data-testid="changed-since">
     <h3>Changed since you last looked</h3>
-    <p class="count" data-testid="changed-since-count">{fresh.length} new {fresh.length === 1 ? "commit" : "commits"}</p>
-    <ul>
-      {#each fresh as c (c.id)}
-        <li data-testid="changed-since-commit"><code>{(c.head_sha ?? "").slice(0, 7)}</code>{c.actor_login ? ` by ${c.actor_login}` : ""}</li>
-      {/each}
-    </ul>
+    {#if fresh.length > 0}
+      <p class="count" data-testid="changed-since-count">{fresh.length} new {fresh.length === 1 ? "commit" : "commits"}</p>
+      <ul>
+        {#each fresh as c (c.id)}
+          <li data-testid="changed-since-commit"><code>{(c.head_sha ?? "").slice(0, 7)}</code>{c.actor_login ? ` by ${c.actor_login}` : ""}</li>
+        {/each}
+      </ul>
+    {/if}
+    {#if others.length > 0}
+      <p class="count" data-testid="changed-since-other-count">{others.length} other {others.length === 1 ? "update" : "updates"}</p>
+      <ul>
+        {#each others as o (o.key)}
+          <li data-testid="changed-since-other">{o.actor ?? "someone"}: {o.label}</li>
+        {/each}
+      </ul>
+    {/if}
     <button
       type="button"
       class="btn sm"

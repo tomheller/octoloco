@@ -21,6 +21,15 @@ describe("Claude review settings", () => {
     expect(loadReviewConfig()).toEqual({ mode: "custom", template: "Check {repo}#{number} at {url}" });
   });
 
+  it("a per-repo prompt is stored and the preview uses it for that repo", async () => {
+    render(ClaudeSettings);
+    await fireEvent.input(screen.getByTestId("claude-repos"), { target: { value: "acme/api: Look hard at {url}" } });
+    expect(loadReviewConfig().repos).toEqual({ "acme/api": "Look hard at {url}" });
+    expect(screen.getByTestId("claude-preview").textContent).toBe("Look hard at https://github.com/acme/api/pull/42");
+    await fireEvent.input(screen.getByTestId("claude-repos"), { target: { value: "" } });
+    expect(loadReviewConfig().repos).toBeUndefined();
+  });
+
   it("the example button selects custom mode with an agent prompt", async () => {
     render(ClaudeSettings);
     await fireEvent.click(screen.getByTestId("claude-use-example"));

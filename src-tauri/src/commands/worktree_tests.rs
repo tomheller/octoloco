@@ -147,6 +147,30 @@ fn list_worktrees_returns_the_recorded_worktrees() {
     assert_eq!(rows[0].head_sha, "aaa");
 }
 
+/// W6: a worktree whose PR is merged or closed is flagged for cleanup; an open PR's is not.
+#[test]
+fn list_worktrees_flags_those_of_merged_or_closed_prs() {
+    let f = Fixture::new("closed");
+    f.db.write(|c| {
+        c.execute_batch(&format!(
+            "INSERT INTO worktree (repo_id, pr_id, path, branch, head_sha, created_at)
+               VALUES (1, '{PR_ID}', '/w/a', 'octoloco/pr-7', 'aaa', '2026-12-01T00:00:00Z');"
+        ))?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(!list_worktrees_with(&f.db).unwrap()[0].pr_closed);
+    f.db.write(|c| {
+        c.execute(
+            "UPDATE pull_request SET merged_at = '2026-12-02T00:00:00Z' WHERE node_id = ?1",
+            [PR_ID],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(list_worktrees_with(&f.db).unwrap()[0].pr_closed);
+}
+
 /// Criterion 2: opening emits progress in order and returns the created path.
 #[test]
 fn open_worktree_emits_progress_events_and_returns_the_created_path() {

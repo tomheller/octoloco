@@ -1266,6 +1266,8 @@ export type WorktreeInfo_Deserialize = {
 	branch: string,
 	head_sha: string,
 	created_at: string,
+	/**  The PR is merged or closed, so the worktree can be offered for cleanup (W6). */
+	pr_closed: boolean,
 };
 
 /**  One recorded worktree as the UI shows it. */
@@ -1276,6 +1278,8 @@ export type WorktreeInfo_Serialize = {
 	branch: string,
 	head_sha: string,
 	created_at: string,
+	/**  The PR is merged or closed, so the worktree can be offered for cleanup (W6). */
+	pr_closed: boolean,
 };
 
 /**  `worktree://progress`: real-time progress of one `open_worktree`. */

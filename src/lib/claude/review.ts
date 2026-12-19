@@ -39,6 +39,8 @@ export interface ReviewConfig {
   mode: ReviewMode;
   /** Used when mode is "custom". */
   template: string;
+  /** A prompt for one repo ("owner/name"), used for its PRs whatever the mode is. */
+  repos?: Record<string, string>;
 }
 export const DEFAULT_CONFIG: ReviewConfig = { mode: "builtin", template: EXAMPLE_TEMPLATE };
 
@@ -49,14 +51,42 @@ export interface PrVars {
   title: string;
 }
 
+/** Only "owner/name" keys with a non-empty text survive; null when none do. */
+function cleanRepos(v: unknown): Record<string, string> | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, t] of Object.entries(v)) {
+    if (/^[^\s/]+\/[^\s/]+$/.test(k) && typeof t === "string" && t.trim() !== "") out[k] = t;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** One "owner/name: prompt" per line; lines that do not fit are ignored. */
+export function parseRepoPrompts(text: string): Record<string, string> | undefined {
+  const raw: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const i = line.indexOf(":");
+    if (i > 0) raw[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return cleanRepos(raw) ?? undefined;
+}
+
+export function formatRepoPrompts(repos: Record<string, string> | undefined): string {
+  return Object.entries(repos ?? {})
+    .map(([k, t]) => `${k}: ${t}`)
+    .join("\n");
+}
+
 export function loadReviewConfig(): ReviewConfig {
   try {
     const raw = localStorage.getItem(REVIEW_KEY);
     if (!raw) return { ...DEFAULT_CONFIG };
     const v = JSON.parse(raw) as Partial<ReviewConfig>;
+    const repos = cleanRepos(v.repos);
     return {
       mode: v.mode === "custom" ? "custom" : "builtin",
       template: typeof v.template === "string" && v.template.trim() !== "" ? v.template : DEFAULT_CONFIG.template,
+      ...(repos ? { repos } : {}),
     };
   } catch {
     return { ...DEFAULT_CONFIG };
@@ -74,7 +104,7 @@ export function saveReviewConfig(c: ReviewConfig): boolean {
 
 /** The text prefilled into the new session. Unknown {words} are left as typed. */
 export function renderPrompt(config: ReviewConfig, vars: PrVars): string {
-  const template = config.mode === "custom" ? config.template : DEFAULT_TEMPLATE;
+  const template = config.repos?.[vars.repo] ?? (config.mode === "custom" ? config.template : DEFAULT_TEMPLATE);
   const map: Record<string, string> = { url: vars.url, repo: vars.repo, number: String(vars.number), title: vars.title };
   return template.replace(/\{(url|repo|number|title)\}/g, (_, k: string) => map[k]);
 }

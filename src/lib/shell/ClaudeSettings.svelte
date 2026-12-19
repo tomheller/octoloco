@@ -7,7 +7,9 @@
     EXAMPLE_AGENT,
     EXAMPLE_TEMPLATE,
     PLACEHOLDERS,
+    formatRepoPrompts,
     loadReviewConfig,
+    parseRepoPrompts,
     renderPrompt,
     saveReviewConfig,
     type ReviewConfig,
@@ -27,6 +29,14 @@
   }
   const setMode = (mode: ReviewMode) => store({ ...config, mode });
   const setTemplate = (template: string) => store({ ...config, template });
+  // The text field is the source while typing; the stored map is what parses from it.
+  let repoText = $state(formatRepoPrompts(loadReviewConfig().repos));
+  function setRepos(text: string) {
+    repoText = text;
+    const { repos: _old, ...rest } = config;
+    const repos = parseRepoPrompts(text);
+    store(repos ? { ...rest, repos } : rest);
+  }
 
   async function copyAgent() {
     try {
@@ -63,6 +73,14 @@
       <textarea id="cr-template" class="tpl" rows="3" value={config.template} oninput={(e) => setTemplate((e.currentTarget as HTMLTextAreaElement).value)} data-testid="claude-template"></textarea>
     </div>
   {/if}
+
+  <div class="srow stack">
+    <div class="lab">
+      <label class="name" for="cr-repos">Prompt for one repo</label>
+      <p class="help">One per line, as <code>owner/name: prompt</code>. A repo listed here uses its own prompt, whichever choice is made above.</p>
+    </div>
+    <textarea id="cr-repos" class="tpl" rows="3" value={repoText} oninput={(e) => setRepos((e.currentTarget as HTMLTextAreaElement).value)} data-testid="claude-repos"></textarea>
+  </div>
 
   <div class="srow stack">
     <div class="lab"><span class="name">Preview</span><p class="help">For a sample pull request.</p></div>
