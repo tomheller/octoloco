@@ -2,94 +2,85 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Octoloco — Settings</title>
+<title>Settings</title>
 <script src="./support.js"></script>
 </head>
 <body>
 <x-dc>
 <helmet>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
-<style>body{margin:0}</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif&display=swap">
+<style>
+body{margin:0}
+.light{--bg:#F6F5F1;--rail:#EFEDE7;--surf:#FFFFFF;--ink:#17161B;--t2:#45434D;--mut:#66636D;--bd:#E6E3DB;--acc:#3D3DE8;--onacc:#FFFFFF;--hov:#ECE9E2;--needs-bg:#E9E9FF;--needs-fg:#2E2EB8;--attn-bg:#FFE9D6;--attn-fg:#8F3A05;--fail-bg:#FDE4E1;--fail-fg:#9B1C14;--ok-bg:#DDF3E4;--ok-fg:#17613B;--wait-bg:#F1ECDD;--wait-fg:#66531F;--neu-bg:#ECEAE4;--neu-fg:#45434D;--sh:0 1px 2px rgb(23 22 27/.06),0 8px 24px rgb(23 22 27/.08)}
+.dark{--bg:#0F0F12;--rail:#0B0B0D;--surf:#17171B;--ink:#F1F0F4;--t2:#C4C2CC;--mut:#9C99A6;--bd:#26252C;--acc:#A3A3FF;--onacc:#12122E;--hov:#1D1D22;--needs-bg:#26264D;--needs-fg:#CFCFFF;--attn-bg:#3A2412;--attn-fg:#FFBE94;--fail-bg:#3C1714;--fail-fg:#FFA89F;--ok-bg:#12301F;--ok-fg:#86DBA9;--wait-bg:#2B261A;--wait-fg:#DFCFA4;--neu-bg:#24232A;--neu-fg:#C9C7D1;--sh:0 1px 2px rgb(0 0 0/.5),0 12px 32px rgb(0 0 0/.5)}
+.tn-needs{background:var(--needs-bg);color:var(--needs-fg)}.tn-attn{background:var(--attn-bg);color:var(--attn-fg)}.tn-fail{background:var(--fail-bg);color:var(--fail-fg)}.tn-ok{background:var(--ok-bg);color:var(--ok-fg)}.tn-wait{background:var(--wait-bg);color:var(--wait-fg)}.tn-neu{background:var(--neu-bg);color:var(--neu-fg)}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--bd);background:var(--surf);font-size:13.5px;color:var(--ink)}
+.btn:hover{background:var(--hov)}.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--onacc);font-weight:500}
+kbd{font-family:"Geist Mono",monospace;font-size:11px;border:1px solid var(--bd);border-radius:5px;padding:1px 6px;color:var(--mut)}
+.btn.pri kbd{color:var(--onacc);border-color:currentColor;opacity:.85}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+.nv{display:block;width:100%;text-align:left;border:0;background:transparent;border-radius:8px;padding:7px 12px;font-size:13.5px;color:var(--t2)}.nv:hover{background:var(--hov)}.nv.on{background:var(--surf);color:var(--ink);font-weight:500;box-shadow:0 1px 2px rgb(0 0 0/.08)}.set{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-top:1px solid var(--bd)}.tg{width:40px;height:24px;border-radius:999px;position:relative;flex:none;border:0}.tg i{position:absolute;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}.in{height:36px;box-sizing:border-box;border:1px solid var(--bd);border-radius:9px;background:var(--surf);padding:0 12px;display:flex;align-items:center;font-size:13.5px;color:var(--ink)}
+</style>
 </helmet>
-<div style="--bg: {{t.bg}}; --surface: {{t.surface}}; --rail: {{t.rail}}; --field: {{t.field}}; --border: {{t.border}}; --border2: {{t.border2}}; --text: {{t.text}}; --text2: {{t.text2}}; --muted: {{t.muted}}; --needs: {{t.needs}}; --needs-bg: {{t.needsBg}}; --needs-fg: {{t.needsFg}}; --ok-fg: {{t.okFg}}; --ok-bg: {{t.okBg}}; --bot-bg: {{t.botBg}}; --bot-fg: {{t.botFg}}; --off: {{t.off}}; --primary: {{t.primary}}; --on-primary: {{t.onPrimary}}; width: 100%; height: 900px; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px">
-<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
-<symbol id="g-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M8.2 12.3l2.6 2.6 5-5.2"></path></symbol>
-<symbol id="g-cc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.7 2.7L16 9.5"></path></symbol>
-<symbol id="g-chevd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></symbol>
-<symbol id="g-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"></path></symbol>
-<symbol id="g-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"></rect><path d="M12 4v4"></path><circle cx="12" cy="3.5" r="1"></circle><path d="M9 13v2M15 13v2"></path></symbol>
-<symbol id="g-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"></path><path d="M12 18l4-5"></path></symbol>
-</defs></svg>
-<header style="height: 44px; flex: 0 0 44px; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--rail); border-bottom: 1px solid var(--border)"><span style="width: 22px; height: 22px; border-radius: 6px; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; justify-content: center"><svg width="16" height="16" aria-hidden="true"><use href="#g-mark"></use></svg></span><span style="font-weight: 650; font-size: 14px">Settings</span><span style="margin-left: auto; font-size: 12px; color: var(--muted)">esc to close</span></header>
-<div style="flex: 1 1 auto; min-height: 0; display: flex">
-<nav aria-label="Settings sections" style="flex: 0 0 220px; padding: 18px 10px; display: flex; flex-direction: column; gap: 2px; background: var(--rail); border-right: 1px solid var(--border)">
-<sc-for list="{{nav}}" as="n" hint-placeholder-count="7"><a href="#" style="height: 32px; display: flex; align-items: center; padding: 0 12px; border-radius: 7px; background: {{n.bg}}; box-shadow: {{n.ring}}; color: {{n.fg}}; text-decoration: none; font-weight: {{n.w}}">{{n.label}}</a></sc-for>
-</nav>
-<main style="flex: 1 1 auto; min-width: 0; padding: 24px 32px; overflow: hidden">
-<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 1120px">
+<div class="{{themeClass}}" style="min-height: 900px; box-sizing: border-box; display: flex; flex-wrap: wrap; background: var(--bg); color: var(--ink); font-family: 'Geist', system-ui, sans-serif; font-size: 14px; line-height: 1.45">
+  <nav aria-label="Settings sections" style="flex: 0 0 240px; min-width: 240px; box-sizing: border-box; padding: 32px 14px; background: var(--rail); border-right: 1px solid var(--bd); display: flex; flex-direction: column; gap: 2px">
+    <a href="Main.dc.html" style="display: flex; align-items: center; gap: 6px; padding: 0 12px 18px; color: var(--mut); font-size: 13px; text-decoration: none"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Back to inbox</a>
+    <sc-for list="{{sections}}" as="s" hint-placeholder-count="7"><button class="{{s.cls}}">{{s.label}}</button></sc-for>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 40px 56px 64px">
+    <div style="max-width: 720px">
+      <h1 style="margin: 0 0 4px; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 44px; letter-spacing: -0.02em">Settings</h1>
+      <p style="margin: 0 0 32px; color: var(--mut)">Everything stays on this device. Octoloco never writes to GitHub.</p>
 
-<section style="border-radius: 12px; border: 1px solid var(--border); background: var(--surface); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
-<h2 style="margin: 0; font-size: 14px; font-weight: 650">Sync</h2>
-<label style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Sync interval</span><span style="font-size: 12px; color: var(--muted)">Background refresh from GitHub</span></span><span style="height: 32px; display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border2); background: var(--field)">Every 2 minutes<svg width="13" height="13" aria-hidden="true"><use href="#g-chevd"></use></svg></span></label>
-<div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Sync when the window gains focus</span><span style="font-size: 12px; color: var(--muted)">Skipped if the last sync was under 30s ago</span></span><button role="switch" aria-checked="true" aria-label="Sync on focus" style="width: 34px; height: 20px; padding: 2px; border-radius: 10px; border: 0; background: var(--needs); display: inline-flex; justify-content: flex-end"><span style="width: 16px; height: 16px; border-radius: 50%; background: #FFFFFF"></span></button></div>
-<label style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">Mark as stale after</span><span style="font-size: 12px; color: var(--muted)">No activity for this long → <span style="font-family: 'JetBrains Mono', monospace">is:stale</span></span></span><span style="display: inline-flex; align-items: center; gap: 8px"><input value="7" aria-label="Stale days" style="width: 48px; height: 32px; box-sizing: border-box; text-align: center; border-radius: 7px; border: 1px solid var(--border2); background: var(--field); font: inherit; color: var(--text)">days</span></label>
-</section>
+      <h2 style="margin: 0 0 4px; font-size: 16px; font-weight: 600">Appearance</h2>
+      <div class="set"><div><div style="font-weight: 500">Theme</div><div style="font-size: 13px; color: var(--mut)">Follows your system unless you pick one.</div></div>
+        <div role="group" aria-label="Theme" style="display: flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--hov)">
+          <button style="border: 0; background: transparent; height: 30px; padding: 0 14px; border-radius: 8px; font-size: 13px; color: var(--t2)">Light</button>
+          <button style="border: 0; height: 30px; padding: 0 14px; border-radius: 8px; font-size: 13px; background: var(--surf); box-shadow: 0 1px 2px rgb(0 0 0/.12); font-weight: 500">System</button>
+          <button style="border: 0; background: transparent; height: 30px; padding: 0 14px; border-radius: 8px; font-size: 13px; color: var(--t2)">Dark</button></div></div>
 
-<section style="border-radius: 12px; border: 1px solid var(--border); background: var(--surface); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
-<h2 style="margin: 0; font-size: 14px; font-weight: 650">GitHub</h2>
-<div style="display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 10px; background: var(--ok-bg)"><span style="color: var(--ok-fg); display: inline-flex"><svg width="17" height="17" aria-hidden="true"><use href="#g-cc"></use></svg></span><span style="display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">Authenticated as tomh</span><span style="font-size: 12px; color: var(--text2)">via gh 2.62.0 · github.com · scopes repo, read:org</span></span><button style="margin-left: auto; height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border2); background: transparent; color: var(--text2); font: inherit; font-size: 12px">Re-check</button></div>
-<div style="display: flex; flex-direction: column; gap: 10px">
-<sc-for list="{{limits}}" as="l" hint-placeholder-count="2">
-<div style="display: flex; flex-direction: column; gap: 6px"><span style="display: flex; align-items: center; gap: 8px; font-size: 12.5px"><svg width="14" height="14" aria-hidden="true"><use href="#g-gauge"></use></svg><span style="font-weight: 500">{{l.name}}</span><span style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--text2)">{{l.left}} / 5,000 left</span></span>
-<span role="meter" aria-valuenow="{{l.n}}" aria-valuemin="0" aria-valuemax="5000" aria-label="{{l.name}} remaining" style="display: block; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden"><span style="display: block; width: {{l.pct}}; height: 100%; background: var(--text2)"></span></span>
-<span style="font-size: 11.5px; color: var(--muted)">{{l.note}}</span></div>
-</sc-for>
-</div>
-</section>
+      <h2 style="margin: 36px 0 4px; font-size: 16px; font-weight: 600">Notifications</h2>
+      <sc-for list="{{toggles}}" as="t" hint-placeholder-count="3">
+        <div class="set"><div><div style="font-weight: 500">{{t.label}}</div><div style="font-size: 13px; color: var(--mut)">{{t.sub}}</div></div>
+          <button class="tg" role="switch" aria-checked="{{t.checked}}" aria-label="{{t.label}}" onClick="{{t.flip}}" style="background: {{t.bg}}"><i style="left: {{t.left}}"></i></button></div>
+      </sc-for>
+      <div class="set"><div><div style="font-weight: 500">Notify me about</div><div style="font-size: 13px; color: var(--mut)">One notification per PR, for the reasons you choose.</div></div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 300px"><span class="tn-needs" style="padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500">Review requested</span><span class="tn-needs" style="padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500">Re-review</span><span class="tn-fail" style="padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500">CI failing</span><span class="tn-neu" style="padding: 4px 10px; border-radius: 999px; font-size: 12.5px">Mentioned</span></div></div>
 
-<section style="border-radius: 12px; border: 1px solid var(--border); background: var(--surface); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
-<h2 style="margin: 0; font-size: 14px; font-weight: 650">Worktrees</h2>
-<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 500">Root folder</span><input value="~/worktrees" style="height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border2); background: var(--field); font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text)"></label>
-<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 500">Layout</span><span style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border2); background: var(--field); font-family: 'JetBrains Mono', monospace; font-size: 12px">&lt;root&gt;/&lt;repo&gt;/pr-&lt;n&gt;-&lt;slug&gt;<svg width="13" height="13" aria-hidden="true" style="margin-left: auto"><use href="#g-chevd"></use></svg></span><span style="font-size: 11.5px; color: var(--muted)">Preview: <span style="font-family: 'JetBrains Mono', monospace">~/worktrees/render-core/pr-931-lru-weight</span></span></label>
-<div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; font-weight: 500">Suggest cleanup when a PR merges or closes</span><button role="switch" aria-checked="true" aria-label="Suggest cleanup" style="width: 34px; height: 20px; padding: 2px; border-radius: 10px; border: 0; background: var(--needs); display: inline-flex; justify-content: flex-end"><span style="width: 16px; height: 16px; border-radius: 50%; background: #FFFFFF"></span></button></div>
-</section>
+      <h2 style="margin: 36px 0 4px; font-size: 16px; font-weight: 600">Review with Claude Code</h2>
+      <div class="set" style="align-items: flex-start"><div style="flex: 0 0 200px"><div style="font-weight: 500">Your prompt</div><div style="font-size: 13px; color: var(--mut)">Sent when you choose Claude on a PR.</div></div>
+        <div class="in" style="flex: 1; height: auto; min-height: 88px; align-items: flex-start; padding: 10px 12px; line-height: 1.55; color: var(--t2)">Review this PR for correctness and test gaps. Summarise risks first, then list findings by file.</div></div>
 
-<section style="border-radius: 12px; border: 1px solid var(--border); background: var(--surface); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
-<h2 style="margin: 0; font-size: 14px; font-weight: 650">Editor &amp; terminal</h2>
-<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 500">Editor command</span><span style="display: flex; gap: 8px"><input value="code --new-window {path}" style="flex: 1; min-width: 0; height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border2); background: var(--field); font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text)"><button style="height: 32px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border2); background: transparent; color: var(--text2); font: inherit; font-size: 12px">Test</button></span></label>
-<label style="display: flex; flex-direction: column; gap: 6px"><span style="font-weight: 500">Terminal command</span><span style="display: flex; gap: 8px"><input value="open -a Ghostty {path}" style="flex: 1; min-width: 0; height: 32px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border2); background: var(--field); font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text)"><button style="height: 32px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--border2); background: transparent; color: var(--text2); font: inherit; font-size: 12px">Test</button></span></label>
-<span style="font-size: 11.5px; color: var(--muted)">Placeholders: <span style="font-family: 'JetBrains Mono', monospace">{path} {repo} {branch} {pr}</span></span>
-</section>
+      <h2 style="margin: 36px 0 4px; font-size: 16px; font-weight: 600">Sync &amp; commands</h2>
+      <sc-for list="{{fields}}" as="f" hint-placeholder-count="5">
+        <div class="set"><div><div style="font-weight: 500">{{f.label}}</div><div style="font-size: 13px; color: var(--mut)">{{f.sub}}</div></div>
+          <div class="in" style="min-width: 190px; justify-content: space-between; font-family: 'Geist Mono', monospace; font-size: 12.5px"><span>{{f.val}}</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--mut)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div></div>
+      </sc-for>
 
-<section style="grid-column: 1 / -1; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); padding: 18px 20px; display: flex; flex-direction: column; gap: 14px">
-<h2 style="margin: 0; font-size: 14px; font-weight: 650">Bots</h2>
-<div style="display: flex; flex-direction: column; gap: 8px"><span style="font-weight: 500">Muted bots <span style="font-weight: 400; font-size: 12px; color: var(--muted)">— their activity never counts as new and never resurfaces Done items</span></span>
-<div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center">
-<sc-for list="{{bots}}" as="b" hint-placeholder-count="4"><span style="height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 4px 0 6px; border-radius: 7px; background: var(--bot-bg); color: var(--bot-fg); font-size: 12.5px; font-weight: 500"><svg width="14" height="14" aria-hidden="true"><use href="#g-bot"></use></svg>{{b}}<button aria-label="Unmute {{b}}" style="width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: inherit; display: inline-flex; align-items: center; justify-content: center"><svg width="11" height="11" aria-hidden="true"><use href="#g-x"></use></svg></button></span></sc-for>
-<input placeholder="Add bot login…" aria-label="Add bot" style="height: 28px; width: 160px; padding: 0 10px; border-radius: 7px; border: 1px dashed var(--border2); background: transparent; font: inherit; font-size: 12.5px; color: var(--text)">
-</div></div>
-<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 32px">
-<div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1">CI status changes count as activity</span><button role="switch" aria-checked="true" aria-label="CI status changes count as activity" style="width: 34px; height: 20px; padding: 2px; border-radius: 10px; border: 0; background: var(--needs); display: inline-flex; justify-content: flex-end"><span style="width: 16px; height: 16px; border-radius: 50%; background: #FFFFFF"></span></button></div>
-<div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1">Other bot comments resurface Done items</span><button role="switch" aria-checked="false" aria-label="Bot comments resurface Done items" style="width: 34px; height: 20px; padding: 2px; border-radius: 10px; border: 0; background: var(--off); display: inline-flex; justify-content: flex-start"><span style="width: 16px; height: 16px; border-radius: 50%; background: #FFFFFF"></span></button></div>
-</div>
-</section>
-</div>
-</main>
-</div>
+      <div style="margin-top: 36px; padding: 14px 16px; border-radius: 12px; background: var(--ok-bg); color: var(--ok-fg); display: flex; align-items: center; gap: 10px; font-size: 13.5px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM8.5 12.5l2.5 2.5 4.5-5"/></svg><span style="flex: 1"><b style="font-weight: 600">GitHub is reachable.</b> Rate limit 4,812 of 5,000 left. Octoloco 0.9.2 is up to date.</span></div>
+    </div>
+  </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { sound: false, quiet: true, auto: true }; }
   renderVals() {
-    const dark = this.props.dark ?? true;
-    const t = dark ? {bg:'#121417',surface:'#181B1F',rail:'#0E1012',field:'#121417',border:'#262A2F',border2:'#3A3F46',text:'#E8EAED',text2:'#BCC1C8',muted:'#959CA6',needs:'#7E80F0',needsBg:'#25264B',needsFg:'#C9CAFF',okFg:'#7DD6A3',okBg:'#132A1E',botBg:'#2A2238',botFg:'#CBB3F7',off:'#4A4F57',primary:'#9EA0FF',onPrimary:'#11122A'}
-      : {bg:'#F7F7F5',surface:'#FFFFFF',rail:'#F0F0ED',field:'#FFFFFF',border:'#E4E4E0',border2:'#D3D3CD',text:'#1A1C1F',text2:'#42464E',muted:'#5D626B',needs:'#4F46E5',needsBg:'#ECEBFF',needsFg:'#3A33B5',okFg:'#1B6942',okBg:'#E2F2E8',botBg:'#EFE9F8',botFg:'#5B3D96',off:'#C9C9C3',primary:'#4F46E5',onPrimary:'#FFFFFF'};
-    const nav = ['General','Sync','GitHub','Worktrees','Editor & terminal','Bots','Keyboard'].map((l, i) => ({label:l, bg: i === 1 ? 'var(--surface)' : 'transparent', ring: i === 1 ? '0 0 0 1px var(--border)' : 'none', fg: i === 1 ? 'var(--text)' : 'var(--text2)', w: i === 1 ? '600' : '400'}));
-    const limits = [
-      {name:'REST core', left:'4,812', n:4812, pct:'96%', note:'Resets at 14:52 · Octoloco used 188 in the last hour'},
-      {name:'GraphQL', left:'4,950', n:4950, pct:'99%', note:'Resets at 14:52'}
-    ];
-    return { t, nav, limits, bots: ['dependabot', 'renovate', 'codecov', 'vercel'] };
+    const s = this.state;
+    const tg = (key, label, sub) => ({ label, sub, checked: s[key] ? 'true' : 'false', bg: s[key] ? 'var(--acc)' : 'var(--mut)', left: s[key] ? '19px' : '3px', flip: () => this.setState({ [key]: !s[key] }) });
+    return {
+      themeClass: (this.props.dark ?? false) ? 'dark' : 'light',
+      sections: ['Appearance', 'Notifications', 'Claude Code review', 'Sync & commands', 'GitHub status', 'About & updates'].map((l, i) => ({ label: l, cls: 'nv' + (i === 0 ? ' on' : '') })),
+      toggles: [tg('auto', 'Desktop alerts', 'Show a system notification when something needs you.'), tg('sound', 'Sound', 'Play a soft tone with each alert.'), tg('quiet', 'Quiet hours', 'Hold alerts from 18:00 to 09:00.')],
+      fields: [
+        { label: 'Stale after', sub: 'Flag PRs untouched for this long.', val: '7 days' },
+        { label: 'Sync interval', sub: 'How often to refresh from GitHub.', val: 'Every 5 min' },
+        { label: 'Code root', sub: 'Where your clones live.', val: '~/code' },
+        { label: 'Editor', sub: 'Opens worktrees.', val: 'VS Code' },
+        { label: 'Terminal', sub: 'Opens worktrees.', val: 'System default' }
+      ]
+    };
   }
 }
 </script>

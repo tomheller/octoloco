@@ -1,29 +1,210 @@
-{"v":3,"createdOnFiles":{"v":1,"at":"2026-11-16T12:00:00Z"},"title":"Octoloco","launch":{"view":"canvas"},"pages":[],"boards":{
-"Main.dc.html":{"x":0,"y":0,"w":1440,"h":900,"title":"1 · Inbox — light","expand":"fill"},
-"InboxDark.dc.html":{"x":1520,"y":0,"w":1440,"h":900,"title":"1 · Inbox — dark (with undo toast)","expand":"fill"},
-"InboxZero.dc.html":{"x":3040,"y":0,"w":1440,"h":900,"title":"1 · Inbox zero","expand":"fill"},
-"Tray.dc.html":{"x":4560,"y":0,"w":400,"h":640,"title":"10 · Tray / menu-bar popover"},
-"Detail.dc.html":{"x":0,"y":1300,"w":1440,"h":900,"title":"2 · PR detail — light","expand":"fill"},
-"DetailDark.dc.html":{"x":1520,"y":1300,"w":1440,"h":900,"title":"2 · PR detail — dark","expand":"fill"},
-"DetailTabs.dc.html":{"x":3040,"y":1300,"w":1440,"h":900,"title":"2 · Detail tabs: Overview, Threads, Checks, Files","expand":"fill"},
-"Worktree.dc.html":{"x":0,"y":2600,"w":1440,"h":900,"title":"3 · Worktree flow: confirm → progress → result","expand":"fill"},
-"WorktreeManager.dc.html":{"x":1520,"y":2600,"w":1440,"h":900,"title":"3 · Worktrees manager","expand":"fill"},
-"Palette.dc.html":{"x":3040,"y":2600,"w":1440,"h":900,"title":"4 · Command palette","expand":"fill"},
-"Search.dc.html":{"x":4560,"y":2600,"w":1440,"h":900,"title":"5 · Search + saved filters","expand":"fill"},
-"Onboarding.dc.html":{"x":0,"y":3900,"w":1440,"h":900,"title":"8 · First-run onboarding","expand":"fill"},
-"Workspaces.dc.html":{"x":1520,"y":3900,"w":1440,"h":900,"title":"6 · Workspaces & repos","expand":"fill"},
-"Settings.dc.html":{"x":3040,"y":3900,"w":1440,"h":900,"title":"7 · Settings","expand":"fill"},
-"States.dc.html":{"x":4560,"y":3900,"w":1440,"h":900,"title":"9 · Status & error states","expand":"fill"},
-"Components.dc.html":{"x":0,"y":5200,"w":1440,"h":1400,"title":"Components","expand":"fill"},
-"Tokens.dc.html":{"x":1520,"y":5200,"w":1440,"h":1400,"title":"Design tokens","expand":"fill"},
-"Interactions.dc.html":{"x":3040,"y":5200,"w":1440,"h":1400,"title":"Interaction notes","expand":"fill"}
-},
-"order":["Main.dc.html","InboxDark.dc.html","InboxZero.dc.html","Tray.dc.html","Detail.dc.html","DetailDark.dc.html","DetailTabs.dc.html","Worktree.dc.html","WorktreeManager.dc.html","Palette.dc.html","Search.dc.html","Onboarding.dc.html","Workspaces.dc.html","Settings.dc.html","States.dc.html","Components.dc.html","Tokens.dc.html","Interactions.dc.html"],
-"notes":{
-"t1":{"x":0,"y":-260,"text":"Inbox — what needs me right now","kind":"title1","maxW":4960},
-"t2":{"x":0,"y":1040,"text":"PR detail — split view","kind":"title1","maxW":4480},
-"t3":{"x":0,"y":2340,"text":"Flows — worktree, palette, search","kind":"title1","maxW":6000},
-"t4":{"x":0,"y":3640,"text":"Setup, settings & system states","kind":"title1","maxW":6000},
-"t5":{"x":0,"y":4940,"text":"Components, tokens & interaction notes","kind":"title1","maxW":4480}
-},
-"designSystems":[]}
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-18T12:00:00Z"
+  },
+  "title": "Octoloco",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Inbox + detail \u2014 light (interactive)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "MainDark.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Inbox + detail \u2014 dark",
+      "expand": "fill"
+    },
+    "Worktree.dc.html": {
+      "x": 0,
+      "y": 1300,
+      "w": 1440,
+      "h": 900,
+      "title": "Open worktree dialog (interactive)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Palette.dc.html": {
+      "x": 1520,
+      "y": 1300,
+      "w": 1440,
+      "h": 900,
+      "title": "Command palette",
+      "expand": "fill"
+    },
+    "Settings.dc.html": {
+      "x": 3040,
+      "y": 1300,
+      "w": 1440,
+      "h": 900,
+      "title": "Settings (interactive)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Search.dc.html": {
+      "x": 0,
+      "y": 2600,
+      "w": 1440,
+      "h": 900,
+      "title": "Search + saved filters",
+      "expand": "fill"
+    },
+    "Worktrees.dc.html": {
+      "x": 1520,
+      "y": 2600,
+      "w": 1440,
+      "h": 900,
+      "title": "Worktrees manager (interactive)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "InboxZero.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Inbox zero",
+      "expand": "fill"
+    },
+    "Tray.dc.html": {
+      "x": 4560,
+      "y": 0,
+      "w": 400,
+      "h": 640,
+      "title": "Tray / menu-bar popover"
+    },
+    "Onboarding.dc.html": {
+      "x": 0,
+      "y": 3900,
+      "w": 1440,
+      "h": 900,
+      "title": "First-run setup (interactive)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Workspaces.dc.html": {
+      "x": 1520,
+      "y": 3900,
+      "w": 1440,
+      "h": 900,
+      "title": "Workspaces & repos (interactive)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "States.dc.html": {
+      "x": 3040,
+      "y": 3900,
+      "w": 1440,
+      "h": 900,
+      "title": "Status & error states",
+      "expand": "fill"
+    },
+    "Components.dc.html": {
+      "x": 0,
+      "y": 6200,
+      "w": 1440,
+      "h": 1400,
+      "title": "Components",
+      "expand": "fill"
+    },
+    "Tokens.dc.html": {
+      "x": 1520,
+      "y": 6200,
+      "w": 1440,
+      "h": 1400,
+      "title": "Design tokens",
+      "expand": "fill"
+    },
+    "Interactions.dc.html": {
+      "x": 3040,
+      "y": 6200,
+      "w": 1440,
+      "h": 1400,
+      "title": "Interaction notes",
+      "expand": "fill"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "MainDark.dc.html",
+    "Worktree.dc.html",
+    "Palette.dc.html",
+    "Settings.dc.html",
+    "Search.dc.html",
+    "Worktrees.dc.html",
+    "InboxZero.dc.html",
+    "Tray.dc.html",
+    "Onboarding.dc.html",
+    "Workspaces.dc.html",
+    "States.dc.html",
+    "Components.dc.html",
+    "Tokens.dc.html",
+    "Interactions.dc.html"
+  ],
+  "notes": {
+    "t1": {
+      "x": 0,
+      "y": -260,
+      "text": "Octoloco \u2014 a fresher look",
+      "kind": "title1",
+      "maxW": 4960
+    },
+    "n1": {
+      "x": 0,
+      "y": 4960,
+      "w": 560,
+      "text": "What I found in the shipped app\n\u2022 The loud reason chip from DESIGN.md is gone: rows show a tiny icon tile, so you can't tell WHY a PR is here without opening it.\n\u2022 Detail is cards inside cards: an 'Overview' card with an author/state grid that repeats the header.\n\u2022 Action bar is a bordered tray of five equal buttons; Snooze appears twice (select + button).\n\u2022 Icon-only rail, a mono status bar reading 'Last synced never', and a theme toggle in the title bar all compete with the list.\n\u2022 Generic indigo-on-grey; nothing says 'octo'.",
+      "fill": "orange",
+      "size": "s"
+    },
+    "n2": {
+      "x": 600,
+      "y": 4960,
+      "w": 560,
+      "text": "What changed\n\u2022 Reason chip with text + glyph on every row; one loud thing per row.\n\u2022 Labeled sidebar replaces the icon rail; sync + account move into it, status bar and theme toggle removed.\n\u2022 Warm paper ground, ultramarine accent, Instrument Serif for the 'N left' count, Geist for UI.\n\u2022 Octo progress: one segment per PR for today.\n\u2022 Detail is one flat page: header, 'Since you last looked' lead, one primary action, tabs, aside. No card nesting.",
+      "fill": "green",
+      "size": "s"
+    },
+    "t2": {
+      "x": 0,
+      "y": 1040,
+      "text": "Dialogs & settings",
+      "kind": "title1",
+      "maxW": 4480
+    },
+    "t3": {
+      "x": 0,
+      "y": 2340,
+      "text": "Search & worktrees",
+      "kind": "title1",
+      "maxW": 2960
+    },
+    "t4": {
+      "x": 0,
+      "y": 3640,
+      "text": "Setup, workspaces & system states",
+      "kind": "title1",
+      "maxW": 4480
+    },
+    "t5": {
+      "x": 0,
+      "y": 5940,
+      "text": "Reference sheets",
+      "kind": "title1",
+      "maxW": 4480
+    }
+  },
+  "designSystems": []
+}

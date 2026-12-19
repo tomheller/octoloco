@@ -8,21 +8,21 @@
 <body>
 <x-dc>
 <helmet>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;family=Instrument+Serif&amp;display=swap">
 <style>body{margin:0}</style>
 </helmet>
-<div style="width: 100%; min-height: 1400px; box-sizing: border-box; padding: 40px 48px; background: #F7F7F5; color: #1A1C1F; font-family: Inter, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; gap: 32px">
-<div style="display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap"><h1 style="margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.02em">Design tokens</h1><span style="color: #5D626B">CSS custom properties on <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">:root</span> and <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">[data-theme=dark]</span> — no framework needed, Svelte components read <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">var(--…)</span></span></div>
+<div style="width: 100%; min-height: 1400px; box-sizing: border-box; padding: 40px 48px; background: #F6F5F1; color: #17161B; font-family: Geist, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; gap: 32px">
+<div style="display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap"><h1 style="margin: 0; font-family: 'Instrument Serif', Georgia, serif; font-size: 44px; font-weight: 400; letter-spacing: -0.02em; line-height: 1">Design tokens</h1><span style="color: #66636D">CSS custom properties on <span style="font-family: 'Geist Mono', monospace; font-size: 12px">:root</span> and <span style="font-family: 'Geist Mono', monospace; font-size: 12px">[data-theme=dark]</span> — no framework needed, Svelte components read <span style="font-family: 'Geist Mono', monospace; font-size: 12px">var(--…)</span></span></div>
 
 <section style="display: flex; flex-direction: column; gap: 10px">
 <h2 style="margin: 0; font-size: 15px; font-weight: 650">Semantic status colors</h2>
-<div style="display: grid; grid-template-columns: 170px 210px 210px minmax(0, 1fr); gap: 0 16px; font-size: 11.5px; font-weight: 600; color: #5D626B; padding: 0 0 6px; border-bottom: 1px solid #E4E4E0"><span>Token</span><span>Light (bg / fg)</span><span>Dark (bg / fg)</span><span>Use — always paired with a glyph</span></div>
+<div style="display: grid; grid-template-columns: 170px 210px 210px minmax(0, 1fr); gap: 0 16px; font-size: 11.5px; font-weight: 600; color: #66636D; padding: 0 0 6px; border-bottom: 1px solid #E6E3DB"><span>Token</span><span>Light (bg / fg)</span><span>Dark (bg / fg)</span><span>Use — always paired with a glyph</span></div>
 <sc-for list="{{status}}" as="s" hint-placeholder-count="8">
-<div style="display: grid; grid-template-columns: 170px 210px 210px minmax(0, 1fr); gap: 0 16px; align-items: center; min-height: 44px; border-bottom: 1px solid #E4E4E0">
-<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">--{{s.k}}</span>
-<span style="display: flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 6px; background: {{s.lb}}; color: {{s.lf}}; font-size: 12px; font-weight: 600">{{s.label}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #5D626B">{{s.lb}} {{s.lf}}</span></span>
-<span style="display: flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 6px; background: {{s.db}}; color: {{s.df}}; font-size: 12px; font-weight: 600; box-shadow: 0 0 0 4px #121417">{{s.label}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #5D626B">{{s.db}} {{s.df}}</span></span>
-<span style="font-size: 12.5px; color: #42464E">{{s.use}}</span>
+<div style="display: grid; grid-template-columns: 170px 210px 210px minmax(0, 1fr); gap: 0 16px; align-items: center; min-height: 44px; border-bottom: 1px solid #E6E3DB">
+<span style="font-family: 'Geist Mono', monospace; font-size: 12px">--{{s.k}}</span>
+<span style="display: flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 6px; background: {{s.lb}}; color: {{s.lf}}; font-size: 12px; font-weight: 600">{{s.label}}</span><span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #66636D">{{s.lb}} {{s.lf}}</span></span>
+<span style="display: flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 6px; background: {{s.db}}; color: {{s.df}}; font-size: 12px; font-weight: 600; box-shadow: 0 0 0 4px #0F0F12">{{s.label}}</span><span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #66636D">{{s.db}} {{s.df}}</span></span>
+<span style="font-size: 12.5px; color: #45434D">{{s.use}}</span>
 </div>
 </sc-for>
 </section>
@@ -32,20 +32,20 @@
 <h2 style="margin: 0; font-size: 15px; font-weight: 650">Surfaces &amp; text</h2>
 <sc-for list="{{surfaces}}" as="s" hint-placeholder-count="9">
 <div style="display: grid; grid-template-columns: 120px 44px 44px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 34px">
-<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">--{{s.k}}</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 12px">--{{s.k}}</span>
 <span title="{{s.l}}" style="width: 44px; height: 26px; border-radius: 6px; background: {{s.l}}; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.12)"></span>
 <span title="{{s.d}}" style="width: 44px; height: 26px; border-radius: 6px; background: {{s.d}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14)"></span>
-<span style="font-size: 12px; color: #42464E"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #5D626B">{{s.l}} · {{s.d}}</span> — {{s.use}}</span>
+<span style="font-size: 12px; color: #45434D"><span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #66636D">{{s.l}} · {{s.d}}</span> — {{s.use}}</span>
 </div>
 </sc-for>
 </section>
 <section style="display: flex; flex-direction: column; gap: 10px">
-<h2 style="margin: 0; font-size: 15px; font-weight: 650">Type scale · Inter / JetBrains Mono</h2>
+<h2 style="margin: 0; font-size: 15px; font-weight: 650">Type scale · Geist / Instrument Serif / Geist Mono</h2>
 <sc-for list="{{type}}" as="t" hint-placeholder-count="8">
-<div style="display: grid; grid-template-columns: 120px minmax(0, 1fr) 120px; gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid #E4E4E0">
-<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">--t-{{t.k}}</span>
+<div style="display: grid; grid-template-columns: 120px minmax(0, 1fr) 120px; gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid #E6E3DB">
+<span style="font-family: 'Geist Mono', monospace; font-size: 12px">--t-{{t.k}}</span>
 <span style="font-family: {{t.ff}}; font-size: {{t.size}}; font-weight: {{t.w}}; letter-spacing: {{t.ls}}; text-transform: {{t.tt}}; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.sample}}</span>
-<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #5D626B">{{t.spec}}</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10.5px; color: #66636D">{{t.spec}}</span>
 </div>
 </sc-for>
 </section>
@@ -55,19 +55,19 @@
 <section style="display: flex; flex-direction: column; gap: 8px">
 <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 650">Spacing · 4px base</h2>
 <sc-for list="{{space}}" as="s" hint-placeholder-count="10">
-<div style="display: grid; grid-template-columns: 70px 36px minmax(0, 1fr); gap: 10px; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">--s-{{s.k}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #5D626B">{{s.px}}</span><span style="display: flex; align-items: center; gap: 8px"><span style="height: 10px; width: {{s.px}}; border-radius: 2px; background: #4F46E5"></span><span style="font-size: 11.5px; color: #5D626B">{{s.use}}</span></span></div>
+<div style="display: grid; grid-template-columns: 70px 36px minmax(0, 1fr); gap: 10px; align-items: center"><span style="font-family: 'Geist Mono', monospace; font-size: 12px">--s-{{s.k}}</span><span style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #66636D">{{s.px}}</span><span style="display: flex; align-items: center; gap: 8px"><span style="height: 10px; width: {{s.px}}; border-radius: 2px; background: #3D3DE8"></span><span style="font-size: 11.5px; color: #66636D">{{s.use}}</span></span></div>
 </sc-for>
 </section>
 <section style="display: flex; flex-direction: column; gap: 8px">
 <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 650">Radii</h2>
 <sc-for list="{{radii}}" as="r" hint-placeholder-count="7">
-<div style="display: grid; grid-template-columns: 44px 90px minmax(0, 1fr); gap: 10px; align-items: center"><span style="width: 40px; height: 28px; border: 1.5px solid #42464E; border-radius: {{r.px}}"></span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">--r-{{r.k}} {{r.px}}</span><span style="font-size: 11.5px; color: #5D626B">{{r.use}}</span></div>
+<div style="display: grid; grid-template-columns: 44px 90px minmax(0, 1fr); gap: 10px; align-items: center"><span style="width: 40px; height: 28px; border: 1.5px solid #45434D; border-radius: {{r.px}}"></span><span style="font-family: 'Geist Mono', monospace; font-size: 12px">--r-{{r.k}} {{r.px}}</span><span style="font-size: 11.5px; color: #66636D">{{r.use}}</span></div>
 </sc-for>
 </section>
 <section style="display: flex; flex-direction: column; gap: 10px">
 <h2 style="margin: 0 0 4px; font-size: 15px; font-weight: 650">Size, elevation, motion</h2>
 <sc-for list="{{misc}}" as="m" hint-placeholder-count="9">
-<div style="display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid #E4E4E0"><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">--{{m.k}}</span><span style="font-size: 12px; color: #42464E">{{m.v}}</span></div>
+<div style="display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid #E6E3DB"><span style="font-family: 'Geist Mono', monospace; font-size: 12px">--{{m.k}}</span><span style="font-size: 12px; color: #45434D">{{m.v}}</span></div>
 </sc-for>
 </section>
 </div>
@@ -77,37 +77,38 @@
 class Component extends DCLogic {
   renderVals() {
     const status = [
-      {k:'needs', label:'Needs me', lb:'#ECEBFF', lf:'#3A33B5', db:'#25264B', df:'#C9CAFF', use:'Someone is waiting on you: review / re-review / commits / replies / mention. Also focus ring, selection, "new" counts.'},
-      {k:'attn', label:'Changes requested', lb:'#FFEDE0', lf:'#9A3D0A', db:'#3A2312', df:'#FFB68A', use:'Your PR needs work: changes requested, unresolved threads, stale.'},
-      {k:'fail', label:'Failure', lb:'#FDEBE9', lf:'#A1221A', db:'#3B1815', df:'#FF9C92', use:'Blocked: CI failing, merge conflict, auth error. Glyph: ⊗ circle-x.'},
-      {k:'ok', label:'Success', lb:'#E2F2E8', lf:'#1B6942', db:'#132A1E', df:'#7DD6A3', use:'Ready to merge, checks passing, approved. Glyph: ✓ circle-check.'},
-      {k:'pending', label:'Pending', lb:'#F2EEE4', lf:'#6A5629', db:'#29251C', df:'#D9C89F', use:'CI running, sync in progress. Glyph: half-filled circle.'},
-      {k:'wait', label:'Waiting', lb:'#F2EEE4', lf:'#6A5629', db:'#29251C', df:'#D9C89F', use:'Not on you: awaiting reviewers/author, draft. Low chroma on purpose. Alias of pending.'},
-      {k:'done', label:'Done', lb:'#EDEDEA', lf:'#42464E', db:'#23272B', df:'#C4C9D0', use:'Cleared. Outlined tag with check; resurfaced items get a dashed --needs outline.'},
+      {k:'needs', label:'Needs me', lb:'#E9E9FF', lf:'#2E2EB8', db:'#26264D', df:'#CFCFFF', use:'Someone is waiting on you: review / re-review / commits / replies / mention. Also focus ring, selection, "new" counts. The one loud thing per row.'},
+      {k:'attn', label:'Changes requested', lb:'#FFE9D6', lf:'#8F3A05', db:'#3A2412', df:'#FFBE94', use:'Your PR needs work: changes requested, unresolved threads, stale.'},
+      {k:'fail', label:'Failure', lb:'#FDE4E1', lf:'#9B1C14', db:'#3C1714', df:'#FFA89F', use:'Blocked: CI failing, merge conflict, auth error. Glyph: circle-x.'},
+      {k:'ok', label:'Success', lb:'#DDF3E4', lf:'#17613B', db:'#12301F', df:'#86DBA9', use:'Ready to merge, checks passing, approved. Glyph: circle-check.'},
+      {k:'pending', label:'Pending', lb:'#F1ECDD', lf:'#66531F', db:'#2B261A', df:'#DFCFA4', use:'CI running, sync in progress. Glyph: half-filled circle.'},
+      {k:'wait', label:'Waiting', lb:'#F1ECDD', lf:'#66531F', db:'#2B261A', df:'#DFCFA4', use:'Not on you: awaiting reviewers/author, draft. Low chroma on purpose. Alias of pending.'},
+      {k:'done', label:'Done', lb:'#ECEAE4', lf:'#45434D', db:'#24232A', df:'#C9C7D1', use:'Cleared, behind base, housekeeping. Alias --neutral. Resurfaced items get a dashed --needs outline.'},
       {k:'bot', label:'Bot', lb:'#EFE9F8', lf:'#5B3D96', db:'#2A2238', df:'#CBB3F7', use:'Bot actors only. Always with square avatar + BOT tag, never on humans.'}
     ];
     const surfaces = [
-      {k:'bg', l:'#F7F7F5', d:'#121417', use:'app background, list'},
-      {k:'surface', l:'#FFFFFF', d:'#181B1F', use:'detail pane, cards, popovers'},
-      {k:'rail', l:'#F0F0ED', d:'#0E1012', use:'title bar, sidebar'},
-      {k:'sel', l:'#EEEFFC', d:'#20233F', use:'selected / keyboard-focused row'},
-      {k:'border', l:'#E4E4E0', d:'#262A2F', use:'hairlines, dividers'},
-      {k:'border-2', l:'#D3D3CD', d:'#353A41', use:'inputs, kbd, outlines'},
-      {k:'text', l:'#1A1C1F', d:'#E8EAED', use:'primary text'},
-      {k:'text-2', l:'#42464E', d:'#BCC1C8', use:'secondary text (≥ 7:1)'},
-      {k:'muted', l:'#5D626B', d:'#959CA6', use:'meta, timestamps (≥ 4.5:1 on bg)'},
-      {k:'primary', l:'#4F46E5', d:'#9EA0FF', use:'one primary action per view'},
-      {k:'inv-bg', l:'#1F2226', d:'#E8EAED', use:'toasts (inverted)'}
+      {k:'bg', l:'#F6F5F1', d:'#0F0F12', use:'warm paper ground, list'},
+      {k:'surface', l:'#FFFFFF', d:'#17171B', use:'detail pane, selected row, popovers'},
+      {k:'rail', l:'#EFEDE7', d:'#0B0B0D', use:'title bar, sidebar'},
+      {k:'hover', l:'#ECE9E2', d:'#1D1D22', use:'row / menu hover'},
+      {k:'sel', l:'#EBEBFF', d:'#22224A', use:'keyboard-focused row tint'},
+      {k:'border', l:'#E6E3DB', d:'#26252C', use:'hairlines, dividers'},
+      {k:'border-2', l:'#D2CEC4', d:'#38363F', use:'inputs, kbd, outlines'},
+      {k:'text', l:'#17161B', d:'#F1F0F4', use:'primary text'},
+      {k:'text-2', l:'#45434D', d:'#C4C2CC', use:'secondary text (≥ 7:1)'},
+      {k:'muted', l:'#66636D', d:'#9C99A6', use:'meta, timestamps (≥ 4.5:1 on bg)'},
+      {k:'primary', l:'#3D3DE8', d:'#A3A3FF', use:'ultramarine accent; one primary action per view'},
+      {k:'inv-bg', l:'#1F1E24', d:'#F1F0F4', use:'toasts (inverted)'}
     ];
     const type = [
-      {k:'count', sample:'9 left', size:'46px', w:'650', ls:'-0.03em', ff:'Inter', tt:'none', spec:'46 / 1.0 / 650'},
-      {k:'title', sample:'Tile cache: evict by LRU weight', size:'21px', w:'650', ls:'-0.015em', ff:'Inter', tt:'none', spec:'21 / 1.3 / 650'},
-      {k:'heading', sample:'Changed since you last looked', size:'15px', w:'650', ls:'0', ff:'Inter', tt:'none', spec:'15 / 1.4 / 650'},
-      {k:'row', sample:'Rate-limit token bucket per tenant', size:'13.5px', w:'500', ls:'0', ff:'Inter', tt:'none', spec:'13.5 / 1.35 / 500'},
-      {k:'body', sample:'Pinned tiles are filtered before scoring now.', size:'13px', w:'400', ls:'0', ff:'Inter', tt:'none', spec:'13 / 1.5 / 400'},
-      {k:'chip', sample:'Review requested', size:'12px', w:'600', ls:'0', ff:'Inter', tt:'none', spec:'12 / 1 / 600'},
-      {k:'label', sample:'Saved filters', size:'11px', w:'600', ls:'0.06em', ff:'Inter', tt:'uppercase', spec:'11 / caps / .06em'},
-      {k:'mono', sample:'render-core#931 · +96 −41', size:'11.5px', w:'400', ls:'0', ff:'JetBrains Mono', tt:'none', spec:'11.5 / mono / tnum'}
+      {k:'count', sample:'9 left', size:'60px', w:'400', ls:'-0.02em', ff:"'Instrument Serif', Georgia, serif", tt:'none', spec:'64 / 0.9 / serif'},
+      {k:'title', sample:'Tile cache: evict by LRU weight', size:'24px', w:'600', ls:'-0.02em', ff:'Geist', tt:'none', spec:'24 / 1.25 / 600'},
+      {k:'heading', sample:'Changed since you last looked', size:'15px', w:'650', ls:'0', ff:'Geist', tt:'none', spec:'15 / 1.4 / 650'},
+      {k:'row', sample:'Rate-limit token bucket per tenant', size:'13.5px', w:'500', ls:'0', ff:'Geist', tt:'none', spec:'13.5 / 1.35 / 500'},
+      {k:'body', sample:'Pinned tiles are filtered before scoring now.', size:'13px', w:'400', ls:'0', ff:'Geist', tt:'none', spec:'13 / 1.5 / 400'},
+      {k:'chip', sample:'Review requested', size:'12px', w:'600', ls:'0', ff:'Geist', tt:'none', spec:'12 / 1 / 600'},
+      {k:'label', sample:'Saved filters', size:'11px', w:'600', ls:'0.06em', ff:'Geist', tt:'uppercase', spec:'11 / caps / .06em'},
+      {k:'mono', sample:'render-core#931 · +96 −41', size:'11.5px', w:'400', ls:'0', ff:"'Geist Mono'", tt:'none', spec:'11.5 / mono / tnum'}
     ];
     const space = [
       {k:'0.5', px:'2px', use:'icon nudges'}, {k:'1', px:'4px', use:'chip gaps'}, {k:'1.5', px:'6px', use:'icon ↔ label'}, {k:'2', px:'8px', use:'button groups'},
@@ -115,15 +116,15 @@ class Component extends DCLogic {
       {k:'7', px:'28px', use:'page gutter'}, {k:'10', px:'40px', use:'empty-state air'}
     ];
     const radii = [
-      {k:'xs', px:'4px', use:'kbd, tags'}, {k:'sm', px:'6px', use:'reason chip, small buttons'}, {k:'md', px:'8px', use:'buttons, inputs, rows'},
-      {k:'lg', px:'10px', use:'cards, banners, toast'}, {k:'xl', px:'12px', use:'popovers'}, {k:'2xl', px:'14px', use:'dialogs, palette'}, {k:'pill', px:'999px', use:'filter chips, switches'}
+      {k:'xs', px:'4px', use:'kbd, tags'}, {k:'sm', px:'7px', use:'reason chip, small buttons'}, {k:'md', px:'10px', use:'buttons, inputs'},
+      {k:'lg', px:'12px', use:'rows, cards, banners, toast'}, {k:'xl', px:'14px', use:'popovers'}, {k:'2xl', px:'18px', use:'dialogs, palette'}, {k:'pill', px:'999px', use:'filter chips, switches'}
     ];
     const misc = [
-      {k:'row-h', v:'52px default · 44px compact (split view)'},
-      {k:'titlebar-h', v:'44px · rail 232px (52px icon rail in split view)'},
-      {k:'list-w', v:'400px in split view; detail min 560px'},
-      {k:'shadow-pop', v:'0 1px 2px rgb(16 18 22 / .06), 0 12px 32px rgb(16 18 22 / .12)'},
-      {k:'shadow-dialog', v:'0 24px 60px rgb(16 18 22 / .25) · dark: .6 black'},
+      {k:'row-h', v:'60px default · 44px compact (split view)'},
+      {k:'titlebar-h', v:'44px · sidebar 216px (52px icon rail in split view)'},
+      {k:'list-w-split', v:'400px; detail min 560px, max 1280px'},
+      {k:'shadow-pop', v:'0 1px 2px rgb(23 22 27 / .06), 0 8px 24px rgb(23 22 27 / .1)'},
+      {k:'shadow-dialog', v:'0 30px 80px rgb(23 22 27 / .3) · dark: 0 24px 60px .6 black'},
       {k:'dur-fast', v:'120ms ease-out — row exit, chip hover'},
       {k:'dur-base', v:'160ms cubic-bezier(.2,.8,.2,1) — popovers, palette'},
       {k:'toast-life', v:'6s, paused on hover; ⌘Z works for 30s after'},

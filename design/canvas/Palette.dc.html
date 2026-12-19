@@ -2,76 +2,78 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Octoloco — Command palette</title>
+<title>Command palette</title>
 <script src="./support.js"></script>
 </head>
 <body>
 <x-dc>
 <helmet>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
-<style>body{margin:0}</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Instrument+Serif&display=swap">
+<style>
+body{margin:0}
+.light{--bg:#F6F5F1;--rail:#EFEDE7;--surf:#FFFFFF;--ink:#17161B;--t2:#45434D;--mut:#66636D;--bd:#E6E3DB;--acc:#3D3DE8;--onacc:#FFFFFF;--hov:#ECE9E2;--needs-bg:#E9E9FF;--needs-fg:#2E2EB8;--attn-bg:#FFE9D6;--attn-fg:#8F3A05;--fail-bg:#FDE4E1;--fail-fg:#9B1C14;--ok-bg:#DDF3E4;--ok-fg:#17613B;--wait-bg:#F1ECDD;--wait-fg:#66531F;--neu-bg:#ECEAE4;--neu-fg:#45434D;--sh:0 1px 2px rgb(23 22 27/.06),0 8px 24px rgb(23 22 27/.08)}
+.dark{--bg:#0F0F12;--rail:#0B0B0D;--surf:#17171B;--ink:#F1F0F4;--t2:#C4C2CC;--mut:#9C99A6;--bd:#26252C;--acc:#A3A3FF;--onacc:#12122E;--hov:#1D1D22;--needs-bg:#26264D;--needs-fg:#CFCFFF;--attn-bg:#3A2412;--attn-fg:#FFBE94;--fail-bg:#3C1714;--fail-fg:#FFA89F;--ok-bg:#12301F;--ok-fg:#86DBA9;--wait-bg:#2B261A;--wait-fg:#DFCFA4;--neu-bg:#24232A;--neu-fg:#C9C7D1;--sh:0 1px 2px rgb(0 0 0/.5),0 12px 32px rgb(0 0 0/.5)}
+.tn-needs{background:var(--needs-bg);color:var(--needs-fg)}.tn-attn{background:var(--attn-bg);color:var(--attn-fg)}.tn-fail{background:var(--fail-bg);color:var(--fail-fg)}.tn-ok{background:var(--ok-bg);color:var(--ok-fg)}.tn-wait{background:var(--wait-bg);color:var(--wait-fg)}.tn-neu{background:var(--neu-bg);color:var(--neu-fg)}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-radius:10px;border:1px solid var(--bd);background:var(--surf);font-size:13.5px;color:var(--ink)}
+.btn:hover{background:var(--hov)}.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--onacc);font-weight:500}
+kbd{font-family:"Geist Mono",monospace;font-size:11px;border:1px solid var(--bd);border-radius:5px;padding:1px 6px;color:var(--mut)}
+.btn.pri kbd{color:var(--onacc);border-color:currentColor;opacity:.85}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+.res{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;border:0;background:transparent;text-align:left;padding:9px 12px;border-radius:10px}.res:hover{background:var(--hov)}.res.on{background:var(--needs-bg)}mark{background:transparent;color:var(--acc);font-weight:600}
+</style>
 </helmet>
-<div style="--surface: #1B1E22; --bg: #121417; --border: #2C3036; --border2: #3A3F46; --text: #E8EAED; --text2: #BCC1C8; --muted: #959CA6; --sel: #262950; --needs: #9EA0FF; --needs-bg: #25264B; --needs-fg: #C9CAFF; --fail-bg: #3B1815; --fail-fg: #FF9C92; --ok-bg: #132A1E; --ok-fg: #7DD6A3; --kbd: #22262B; position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; font-size: 13px">
-<dc-import name="Main" dark="{{ true }}" hint-size="100%,900px"></dc-import>
-<div style="position: absolute; inset: 0; background: rgba(0,0,0,0.55)"></div>
-<svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs>
-<symbol id="p-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></symbol>
-<symbol id="p-rereview" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"></path><path d="M3 21v-5h5"></path></symbol>
-<symbol id="p-cc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.7 2.7L16 9.5"></path></symbol>
-<symbol id="p-reply" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></symbol>
-<symbol id="p-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><circle cx="18" cy="7" r="2.5"></circle><path d="M6 7.5v9"></path><path d="M18 9.5c0 4.5-6 3.5-11 7"></path></symbol>
-<symbol id="p-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"></path></symbol>
-<symbol id="p-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"></path><path d="M4 3v5h5"></path><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"></path><path d="M20 21v-5h-5"></path></symbol>
-<symbol id="p-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"></path><path d="M3 13l9 5 9-5"></path></symbol>
-<symbol id="p-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6 7.5V19l-4 2v-8.5z"></path></symbol>
-<symbol id="p-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-9.3-5M6 8c0 7-3 9-3 9h13"></path><path d="M10.5 21a2 2 0 0 0 3 0"></path><path d="M3 3l18 18"></path></symbol>
-</defs></svg>
-<div role="dialog" aria-label="Command palette" style="position: absolute; top: 120px; left: 50%; transform: translateX(-50%); width: 660px; max-width: calc(100% - 32px); border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 30px 80px rgba(0,0,0,0.6); overflow: hidden">
-<label style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 16px; border-bottom: 1px solid var(--border); color: var(--muted)"><svg width="18" height="18" aria-hidden="true"><use href="#p-search"></use></svg><input value="render" aria-label="Command or search" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: inherit; font-size: 16px; color: var(--text)"><span style="font-size: 11.5px">PRs · actions · places</span></label>
-<div style="padding: 6px; display: flex; flex-direction: column">
-<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
-<div style="padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted)">{{g.name}}</div>
-<sc-for list="{{g.items}}" as="it" hint-placeholder-count="3">
-<div role="option" aria-selected="{{it.sel}}" style="display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 10px; border-radius: 8px; background: {{it.bg}}">
-<span style="flex: 0 0 26px; width: 26px; height: 26px; border-radius: 6px; background: {{it.ibg}}; color: {{it.ifg}}; display: inline-flex; align-items: center; justify-content: center"><svg width="15" height="15" aria-hidden="true"><use href="#p-{{it.icon}}"></use></svg></span>
-<span style="min-width: 0; flex: 1; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; overflow: hidden"><span style="font-size: 13.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis">{{it.pre}}<b style="font-weight: 700; color: var(--needs-fg)">{{it.hit}}</b>{{it.post}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted)">{{it.meta}}</span></span>
-<span style="font-size: 12px; color: var(--muted); white-space: nowrap">{{it.hint}}</span>
-<sc-if value="{{it.hasKey}}" hint-placeholder-val="{{ false }}"><kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border2); background: var(--kbd); color: var(--text2)">{{it.key}}</kbd></sc-if>
-</div>
-</sc-for>
-</sc-for>
-</div>
-<div style="display: flex; align-items: center; gap: 16px; height: 38px; padding: 0 16px; border-top: 1px solid var(--border); background: var(--bg); font-size: 11.5px; color: var(--muted)">
-<span><kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px">↑↓</kbd> move</span><span><kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px">↵</kbd> open</span><span><kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px">⇥</kbd> actions for PR</span><span><kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px">&gt;</kbd> commands only</span><span style="margin-left: auto"><kbd style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px">esc</kbd> close</span>
-</div>
-</div>
+<div class="{{themeClass}}" style="min-height: 900px; box-sizing: border-box; position: relative; display: flex; justify-content: center; align-items: flex-start; padding: 120px 24px 40px; background: var(--bg); color: var(--ink); font-family: 'Geist', system-ui, sans-serif; font-size: 14px; line-height: 1.45; overflow: hidden">
+  <div aria-hidden="true" style="position: absolute; inset: 0; display: flex; opacity: .7">
+    <div style="width: 216px; background: var(--rail); border-right: 1px solid var(--bd)"></div>
+    <div style="width: 420px; padding: 40px 28px; display: flex; flex-direction: column; gap: 14px"><div style="height: 56px; width: 120px; border-radius: 8px; background: var(--hov)"></div><div style="height: 60px; border-radius: 12px; background: var(--hov)"></div><div style="height: 60px; border-radius: 12px; background: var(--hov)"></div></div>
+    <div style="flex: 1; background: var(--surf); padding: 40px"><div style="height: 28px; width: 60%; border-radius: 8px; background: var(--hov)"></div></div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgb(15 15 18 / .4)"></div>
+  <div role="dialog" aria-modal="true" aria-label="Command palette" style="position: relative; width: 100%; max-width: 680px; background: var(--surf); border: 1px solid var(--bd); border-radius: 18px; box-shadow: 0 30px 80px rgb(0 0 0 / .35); overflow: hidden">
+    <div style="display: flex; align-items: center; gap: 12px; padding: 0 20px; height: 60px; border-bottom: 1px solid var(--bd)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--mut)" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span style="flex: 1; font-size: 17px; font-weight: 500; letter-spacing: -0.01em">bil<span style="display: inline-block; width: 1.5px; height: 20px; background: var(--acc); vertical-align: -4px; margin-left: 1px"></span></span>
+      <kbd>Esc</kbd>
+    </div>
+    <div style="padding: 10px 10px 6px">
+      <div style="padding: 6px 12px; font-size: 12px; font-weight: 500; color: var(--mut)">Pull requests</div>
+      <sc-for list="{{prs}}" as="p" hint-placeholder-count="2">
+        <button class="{{p.cls}}">
+          <span style="flex: 1; min-width: 0"><span style="display: block; font-size: 14px; font-weight: 500">{{p.a}}<mark>{{p.m}}</mark>{{p.z}}</span><span style="display: block; font-family: 'Geist Mono', monospace; font-size: 11.5px; color: var(--mut)">{{p.ref}} · {{p.author}}</span></span>
+          <span class="{{p.tone}}" style="height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; display: inline-flex; align-items: center">{{p.reason}}</span>
+        </button>
+      </sc-for>
+      <div style="padding: 14px 12px 6px; font-size: 12px; font-weight: 500; color: var(--mut)">Actions on this PR</div>
+      <sc-for list="{{acts}}" as="a" hint-placeholder-count="4">
+        <button class="res">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--t2)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{a.icon}}"/></svg>
+          <span style="flex: 1; font-size: 14px">{{a.label}}</span><kbd>{{a.key}}</kbd>
+        </button>
+      </sc-for>
+    </div>
+    <div style="display: flex; gap: 18px; padding: 11px 20px; border-top: 1px solid var(--bd); background: var(--bg); font-size: 12px; color: var(--mut); flex-wrap: wrap">
+      <span><kbd>↑↓</kbd> move</span><span><kbd>⏎</kbd> open</span><span><kbd>&gt;</kbd> actions only</span><span><kbd>/</kbd> filters</span>
+    </div>
+  </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"dark":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const N = {ibg:'var(--needs-bg)', ifg:'var(--needs-fg)'};
-    const G = {ibg:'#23272B', ifg:'#C4C9D0'};
-    const O = {ibg:'var(--ok-bg)', ifg:'var(--ok-fg)'};
-    const mk = (x) => Object.assign({sel:false, bg:'transparent', hasKey: !!x.key, key:'', pre:'', hit:'', post:'', meta:'', hint:''}, x, x.sel ? {bg:'var(--sel)'} : {});
-    const groups = [
-      {name:'Pull requests', items:[
-        Object.assign({icon:'rereview', pre:'Tile cache: evict by LRU weight', meta:'', hint:'Re-review requested', key:'↵', sel:true}, N, {pre:'', hit:'render', post:'-core#931 · Tile cache: evict by LRU weight'}),
-        Object.assign({icon:'cc', hit:'render', post:'-core#925 · Shader warm-up on first load', hint:'Ready to merge'}, O),
-        Object.assign({icon:'reply', pre:'docs#212 · ', hit:'Render', post:'ing pipeline overview', hint:'New replies'}, N)
-      ].map(mk)},
-      {name:'Actions', items:[
-        Object.assign({icon:'tree', pre:'Open in worktree: ', hit:'render', post:'-core#931', key:'w'}, G),
-        Object.assign({icon:'code', pre:'Open ', hit:'render', post:'-core clone in editor', key:'⇧E'}, G),
-        Object.assign({icon:'mute', pre:'Mute repo ', hit:'render', post:'-core'}, G),
-        Object.assign({icon:'sync', pre:'Sync now', key:'⌘R'}, G)
-      ].map(mk)},
-      {name:'Go to', items:[
-        Object.assign({icon:'layers', pre:'Workspace: ', hit:'Render', post:'ing', meta:'3 need you', key:'g 2'}, G),
-        Object.assign({icon:'filter', pre:'Saved filter: repo:', hit:'render', post:'-core age:>7d'}, G)
-      ].map(mk)}
-    ];
-    return { groups };
+    return {
+      themeClass: (this.props.dark ?? false) ? 'dark' : 'light',
+      prs: [
+        { a: 'Add usage-based ', m: 'bil', z: 'ling page', ref: 'acme/web#412', author: 'priya-r', reason: 'Review requested', tone: 'tn-needs', cls: 'res on' },
+        { a: 'Fix invoice rounding in ', m: 'bil', z: 'ling export', ref: 'acme/api#611', author: 'marcus-b', reason: 'Waiting', tone: 'tn-wait', cls: 'res' }
+      ],
+      acts: [
+        { label: 'Mark done', key: 'E', icon: 'M5 12.5l4.5 4.5L19 7.5' },
+        { label: 'Snooze until tomorrow', key: 'S', icon: 'M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z' },
+        { label: 'Open in browser', key: 'O', icon: 'M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6' },
+        { label: 'Open worktree…', key: 'W', icon: 'M6 3v12M18 9a3 3 0 100-6 3 3 0 000 6zM6 21a3 3 0 100-6 3 3 0 000 6zM18 9a9 9 0 01-9 9' }
+      ]
+    };
   }
 }
 </script>
