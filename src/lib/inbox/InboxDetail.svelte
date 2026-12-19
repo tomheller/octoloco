@@ -318,10 +318,10 @@
     <div class="top">
       <Overview {row} summary={detail?.summary ?? null} part={detail ? "head" : "all"} onopen={(u) => void open(u)} reasons={detail?.reasons ?? null} />
       <div class="act-row">
+        <DispositionActions row={row} api={actionsApi} refresh={refreshInbox} {now} />
         <button type="button" class="btn open-link" data-testid="open-in-browser" onclick={() => void open(row.url)}>
           <Icon name="open" size={14} />Open in browser<Kbd keys="o" />
         </button>
-        <DispositionActions row={row} api={actionsApi} refresh={refreshInbox} {now} />
       </div>
     </div>
     {#if actionsApi.setPrReminder && actionsApi.clearPrReminder && actionsApi.getPrReminder}

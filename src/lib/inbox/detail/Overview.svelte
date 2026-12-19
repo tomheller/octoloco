@@ -157,18 +157,14 @@
   .link { color: var(--muted); text-decoration: none; cursor: pointer; }
   .link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 
-  /* Facts: a bordered grid, caption over value. */
+  /* Facts: flat, a quiet caption over the value, no box (DESIGN.md "PR detail"). */
   .facts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: 0 0 var(--s-4);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    overflow: hidden;
+    gap: var(--s-4) var(--s-5);
+    margin: 0 0 var(--s-5);
   }
-  .fact { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--border); min-width: 0; }
-  .fact:nth-child(odd) { border-right: 1px solid var(--border); }
-  .fact:nth-last-child(-n + 2) { border-bottom: 0; }
+  .fact { min-width: 0; }
   dt {
     margin: 0 0 var(--s-1);
     font: var(--t-label);
@@ -196,7 +192,5 @@
   .none { margin: 0; color: var(--muted); }
   @container (max-width: 520px) {
     .facts { grid-template-columns: minmax(0, 1fr); }
-    .fact:nth-child(odd) { border-right: 0; }
-    .fact:nth-last-child(2) { border-bottom: 1px solid var(--border); }
   }
 </style>

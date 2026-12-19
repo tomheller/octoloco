@@ -79,9 +79,7 @@
   .changed {
     margin: 0 0 var(--s-4);
     padding: var(--s-3) var(--s-4);
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--needs);
-    border-radius: var(--r-lg);
+    border-radius: var(--r-xl);
     background: var(--needs-bg);
     color: var(--needs-fg);
   }
