@@ -21,7 +21,7 @@ pub const POPOVER_LABEL: &str = "tray";
 pub const POPOVER_URL: &str = "index.html?view=tray";
 
 /// What the tray view shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
 pub struct TrayPopoverView {
     pub needs_me: u32,
     pub rows: Vec<InboxRow>,

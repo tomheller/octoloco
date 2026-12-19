@@ -150,6 +150,7 @@ fn row(n: u32) -> InboxRow {
         last_viewed_sha: None,
         new_events_since_viewed: None,
         labels: vec![],
+        est_min: None,
     }
 }
 

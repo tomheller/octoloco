@@ -280,3 +280,26 @@ fn nothing_waiting_is_an_empty_plan() {
     let p = plan_for(&t, 30);
     assert!(p.items.is_empty() && p.left_out.is_empty());
 }
+
+// --- the estimate shown on inbox rows ---
+
+#[test]
+fn inbox_rows_carry_an_estimate_for_review_work_only() {
+    let t = temp_db(
+        "rows",
+        vec![
+            pr(1, "alice", 400, None),
+            pr(2, "alice", 400, None),
+            pr(3, "dependabot[bot]", 400, None),
+        ],
+        true,
+    );
+    derive(&t.db, 1, "NEEDS_ME", "REVIEW_REQUESTED", "REVIEWER");
+    derive(&t.db, 2, "NEEDS_ME", "CI_FAILING", "AUTHOR");
+    derive(&t.db, 3, "NEEDS_ME", "REVIEW_REQUESTED", "REVIEWER");
+    let rows = inbox_list_with(&t.db, Bucket::NeedsMe, None).unwrap();
+    let est = |n: i64| rows.iter().find(|r| r.node_id == id(n)).unwrap().est_min;
+    assert_eq!(est(1), Some(13.0));
+    assert_eq!(est(2), None);
+    assert_eq!(est(3), Some(6.5));
+}

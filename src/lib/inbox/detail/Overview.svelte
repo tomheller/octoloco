@@ -9,7 +9,7 @@
   import Icon from "../../shell/Icon.svelte";
   import StatusGlyph from "../../ui/StatusGlyph.svelte";
   import { reasonChip } from "../viewModel";
-  import { diffParts } from "../rowMeta";
+  import { diffParts, estLabel } from "../rowMeta";
 
   let {
     row,
@@ -31,6 +31,7 @@
   const head = $derived(summary ?? row);
   const chip = $derived(reasonChip(row.reason));
   const diff = $derived(diffParts(row.additions, row.deletions));
+  const est = $derived(estLabel(row.est_min));
   const STATE: Record<string, string> = { OPEN: "Open", CLOSED: "Closed", MERGED: "Merged" };
   const stateLabel = $derived(
     summary ? (summary.is_draft && summary.state === "OPEN" ? "Draft" : (STATE[summary.state] ?? summary.state)) : "",
@@ -77,6 +78,10 @@
       <dd data-testid="detail-author">{summary.author_login ?? "unknown"}</dd></div>
       <div class="fact"><dt>State</dt>
       <dd data-testid="detail-state" data-state={summary.is_draft ? "DRAFT" : summary.state}><span class="state s-{(summary.is_draft && summary.state === "OPEN" ? "DRAFT" : summary.state).toLowerCase()}">{stateLabel}</span></dd></div>
+      {#if est}
+        <div class="fact"><dt>Review time</dt>
+        <dd data-testid="detail-est" title="Estimated from the reason and the size of the change">{est}</dd></div>
+      {/if}
       <div class="fact"><dt>Branches</dt>
       <dd class="mono" data-testid="detail-branches">{summary.head_ref ?? "?"} → {summary.base_ref ?? "?"}</dd></div>
       <div class="fact"><dt>Labels</dt>

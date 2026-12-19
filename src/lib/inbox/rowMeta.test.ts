@@ -76,3 +76,44 @@ describe("U37: new events since last viewed", () => {
     expect(within(el).queryByTestId("row-new-events")).toBeNull();
   });
 });
+
+describe("estLabel", () => {
+  it("shows whole minutes, and hours past an hour", async () => {
+    const { estLabel } = await import("./rowMeta");
+    expect(estLabel(13)).toBe("~13 min");
+    expect(estLabel(6.5)).toBe("~7 min");
+    expect(estLabel(0.5)).toBe("~1 min");
+    expect(estLabel(60)).toBe("~1 h");
+    expect(estLabel(90)).toBe("~1.5 h");
+  });
+  it("is null when there is no estimate or it is not a positive number", async () => {
+    const { estLabel } = await import("./rowMeta");
+    for (const v of [null, undefined, 0, -3, Number.NaN, Number.POSITIVE_INFINITY]) expect(estLabel(v)).toBeNull();
+  });
+});
+
+describe("the review estimate on a row", () => {
+  it("shows beside the age for review work and not otherwise", async () => {
+    const rows = [inboxRow({ node_id: "PR_a", number: 1, reason: "REVIEW_REQUESTED", est_min: 13 }), inboxRow({ node_id: "PR_b", number: 2, reason: "CI_FAILING", est_min: null })];
+    const api = mockApi();
+    api.inbox = { rows: { NeedsMe: rows }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 } };
+    const store = createInboxScreen(api);
+    await store.refresh();
+    render(Inbox, { inbox: store.state, now: NOW, viewportHeight: 900 });
+    const ests = await screen.findAllByTestId("row-est");
+    expect(ests).toHaveLength(1);
+    expect(ests[0].textContent).toBe("~13 min");
+  });
+});
+
+describe("the review estimate in the detail facts", () => {
+  it("shows Review time when the row has an estimate", async () => {
+    const Overview = (await import("./detail/Overview.svelte")).default;
+    const { prSummary } = await import("./fixtures");
+    const withEst = render(Overview, { props: { row: inboxRow({ est_min: 26 }), summary: prSummary(), part: "facts" } });
+    expect(screen.getByTestId("detail-est").textContent).toBe("~26 min");
+    withEst.unmount();
+    render(Overview, { props: { row: inboxRow({ est_min: null }), summary: prSummary(), part: "facts" } });
+    expect(screen.queryByTestId("detail-est")).toBeNull();
+  });
+});

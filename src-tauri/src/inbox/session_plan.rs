@@ -255,6 +255,12 @@ fn clamp_speed(speed: f64) -> f64 {
     }
 }
 
+/// True when `reason` asks you to review (or merge), as opposed to your own
+/// PR needing fixes; only these have a review estimate.
+pub fn is_review_work(reason: &str) -> bool {
+    task_of(reason).is_some()
+}
+
 /// Whether the planner may offer `c` at all (U48).
 pub fn eligible(c: &Candidate) -> bool {
     c.bucket == "NEEDS_ME" && !c.is_draft && task_of(&c.reason).is_some()
@@ -304,7 +310,8 @@ fn half_minutes(minutes: f64) -> usize {
     (minutes * UNIT).ceil().max(0.0) as usize
 }
 
-fn round_half(minutes: f64) -> f64 {
+/// `minutes` to the nearest half minute.
+pub fn round_half(minutes: f64) -> f64 {
     (minutes * UNIT).round() / UNIT
 }
 

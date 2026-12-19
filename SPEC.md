@@ -146,6 +146,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U48 [approved, must] The planner never offers the user's own PRs that need fixing (changes requested, CI failing, merge conflict, unresolved threads), drafts, or PRs that are snoozed or done. | gate: src-tauri/src/inbox/session_plan_tests.rs | serves: U46
 - U49 [approved, aim] Before the session starts, the plan lists each pick with its estimate and why it was chosen, the total against the budget, and lets the user remove a PR, add one that was left out, change the budget and plan again. | gate: review | serves: U46
 - U50 [approved, aim] During a timed session a timer shows elapsed against the budget; when time is up a soft nudge appears and the session carries on; the summary shows actual minutes per PR. | gate: review | serves: U46, D10
+- U51 [approved, aim] Every PR that needs review shows its estimated review time (the U47 estimate: about 13 min, or about 1.5 h) beside its age in the list and as "Review time" in the detail facts; PRs that are not review work show none. | gate: src/lib/inbox/rowMeta.test.ts, src-tauri/src/commands/session_plan_command_tests.rs | serves: U47
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs

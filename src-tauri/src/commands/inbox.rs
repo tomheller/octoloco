@@ -38,7 +38,7 @@ impl From<Bucket> for InboxBucket {
 }
 
 /// One listed PR as the UI shows it (output only).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
 pub struct InboxRow {
     pub node_id: String,
     pub repo_id: i32,
@@ -81,6 +81,10 @@ pub struct InboxRow {
     /// The PR's label names, sorted; empty when it has none.
     #[specta(optional)]
     pub labels: Vec<String>,
+    /// Estimated minutes to review, to the half minute; null when the PR is
+    /// not review work (your own PR needing fixes, or waiting on others).
+    #[specta(optional)]
+    pub est_min: Option<f64>,
 }
 
 /// How many PRs each list holds (output only).
@@ -151,6 +155,7 @@ impl TryFrom<inbox::InboxItem> for InboxRow {
             last_viewed_sha: None,
             new_events_since_viewed: None,
             labels: Vec::new(),
+            est_min: None,
         })
     }
 }
@@ -186,7 +191,7 @@ pub fn inbox_list_with(
         bucket: bucket.into(),
         repo_id: repo_id.map(i64::from),
     };
-    let (items, shas, new_events, mut labels) = db
+    let (items, shas, new_events, mut labels, estimates) = db
         .write(|c| {
             let items = inbox::inbox_list(c, &me, &filter)?;
             let shas = items
@@ -195,18 +200,35 @@ pub fn inbox_list_with(
                 .collect::<Result<Vec<_>, _>>()?;
             let new_events = new_events_since_viewed(c)?;
             let labels = labels_by_pr(c)?;
-            Ok((items, shas, new_events, labels))
+            let estimates = items
+                .iter()
+                .zip(&shas)
+                .map(|(i, (_, viewed))| {
+                    super::session_plan::estimate_for(
+                        c,
+                        &i.node_id,
+                        &i.reason,
+                        i.additions.and_then(|n| u32::try_from(n).ok()),
+                        i.deletions.and_then(|n| u32::try_from(n).ok()),
+                        viewed.is_some(),
+                        i.author_login.as_deref(),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((items, shas, new_events, labels, estimates))
         })
         .map_err(db_err)?;
     items
         .into_iter()
         .zip(shas)
-        .map(|(i, (head, viewed))| {
+        .zip(estimates)
+        .map(|((i, (head, viewed)), est)| {
             let mut row = InboxRow::try_from(i)?;
             row.head_sha = head;
             row.last_viewed_sha = viewed;
             row.new_events_since_viewed = new_events.get(&row.node_id).copied();
             row.labels = labels.remove(&row.node_id).unwrap_or_default();
+            row.est_min = est;
             Ok(row)
         })
         .collect()

@@ -60,6 +60,13 @@ export function diffParts(additions: number | null | undefined, deletions: numbe
   return { add: ok(additions) ? `+${additions}` : null, del: ok(deletions) ? `−${deletions}` : null };
 }
 
+/** "~13 min" for a stored review estimate; null when there is none (not review work) or it is not a positive number. Whole minutes up to an hour, then "~1.5 h". */
+export function estLabel(min: number | null | undefined): string | null {
+  if (typeof min !== "number" || !Number.isFinite(min) || min <= 0) return null;
+  if (min >= 60) return `~${Math.round((min / 60) * 2) / 2} h`;
+  return `~${Math.max(1, Math.round(min))} min`;
+}
+
 /** "3 new" for a positive count of events since the PR was last viewed; null for 0, null, undefined or anything else (U37). */
 export function newEventsLabel(n: number | null | undefined): string | null {
   return typeof n === "number" && Number.isInteger(n) && n > 0 ? `${n} new` : null;

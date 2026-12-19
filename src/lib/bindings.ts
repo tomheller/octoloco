@@ -401,6 +401,11 @@ export type InboxRow_Deserialize = {
 	new_events_since_viewed?: number | null,
 	/**  The PR's label names, sorted; empty when it has none. */
 	labels?: string[],
+	/**
+	 *  Estimated minutes to review, to the half minute; null when the PR is
+	 *  not review work (your own PR needing fixes, or waiting on others).
+	 */
+	est_min?: number | null,
 };
 
 /**  One listed PR as the UI shows it (output only). */
@@ -448,6 +453,11 @@ export type InboxRow_Serialize = {
 	new_events_since_viewed?: number | null,
 	/**  The PR's label names, sorted; empty when it has none. */
 	labels?: string[],
+	/**
+	 *  Estimated minutes to review, to the half minute; null when the PR is
+	 *  not review work (your own PR needing fixes, or waiting on others).
+	 */
+	est_min?: number | null,
 };
 
 /**  How many PRs each list holds (output only). */

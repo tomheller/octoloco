@@ -185,7 +185,16 @@ fn r4_c2_inbox_list_matches_the_inbox_module_and_filters_by_repo() {
                 .into_iter()
                 .map(|i| InboxRow::try_from(i).unwrap())
                 .collect();
-        assert_eq!(inbox_list_with(&t.db, b, None).unwrap(), want, "{b:?}");
+        // The estimate is added by the command, not the inbox module.
+        let got: Vec<InboxRow> = inbox_list_with(&t.db, b, None)
+            .unwrap()
+            .into_iter()
+            .map(|mut r| {
+                r.est_min = None;
+                r
+            })
+            .collect();
+        assert_eq!(got, want, "{b:?}");
     }
     let rid = repo_id(&t.db);
     assert_eq!(

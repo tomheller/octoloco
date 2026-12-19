@@ -38,7 +38,7 @@
   import InboxDetail from "./InboxDetail.svelte";
   import ReviewSession from "./ReviewSession.svelte";
   import VirtualList from "./VirtualList.svelte";
-  import { ciGlyph, diffParts, formatAge, newEventsLabel, reviewGlyph } from "./rowMeta";
+  import { ciGlyph, diffParts, estLabel, formatAge, newEventsLabel, reviewGlyph } from "./rowMeta";
   import { inboxErrorMessage, type InboxScreenState } from "./screen";
   import { inboxViewModel } from "./viewModel";
   import { inboxItems, sectionKey, type InboxItem, type VirtualItem } from "./virtual";
@@ -637,6 +637,7 @@
     {@const rv = reviewGlyph(r.review_decision)}
     {@const diff = diffParts(r.additions, r.deletions)}
     {@const fresh = newEventsLabel(r.new_events_since_viewed)}
+    {@const est = estLabel(r.est_min)}
     <div class="row" class:selected={_st.selected} data-testid="inbox-row" data-bucket={item.bucket} data-id={r.node_id}>
       <span class="who">
         <Avatar actor={actorFromLogin(r.author_login)} size={24} />
@@ -693,6 +694,7 @@
           {/if}
           {#if diff.add !== null}<span class="add" data-testid="row-add">{diff.add}</span>{/if}
           {#if diff.del !== null}<span class="del" data-testid="row-del">{diff.del}</span>{/if}
+          {#if est}<span class="est" data-testid="row-est" title="Estimated review time">{est}</span>{/if}
           <time datetime={r.remote_updated_at} data-testid="row-age">{formatAge(r.remote_updated_at, now)}</time>
         </span>
       {/if}
@@ -1221,6 +1223,7 @@
   .tone-wait { color: var(--wait-fg); }
   .tone-attn { color: var(--attn-fg); }
   .tone-neutral { color: var(--muted); }
+  .est { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .add { color: var(--ok-fg); }
   .del { color: var(--fail-fg); }
   /* Under 1100 px the open detail replaces the list; Esc or Back returns (DESIGN.md "Responsive"). */

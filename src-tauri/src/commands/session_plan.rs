@@ -11,7 +11,9 @@ use tauri::State;
 use super::inbox::{Bucket, InboxError, InboxRow, inbox_list_with};
 use crate::db::pr_files::load_pr_files;
 use crate::db::{Db, DbError};
-use crate::inbox::session_plan::{Candidate, FileStat, SessionOrder, SessionPlan, plan};
+use crate::inbox::session_plan::{
+    Candidate, FileStat, SessionOrder, SessionPlan, estimate_minutes, plan, round_half,
+};
 use crate::inbox::store::stored_me;
 
 fn db_err(e: DbError) -> InboxError {
@@ -64,6 +66,60 @@ fn extras(c: &Connection, me: &str, ids: &[&str]) -> Result<HashMap<String, Extr
         out.insert((*id).to_string(), e);
     }
     Ok(out)
+}
+
+/// The review estimate shown on a PR, in minutes to the half: `None` for a PR
+/// that is not review work. Reads only the stored sizes.
+pub fn estimate_for(
+    c: &Connection,
+    id: &str,
+    reason: &str,
+    additions: Option<u32>,
+    deletions: Option<u32>,
+    viewed_before: bool,
+    author: Option<&str>,
+) -> Result<Option<f64>, DbError> {
+    if !crate::inbox::session_plan::is_review_work(reason) {
+        return Ok(None);
+    }
+    let files: Vec<FileStat> = load_pr_files(c, id)?
+        .into_iter()
+        .map(|f| FileStat {
+            path: f.path,
+            additions: f.additions,
+            deletions: f.deletions,
+        })
+        .collect();
+    let total: Option<i64> = c.query_row(
+        "SELECT changed_files FROM pull_request WHERE node_id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    let truncated = total
+        .and_then(|t| usize::try_from(t).ok())
+        .is_some_and(|t| t > files.len());
+    let cand = Candidate {
+        pr_id: id.to_string(),
+        repo_full_name: String::new(),
+        number: 0,
+        title: String::new(),
+        reason: reason.to_string(),
+        bucket: "NEEDS_ME".into(),
+        is_draft: false,
+        my_role: String::new(),
+        files,
+        files_truncated: truncated,
+        additions,
+        deletions,
+        waiting_hours: None,
+        direct_request: false,
+        pinned: false,
+        is_stale: false,
+        ci_state: None,
+        viewed_before,
+        author_is_bot: author.is_some_and(|a| a.to_ascii_lowercase().ends_with("[bot]")),
+    };
+    Ok(estimate_minutes(&cand, 1.0).map(round_half))
 }
 
 fn hours_between(from: &str, now: &str) -> Option<f64> {
