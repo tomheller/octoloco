@@ -1,7 +1,7 @@
 // U28: the Worktree Manager lists every recorded worktree; removing one needs
 // confirmation and a clean-status check.
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
 import Manager from "./Manager.svelte";
 
 const worktrees = [
@@ -119,5 +119,34 @@ describe("W6: clean up worktrees of merged or closed PRs", () => {
   it("shows no cleanup offer when no PR is closed", () => {
     setup();
     expect(screen.queryByTestId("worktree-cleanup")).toBeNull();
+  });
+});
+
+describe("the refreshed worktree rows", () => {
+  const wts = [
+    { id: 1, path: "/home/me/code/acme/api.worktrees/pr-1", branch: "feat/a", head_sha: "a".repeat(40), pr_closed: true },
+    { id: 2, path: "/home/me/code/acme/api.worktrees/pr-2", branch: "feat/b", head_sha: "b".repeat(40) },
+  ];
+
+  it("shows a pill only on a row whose PR is merged or closed", () => {
+    render(Manager, { worktrees: wts, isClean: async () => true, onremove: async () => {} });
+    const rows = screen.getAllByTestId("worktree-row");
+    expect(within(rows[0]).getByTestId("worktree-closed").textContent).toBe("PR merged or closed");
+    expect(within(rows[1]).queryByTestId("worktree-closed")).toBeNull();
+  });
+
+  it("offers Editor and Terminal only when launching is wired, and passes the row's path", async () => {
+    const onlaunch = vi.fn();
+    const { unmount } = render(Manager, { worktrees: wts, isClean: async () => true, onremove: async () => {} });
+    expect(screen.queryByTestId("worktree-editor")).toBeNull();
+    unmount();
+    render(Manager, { worktrees: wts, isClean: async () => true, onremove: async () => {}, onlaunch });
+    const row = screen.getAllByTestId("worktree-row")[1];
+    await fireEvent.click(within(row).getByTestId("worktree-editor"));
+    await fireEvent.click(within(row).getByTestId("worktree-terminal"));
+    expect(onlaunch.mock.calls).toEqual([
+      [wts[1].path, "editor"],
+      [wts[1].path, "terminal"],
+    ]);
   });
 });

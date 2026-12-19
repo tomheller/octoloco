@@ -10,12 +10,15 @@
     root = "",
     isClean,
     onremove,
+    onlaunch = null,
   }: {
     worktrees?: Recorded[];
     /** The code root: paths under it are shown relative to it. */
     root?: string;
     isClean: (path: string) => Promise<boolean>;
     onremove: (path: string) => Promise<void>;
+    /** Opens a worktree in the configured editor or terminal; without it those buttons are not shown. */
+    onlaunch?: ((path: string, target: "editor" | "terminal") => void) | null;
   } = $props();
 
   /** `path` without the code root in front (root may be written "~/code"); the full path otherwise. */
@@ -122,14 +125,19 @@
           <span class="ic"><Icon name="worktree" size={15} /></span>
           <span class="what">
             <code title={wt.path}>{relToRoot(wt.path, root)}</code>
-            <span class="branch">{wt.branch}{#if wt.pr_closed} · PR merged or closed{/if}</span>
+            <span class="branch">{wt.branch}</span>
           </span>
+          {#if wt.pr_closed}<span class="pill" data-testid="worktree-closed">PR merged or closed</span>{/if}
           <span class="acts">
             {#if pending === wt.path}
               <span role="alert" class="ask">Remove {wt.path}?</span>
               <button type="button" class="btn danger" disabled={busy} onclick={() => confirmRemove(wt.path)}>Confirm remove</button>
               <button type="button" class="btn" onclick={() => (pending = null)}>Keep</button>
             {:else}
+              {#if onlaunch}
+                <button type="button" class="btn" data-testid="worktree-editor" onclick={() => onlaunch(wt.path, "editor")}>Editor</button>
+                <button type="button" class="btn" data-testid="worktree-terminal" onclick={() => onlaunch(wt.path, "terminal")}>Terminal</button>
+              {/if}
               <button type="button" class="btn" onclick={() => (pending = wt.path)}>Remove</button>
             {/if}
           </span>
@@ -158,6 +166,7 @@
   .what { display: flex; flex-direction: column; gap: var(--s-0_5); min-width: 0; }
   code { font: var(--t-mono); color: var(--text); overflow-wrap: anywhere; }
   .branch { font: var(--t-mono); color: var(--muted); }
+  .pill { flex: none; padding: 2px var(--s-2); border-radius: var(--r-sm); background: var(--wait-bg); color: var(--wait-fg); font: var(--t-chip); font-weight: 500; white-space: nowrap; }
   .acts { display: inline-flex; align-items: center; gap: var(--s-2); }
   .ask { color: var(--attn-fg); font-weight: 500; }
   .btn.danger { border-color: var(--danger); background: var(--fail-bg); color: var(--fail-fg); }
