@@ -100,7 +100,7 @@ Write each requirement as one row under its section, in this format. The fence k
 ## U · UI
 - U1 [approved, must] Inbox view with Needs me, Pinned, Waiting and Done sections, reason chips and keyboard navigation. | gate: review
 - U2 [approved, aim] PR detail pane with "changed since you last looked".
-- U3 [approved, must] The shell has a left rail, list, detail slot and a status bar showing last-synced, rate limit and errors. | gate: review
+- U3 [approved, must] The shell has a left rail, list, detail slot and no status bar (sync state is the title bar pill; rate limit and errors are on the GitHub status screen). | gate: review
 - U4 [approved, must] The inbox list is virtualized and renders 200+ PRs smoothly. | gate: review
 - U5 [approved, must] A central keymap handles `j/k`, `Enter`, `/`, `g i` and `Cmd/Ctrl+K`, with a help overlay listing them. | gate: src/lib/keyboard/keymap.test.ts
 - U6 [approved, must] At inbox zero the Needs me section shows an empty state. | gate: review

@@ -2,9 +2,7 @@
   import type { Snippet } from "svelte";
   import TitleBar from "./TitleBar.svelte";
   import Sidebar from "./Sidebar.svelte";
-  import StatusBar from "./StatusBar.svelte";
   import type { Pill } from "../status/pill";
-  import type { StatusBarFacts } from "../status/bar";
   import type { GhEntry } from "../status/gh";
   import type { ThemeChoice } from "../theme";
   import type { OrgRow } from "../orgs/picker";
@@ -14,7 +12,6 @@
 
   let {
     pill,
-    facts,
     gh,
     user = null,
     theme,
@@ -41,7 +38,6 @@
     onCommands?: () => void;
     onSearch?: () => void;
     pill: Pill;
-    facts: StatusBarFacts;
     gh: GhEntry;
     user?: string | null;
     theme: ThemeChoice;
@@ -68,7 +64,6 @@
       {@render children?.()}
     </main>
   </div>
-  <StatusBar {facts} />
 </div>
 
 <style>

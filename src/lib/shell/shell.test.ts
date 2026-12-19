@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../../App.svelte";
 import Shell from "./Shell.svelte";
 import { GH_OK, mockApi } from "./mockApi";
-import { statusBar } from "../status/bar";
 import { statusPill } from "../status/pill";
 import { tauriApi, toCode } from "../api";
 
@@ -26,18 +25,18 @@ afterEach(() => {
   Object.defineProperty(navigator, "onLine", { configurable: true, get: () => true });
 });
 
-// --- U3 clause 1 (#40): title bar, sidebar, main slot and status bar ---
+// --- U3 clause 1 (#40): title bar, sidebar and main slot (no status bar) ---
 describe("U3 clause 1 (#40): shell anatomy", () => {
-  it("renders title bar, sidebar, main slot and status bar landmarks", async () => {
+  it("renders title bar, sidebar and main slot landmarks, and no status bar", async () => {
     render(App, { api: mockApi(), formatTime: utc });
     const header = screen.getByRole("banner");
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const main = screen.getByRole("main");
-    const footer = screen.getByRole("contentinfo");
-    // Order: title bar, then sidebar + main, then status bar.
+    // Order: title bar, then sidebar + main. There is no status bar.
+    expect(screen.queryByRole("contentinfo")).toBeNull();
+    expect(screen.queryByTestId("status-bar")).toBeNull();
     expect(header.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(nav.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(main.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Title bar: search placeholder, sync pill, theme and account.
     const t = within(header);
@@ -62,35 +61,12 @@ describe("U3 clause 1 (#40): shell anatomy", () => {
     const children = createRawSnippet(() => ({ render: () => "<p data-testid='slotted'>hello slot</p>" }));
     render(Shell, {
       pill: { kind: "synced", label: "Synced", tone: "neutral", icon: "cc" },
-      facts: { lastSynced: null, rate: null, errors: [] },
       gh: { label: "gh · checking…", tone: "wait" },
       theme: "system",
       onTheme: () => {},
       children,
     });
     expect(within(screen.getByRole("main")).getByTestId("slotted").textContent).toBe("hello slot");
-  });
-
-  it("status bar shows last synced, rate limit and typed errors only", async () => {
-    const api = mockApi({ ok: GH_OK }, [
-      { scope: "sync", last_started: "2026-11-18T14:02:00Z", last_success: "2026-11-18T14:02:00Z", last_error: null },
-      { scope: "discovery:tosca", last_started: null, last_success: "2026-11-18T13:00:00Z", last_error: { Code: "Forbidden" } },
-      { scope: "detail", last_started: null, last_success: null, last_error: "Unknown" },
-    ]);
-    render(App, { api, formatTime: utc });
-    await waitFor(() => expect(screen.getByTestId("last-synced").textContent?.trim()).toBe("Last synced 14:02"));
-    expect(screen.getByTestId("rate").textContent?.trim()).toBe("API 4,812 / 5,000");
-    expect(screen.getByTestId("errors").textContent?.trim()).toBe("2 errors: Forbidden, Unknown");
-  });
-
-  it("statusBar facts degrade safely on hostile input", () => {
-    expect(statusBar(null)).toEqual({ lastSynced: null, rate: null, errors: [] });
-    const f = statusBar({
-      gh: { ok: { rate_limits: [{ remaining: NaN, limit: 5 }, { remaining: 9, limit: 0 }, { remaining: 99, limit: 10 }] } },
-      scopes: [{ last_success: "nope", last_error: { Code: "rm -rf" } }],
-      events: [{ type: "done", payload: { ok: false, error: "<b>raw</b>" } }],
-    });
-    expect(f).toEqual({ lastSynced: null, rate: { remaining: 10, limit: 10 }, errors: [] });
   });
 });
 
@@ -137,7 +113,7 @@ describe("U3 clause 2 (#40): live pill in the title bar", () => {
     const api = mockApi({ ok: { ...GH_OK, rate_limits: [{ resource: "graphql", remaining: 0, limit: 5000, reset }] } });
     render(App, { api, formatTime: utc });
     await waitFor(() => expect(pill().textContent).toBe(`Rate-limited (resets ${utc(reset * 1000)})`));
-    expect(screen.getByTestId("rate").textContent?.trim()).toBe("API 0 / 5,000");
+    expect(screen.queryByTestId("rate")).toBeNull();
   });
 
   it("the api wrapper turns thrown backend text into typed codes", async () => {
@@ -240,7 +216,7 @@ const definedTokens = new Set([...tokensCss.matchAll(/(--[\w-]+)\s*:/g)].map((m)
 describe("U3 clause 1 (#40): token-only styling (U20)", () => {
   it("finds styled source files to scan", () => {
     expect(styled.map((f) => relative(ROOT, f))).toEqual(
-      expect.arrayContaining(["src/App.svelte", "src/lib/shell/TitleBar.svelte", "src/lib/shell/Sidebar.svelte", "src/lib/shell/StatusBar.svelte", "src/app.css"]),
+      expect.arrayContaining(["src/App.svelte", "src/lib/shell/TitleBar.svelte", "src/lib/shell/Sidebar.svelte", "src/app.css"]),
     );
   });
 
@@ -356,7 +332,6 @@ describe("U19 clause 3 (#51): a failed pill is an explicit attention state", () 
     const p = statusPill(evil as never);
     render(Shell, {
       pill: p,
-      facts: { lastSynced: null, rate: null, errors: [] },
       gh: { label: "gh · checking…", tone: "wait" },
       theme: "system",
       onTheme: () => {},
@@ -370,11 +345,11 @@ describe("U19 clause 3 (#51): a failed pill is an explicit attention state", () 
 });
 
 describe("theme buttons do not disturb the shell", () => {
-  it("clicking a theme keeps all four regions mounted", async () => {
+  it("clicking a theme keeps the shell regions mounted", async () => {
     render(App, { api: mockApi() });
     await fireEvent.click(screen.getByRole("button", { name: "dark theme" }));
     expect(screen.getByRole("banner")).toBeTruthy();
-    expect(screen.getByRole("contentinfo")).toBeTruthy();
+    expect(screen.getByRole("main")).toBeTruthy();
     document.documentElement.removeAttribute("data-theme");
     localStorage.clear();
   });

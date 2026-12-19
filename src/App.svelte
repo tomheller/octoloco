@@ -40,7 +40,6 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   import type { InboxBucketView, View } from "./lib/shell/view";
   import { tauriApi, type Api } from "./lib/api";
   import { localHhMm, safeTime, statusPill, type GhResultIn, type ScopeRowIn, type SyncEventIn } from "./lib/status/pill";
-  import { statusBar } from "./lib/status/bar";
   import { ghEntry } from "./lib/status/gh";
   import { storedGhResult } from "./lib/status/storedGh";
   import type { GhPhase } from "./lib/status/ghPanel";
@@ -489,7 +488,6 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
 
   const input = $derived({ gh, scopes, events, online, run, now, formatTime });
   const pill = $derived(statusPill(input));
-  const facts = $derived(statusBar(input));
   const ghStatus = $derived(ghEntry(gh));
   const user = $derived(
     gh && "ok" in gh && typeof gh.ok.user === "string" ? gh.ok.user : null,
@@ -641,7 +639,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   });
 </script>
 
-<Shell onSearch={() => { search.open(); openSearch(); }} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} {facts} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+<Shell onSearch={() => { search.open(); openSearch(); }} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
   savedApi={api}
   query={queryStore}
   applySavedFilter={(json) => {
