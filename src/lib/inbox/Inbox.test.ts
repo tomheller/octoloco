@@ -565,3 +565,38 @@ describe("reason filter", () => {
     expect(screen.getByText("Beta")).toBeTruthy();
   });
 });
+
+describe("quick filter pills", () => {
+  const rows = [
+    inboxRow({ node_id: "PR_A", reason: "REVIEW_REQUESTED", title: "Alpha" }),
+    inboxRow({ node_id: "PR_B", reason: "CI_FAILING", title: "Beta" }),
+    inboxRow({ node_id: "PR_C", reason: "READY_TO_MERGE", title: "Gamma" }),
+  ];
+  const mk = (r: typeof rows) => ({ status: "ready" as const, error: null, data: { rows: { NeedsMe: r, Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: r.length, pinned: 0, waiting: 0, done: 0 } } });
+  const pill = (name: string) => within(screen.getByTestId("quick-filters")).getByRole("button", { name }) as HTMLButtonElement;
+
+  it("Reviews, My PRs and CI narrow the list by reason group; the lit one and All clear it", async () => {
+    render(Inbox, { inbox: mk(rows) as never, now: Date.UTC(2026, 10, 20), viewportHeight: 600 });
+    expect(pill("All").getAttribute("aria-pressed")).toBe("true");
+    await fireEvent.click(pill("Reviews"));
+    expect(screen.getByText("Alpha")).toBeTruthy();
+    expect(screen.queryByText("Beta")).toBeNull();
+    expect(pill("Reviews").getAttribute("aria-pressed")).toBe("true");
+    await fireEvent.click(pill("My PRs"));
+    expect(screen.queryByText("Alpha")).toBeNull();
+    expect(screen.getByText("Beta")).toBeTruthy();
+    expect(screen.getByText("Gamma")).toBeTruthy();
+    await fireEvent.click(pill("My PRs"));
+    expect(screen.getByText("Alpha")).toBeTruthy();
+    await fireEvent.click(pill("CI"));
+    expect(screen.queryByText("Gamma")).toBeNull();
+    await fireEvent.click(pill("All"));
+    expect(screen.getByText("Gamma")).toBeTruthy();
+  });
+
+  it("a pill with no matching rows is disabled", () => {
+    render(Inbox, { inbox: mk([rows[0]]) as never, now: Date.UTC(2026, 10, 20), viewportHeight: 600 });
+    expect(pill("CI").disabled).toBe(true);
+    expect(pill("Reviews").disabled).toBe(false);
+  });
+});

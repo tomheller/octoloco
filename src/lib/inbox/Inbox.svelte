@@ -24,7 +24,7 @@
   import UndoToast from "./UndoToast.svelte";
   import SnoozePopover from "./SnoozePopover.svelte";
   import { lastSnooze, type SnoozeId } from "./snooze";
-  import { REASONS, reasonChip, type ReasonCode } from "./viewModel";
+  import { QUICK_SCOPES, REASONS, progressSegments, reasonChip, sameCodes, scopeCodes, type ReasonCode } from "./viewModel";
   import type { UndoToken_Serialize } from "../bindings";
   import { inboxWithoutMuted } from "../workspaces/Mute.svelte";
   import type { Api } from "../api";
@@ -192,6 +192,11 @@
   function toggleReason(code: string) {
     reasonOn = reasonActive.includes(code) ? reasonActive.filter((c) => c !== code) : [...reasonActive, code];
   }
+  const presentReasons = $derived(new Set(reasonCounts.map((c) => c.code)));
+  /** A quick pill sets the reason filters to its codes; clicking the lit one, or All, clears them. */
+  function pickScope(codes: string[]) {
+    reasonOn = sameCodes(reasonActive, codes) ? [] : codes;
+  }
   const needsFilter = (rows: InboxRow[]) => (reasonActive.length === 0 ? rows : rows.filter((r) => reasonActive.includes(r.reason)));
 
   let toast = $state<{ id: number; message: string; token: UndoToken_Serialize } | null>(null);
@@ -327,7 +332,7 @@
     const t = inbox.data?.tally;
     const cleared = t?.done ?? 0;
     const total = cleared + (t?.needs_me ?? 0);
-    return { cleared, total, pct: total === 0 ? 0 : Math.round((cleared / total) * 100) };
+    return { cleared, total };
   });
   /** U41: a load error as plain sentences; the code stays in data-code only. */
   const error = $derived.by(() => {
@@ -461,7 +466,9 @@
           {#if progress.total > 0}
             <div class="progress" data-testid="inbox-progress">
               <span>Today <b>{progress.cleared}</b> of {progress.total} cleared</span>
-              <span class="bar"><span class="fill" style:width="{progress.pct}%"></span></span>
+              <span class="bar" role="progressbar" aria-label="Cleared today" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.cleared}>
+                {#each progressSegments(progress.cleared, progress.total) as on}<span class="seg" class:on></span>{/each}
+              </span>
             </div>
           {/if}
           {#if needsMe.length > 0 && !reviewing}
@@ -482,6 +489,16 @@
           >
             <Icon name={c.spec.icon} size={12} />{c.spec.label}<span class="rn">{c.n}</span>
           </button>
+        {/each}
+      </div>
+    {/if}
+
+    {#if !bucketView && !reviewing && reasonCounts.length > 0}
+      <div class="quick" role="toolbar" aria-label="Quick filters" data-testid="quick-filters">
+        <button type="button" class="qpill" aria-pressed={reasonActive.length === 0} onclick={() => (reasonOn = [])}>All</button>
+        {#each QUICK_SCOPES as q (q.id)}
+          {@const codes = scopeCodes(q.codes, presentReasons)}
+          <button type="button" class="qpill" data-scope={q.id} aria-pressed={codes.length > 0 && sameCodes(reasonActive, codes)} disabled={codes.length === 0} onclick={() => pickScope(codes)}>{q.label}</button>
         {/each}
       </div>
     {/if}
@@ -708,6 +725,22 @@
   .inbox:not(.split) :global(.detail) {
     display: none;
   }
+  .quick { display: none; }
+  .split .quick { display: flex; flex-wrap: wrap; gap: var(--s-1_5); }
+  .qpill {
+    height: 28px;
+    padding: 0 var(--s-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface);
+    color: var(--text-2);
+    font: var(--t-chip);
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .qpill:hover:not(:disabled) { background: var(--hover); }
+  .qpill:disabled { opacity: 0.45; cursor: default; }
+  .qpill[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
   .split .head-side,
   .split .reasons,
   .split .keys,
@@ -797,16 +830,16 @@
     color: var(--text);
   }
   .bar {
-    height: 4px;
-    border-radius: var(--r-pill);
+    display: flex;
+    gap: 3px;
+  }
+  .seg {
+    flex: 1;
+    height: 5px;
+    border-radius: 3px;
     background: var(--border);
-    overflow: hidden;
   }
-  .fill {
-    display: block;
-    height: 100%;
-    background: var(--needs);
-  }
+  .seg.on { background: var(--needs); }
   .reasons {
     display: flex;
     flex-wrap: wrap;

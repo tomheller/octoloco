@@ -312,3 +312,48 @@ export function whyHere(
     notes,
   };
 }
+
+/** Most segments the daily progress bar shows; more PRs than this are scaled down. */
+export const MAX_SEGMENTS = 24;
+
+/**
+ * The daily progress bar as segments, one per PR asked of you today, the first
+ * `cleared` of them filled. Past [`MAX_SEGMENTS`] the bar is scaled, so a done
+ * count above zero always fills at least one segment and a count short of the
+ * total never fills them all.
+ */
+export function progressSegments(cleared: number, total: number): boolean[] {
+  const t = Math.max(0, Math.floor(total));
+  if (t === 0) return [];
+  const c = Math.min(t, Math.max(0, Math.floor(cleared)));
+  if (t <= MAX_SEGMENTS) return Array.from({ length: t }, (_, i) => i < c);
+  let filled = Math.round((c / t) * MAX_SEGMENTS);
+  if (c > 0) filled = Math.max(filled, 1);
+  if (c < t) filled = Math.min(filled, MAX_SEGMENTS - 1);
+  return Array.from({ length: MAX_SEGMENTS }, (_, i) => i < filled);
+}
+
+/** The quick filter pills over the list: each is a set of reason codes, so it rides on the reason filters. */
+export const QUICK_SCOPES: ReadonlyArray<{ id: string; label: string; codes: readonly ReasonCode[] }> = [
+  {
+    id: "reviews",
+    label: "Reviews",
+    codes: ["REVIEW_REQUESTED", "RE_REVIEW_REQUESTED", "NEW_COMMITS_SINCE_MY_REVIEW", "NEW_REPLIES_IN_MY_THREADS", "MENTIONED"],
+  },
+  {
+    id: "mine",
+    label: "My PRs",
+    codes: ["CHANGES_REQUESTED", "CI_FAILING", "MERGE_CONFLICT", "UNRESOLVED_THREADS", "READY_TO_MERGE"],
+  },
+  { id: "ci", label: "CI", codes: ["CI_FAILING", "CI_PENDING"] },
+];
+
+/** The codes of `scope` that some listed row has; a pill with none is disabled. */
+export function scopeCodes(codes: readonly string[], present: ReadonlySet<string>): string[] {
+  return codes.filter((c) => present.has(c));
+}
+
+/** True when the switched-on reasons are exactly `codes` (order does not matter). */
+export function sameCodes(on: readonly string[], codes: readonly string[]): boolean {
+  return on.length === codes.length && codes.every((c) => on.includes(c));
+}
