@@ -180,7 +180,7 @@ pub fn open_in_worktree(conn: &Connection, pr_id: &str, now: &str) -> Result<Wor
     let head = git(&path, &["rev-parse", "HEAD"])?.trim().to_string();
     // Record the path git itself reports (symlinks resolved), so reconcile
     // compares like with like.
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
+    let path = crate::platform::plain_path(std::fs::canonicalize(&path).unwrap_or(path));
     let path_s = path.to_string_lossy().into_owned();
 
     let id = conn.query_row(

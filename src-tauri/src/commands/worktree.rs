@@ -327,7 +327,7 @@ pub fn open_worktree_with(
         return Err(e.into());
     }
     let head = git(&made, &["rev-parse", "HEAD"])?.trim().to_string();
-    let made = std::fs::canonicalize(&made).unwrap_or(made);
+    let made = crate::platform::plain_path(std::fs::canonicalize(&made).unwrap_or(made));
     let path_s = made.to_string_lossy().into_owned();
     let id: i64 = db.write(|c| {
         Ok(c.query_row(
@@ -384,7 +384,7 @@ pub fn remove_worktree_with(
     let root = if Path::new(&path).starts_with(&next_to_clone) {
         next_to_clone
     } else {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = crate::platform::home_dir();
         expand_root(&root, home.as_deref())?
     };
     git_remove_worktree(&Git::system(), Path::new(&clone), &root, Path::new(&path))?;
@@ -487,6 +487,7 @@ impl Spawner for SystemSpawner {
     fn spawn(&self, program: &str, args: &[String]) -> Result<(), LaunchError> {
         let mut child = std::process::Command::new(program)
             .args(args)
+            .envs(crate::platform::tool_path().map(|p| ("PATH", p)))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -514,14 +515,14 @@ pub fn launch_worktree_with(
         ConfiguredCommand::Editor => saved.editor,
         ConfiguredCommand::Terminal => saved.terminal,
     };
-    let mut words = command.split_whitespace();
+    let mut words = crate::platform::split_command(&command).into_iter();
     let program = words.next().ok_or(LaunchError::EmptyCommand)?;
     if path.is_empty() || path.chars().any(char::is_control) {
         return Err(LaunchError::InvalidCommand);
     }
-    let mut args: Vec<String> = words.map(str::to_string).collect();
+    let mut args: Vec<String> = words.collect();
     args.push(path.to_string());
-    spawner.spawn(program, &args)
+    spawner.spawn(&program, &args)
 }
 
 /// Opens worktree `path` in the configured editor or terminal.

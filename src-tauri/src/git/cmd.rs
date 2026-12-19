@@ -55,6 +55,7 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
         .env_remove("GIT_OBJECT_DIRECTORY")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
+        .envs(crate::platform::tool_path().map(|p| ("PATH", p)))
         .output()
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => GitError::GitMissing,

@@ -82,7 +82,7 @@ fn scrubbed(program: &str, args: &[String], parent: HashMap<OsString, OsString>)
 /// Build the command; the allow-list runs first, then the host is pinned
 /// and the environment policy applied (values are never read or logged).
 pub fn build(args: &[String]) -> Result<Command, GhError> {
-    build_env(args, std::env::vars_os().collect())
+    build_env(args, crate::platform::child_parent_env())
 }
 
 /// `build` with an explicit parent environment (tests put a fake `gh` first
@@ -94,7 +94,7 @@ fn build_env(args: &[String], parent: HashMap<OsString, OsString>) -> Result<Com
 
 /// Run gh and return stdout. Stderr is mapped to errors, never logged.
 pub async fn run(args: &[String]) -> Result<String, GhError> {
-    run_env(args, std::env::vars_os().collect()).await
+    run_env(args, crate::platform::child_parent_env()).await
 }
 
 /// `run` with an explicit parent environment: the same allow-list, pin and

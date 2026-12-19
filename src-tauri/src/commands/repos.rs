@@ -107,7 +107,7 @@ pub struct RepoCloneProgress {
 
 fn code_root(db: &Db) -> Result<PathBuf, RepoCommandError> {
     let root = db.read(|c| Ok(settings::load(c)?.worktree_root))?;
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::platform::home_dir();
     expand_root(&root, home.as_deref()).map_err(|_| RepoCommandError::InvalidRoot)
 }
 
@@ -233,7 +233,7 @@ pub fn clone_repo_as(
             on_event(ev(CloneStep::Line, Some(l), None));
         },
     )?;
-    let canonical = std::fs::canonicalize(&target).unwrap_or(target);
+    let canonical = crate::platform::plain_path(std::fs::canonicalize(&target).unwrap_or(target));
     let stored = canonical.to_string_lossy().into_owned();
     db.write(|c| {
         c.execute(

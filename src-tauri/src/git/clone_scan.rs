@@ -101,6 +101,7 @@ fn remote_v(dir: &Path, extra_env: &[(OsString, OsString)]) -> Option<String> {
         cmd.env_remove(k);
     }
     cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd.envs(crate::platform::tool_path().map(|p| ("PATH", p)));
     cmd.envs(extra_env.iter().map(|(k, v)| (k, v)));
     let out = cmd.output().ok()?;
     out.status.success().then_some(())?;

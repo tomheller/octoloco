@@ -105,7 +105,7 @@ pub fn canonical_login(auth_status: &str, login: &str) -> String {
 
 /// Reads one account's token through gh, under the casing gh knows it by.
 pub async fn fetch_token(login: &str) -> Result<Token, GhError> {
-    let parent: HashMap<OsString, OsString> = std::env::vars_os().collect();
+    let parent: HashMap<OsString, OsString> = crate::platform::child_parent_env();
     let status = runner::run_env(&["auth".to_string(), "status".to_string()], parent.clone())
         .await
         .unwrap_or_default();
@@ -138,7 +138,7 @@ impl AccountGhClient {
     /// The parent environment for a call: the process's, plus this
     /// account's token (the runner passes `GH_TOKEN` through).
     fn env(&self) -> HashMap<OsString, OsString> {
-        let mut e: HashMap<OsString, OsString> = std::env::vars_os().collect();
+        let mut e: HashMap<OsString, OsString> = crate::platform::child_parent_env();
         e.insert("GH_TOKEN".into(), self.token.0.clone().into());
         e
     }

@@ -105,7 +105,7 @@ pub(crate) async fn real_my_teams(
 }
 
 fn process_env() -> HashMap<OsString, OsString> {
-    std::env::vars_os().collect()
+    crate::platform::child_parent_env()
 }
 
 impl GhClient for RealGhClient {

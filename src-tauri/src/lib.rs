@@ -6,6 +6,7 @@ pub mod events;
 pub mod gh;
 pub mod git;
 pub mod inbox;
+pub mod platform;
 pub mod settings;
 pub mod sync;
 

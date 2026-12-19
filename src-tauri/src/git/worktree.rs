@@ -93,6 +93,7 @@ impl Git {
             cmd.env_remove(k);
         }
         cmd.env("GIT_TERMINAL_PROMPT", "0");
+        cmd.envs(crate::platform::tool_path().map(|p| ("PATH", p)));
         cmd.envs(self.extra_env.iter().map(|(k, v)| (k, v)));
         cmd
     }
@@ -121,7 +122,7 @@ impl Git {
 pub fn expand_root(root: &str, home: Option<&Path>) -> WorktreeResult<PathBuf> {
     let path = if root == "~" {
         home.ok_or(WorktreeError::InvalidRoot)?.to_path_buf()
-    } else if let Some(rest) = root.strip_prefix("~/") {
+    } else if let Some(rest) = crate::platform::tilde_rest(root) {
         home.ok_or(WorktreeError::InvalidRoot)?.join(rest)
     } else {
         PathBuf::from(root)
