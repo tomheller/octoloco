@@ -1,16 +1,9 @@
 <script lang="ts">
   import type { Api } from "../api";
   import type { InboxRow, UndoToken_Serialize } from "../bindings";
-  import Select from "../ui/Select.svelte";
-  import DateTimeField from "../ui/DateTimeField.svelte";
   import UndoToast from "./UndoToast.svelte";
-
-  const SNOOZE_CHOICES = [
-    { value: "1h", label: "1 hour" },
-    { value: "4h", label: "4 hours" },
-    { value: "tomorrow", label: "Tomorrow" },
-    { value: "custom", label: "Custom" },
-  ];
+  import SnoozePopover from "./SnoozePopover.svelte";
+  import { lastSnooze, type SnoozeId } from "./snooze";
 
   let {
     row,
@@ -24,39 +17,22 @@
     now?: number;
   } = $props();
 
-  let duration = $state("tomorrow");
-  /** The custom choice: a local "YYYY-MM-DDTHH:mm" from the datetime-local input. */
-  let customAt = $state("");
   let busy = $state(false);
   let toast = $state<{ id: number; message: string; token: UndoToken_Serialize } | null>(null);
   let toastSeq = 0;
   let notice = $state<string | null>(null);
   let error = $state<string | null>(null);
+  /** The Snooze button the menu hangs from; null while the menu is closed. */
+  let snoozeBtn = $state<HTMLElement | null>(null);
+  let menuOpen = $state(false);
 
-  /** Snooze presets (U45): fixed lengths, tomorrow 08:00 local, or a picked date and time. */
-  const HOUR = 60 * 60 * 1000;
-  const lengths: Readonly<Record<string, { label: string; ms: number }>> = {
-    "1h": { label: "1 hour", ms: HOUR },
-    "4h": { label: "4 hours", ms: 4 * HOUR },
+  /** The words for a snooze; the deadline itself comes from the menu (DESIGN.md "Snooze (s)"). */
+  const SNOOZED: Readonly<Record<Exclude<SnoozeId, "custom">, string>> = {
+    "1h": "Snoozed for 1 hour.",
+    "4h": "Snoozed for 4 hours.",
+    tomorrow: "Snoozed until tomorrow at 09:00.",
+    week: "Snoozed until next Monday at 09:00.",
   };
-
-  const utc = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "Z");
-
-  /** The deadline and the words for it, or null when a custom time is missing or not in the future. */
-  function choose(): { until: string; message: string } | null {
-    if (duration === "custom") {
-      const at = new Date(customAt);
-      if (customAt === "" || Number.isNaN(at.getTime()) || at.getTime() <= now) return null;
-      return { until: utc(at), message: `Snoozed until ${customAt.replace("T", " ")}.` };
-    }
-    if (duration === "tomorrow") {
-      const d = new Date(now);
-      const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 8, 0, 0, 0);
-      return { until: utc(at), message: "Snoozed until tomorrow at 08:00." };
-    }
-    const choice = lengths[duration] ?? lengths["1h"];
-    return { until: utc(new Date(now + choice.ms)), message: `Snoozed for ${choice.label}.` };
-  }
 
   async function run(action: () => ReturnType<Api["markDone"]>, success: string) {
     if (busy) return;
@@ -86,13 +62,17 @@
     return run(() => api.markDone(row.node_id), "Marked done.");
   }
 
-  function snooze() {
-    const pick = choose();
-    if (!pick) {
-      error = "Pick a date and time in the future to snooze until.";
-      return;
+  function snoozeTo(until: string, id: SnoozeId) {
+    menuOpen = false;
+    if (id !== "custom") {
+      try {
+        localStorage.setItem("octoloco.snooze.last", id);
+      } catch {
+        // storage unavailable: Enter repeats tomorrow
+      }
     }
-    return run(() => api.snooze(row.node_id, pick.until), pick.message);
+    const message = id === "custom" ? `Snoozed until ${new Date(until).toLocaleString()}.` : SNOOZED[id];
+    return run(() => api.snooze(row.node_id, until), message);
   }
 
   function togglePin() {
@@ -118,14 +98,18 @@
 
 <section class="actions" aria-label="Local PR actions" data-testid="disposition-actions">
   <button type="button" class="btn primary" disabled={busy} onclick={markDone} data-testid="mark-done">Mark done</button>
-  <div class="snooze-row">
-    <label for="snooze-duration">Snooze</label>
-    <Select id="snooze-duration" label="Snooze duration" options={SNOOZE_CHOICES} bind:value={duration} disabled={busy} />
-    {#if duration === "custom"}
-      <span data-testid="snooze-custom"><DateTimeField label="Snooze until" from={now} bind:value={customAt} disabled={busy} /></span>
-    {/if}
-    <button type="button" class="btn" disabled={busy} onclick={snooze} data-testid="snooze">Snooze</button>
-  </div>
+  <button type="button" class="btn" disabled={busy} bind:this={snoozeBtn} aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)} data-testid="snooze">
+    Snooze
+  </button>
+  {#if menuOpen}
+    <SnoozePopover
+      anchor={snoozeBtn}
+      {now}
+      last={lastSnooze(typeof localStorage === "undefined" ? null : localStorage)}
+      onpick={(until, id) => void snoozeTo(until, id)}
+      onclose={() => (menuOpen = false)}
+    />
+  {/if}
   <button type="button" class="btn" disabled={busy} onclick={togglePin} data-testid="toggle-pin">
     {row.pinned ? "Unpin" : "Pin"}
   </button>
@@ -141,8 +125,6 @@
 
 <style>
   .actions { display: contents; }
-  .snooze-row { display: flex; align-items: center; gap: var(--s-2); }
-  label { font: var(--t-label); color: var(--text-2); }
   .toast { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: var(--t-body); }
   .error { flex-basis: 100%; margin: 0; color: var(--fail-fg); font: var(--t-body); }
 </style>

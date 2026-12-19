@@ -1,5 +1,4 @@
 // U8 (#150): local disposition controls pass typed commands and their undo tokens.
-import { optionsOf, pick } from "../ui/testSelect";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UndoToken_Serialize } from "../bindings";
@@ -16,6 +15,13 @@ const token: UndoToken_Serialize = {
   snoozed_until: null,
   handled_until: null,
 };
+
+/** Opens the one Snooze menu and picks a preset from it. */
+async function choose(id: string) {
+  await fireEvent.click(screen.getByTestId("snooze"));
+  const opt = document.querySelector<HTMLElement>(`[data-snooze="${id}"]`);
+  await fireEvent.click(opt!);
+}
 
 function setup(pinned = false) {
   const api = mockApi();
@@ -57,8 +63,7 @@ describe("U8 (#150): local disposition actions", () => {
 
   it("offers snooze durations and sends the selected UTC deadline", async () => {
     const { api, refresh } = setup();
-    await pick("Snooze duration", "1h");
-    await fireEvent.click(screen.getByTestId("snooze"));
+    await choose("1h");
     await waitFor(() => expect(api.calls.snooze).toEqual([["PR_A", "2026-11-22T13:00:00Z"]]));
     expect(screen.getByTestId("undo-toast").textContent).toContain("Snoozed for 1 hour.");
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -93,12 +98,13 @@ describe("U8 (#150): local disposition actions", () => {
 
   it.each([
     ["mark-done", "Marked done."],
-    ["snooze", "Snoozed until tomorrow at 08:00."],
+    ["snooze", "Snoozed until tomorrow at 09:00."],
     ["toggle-pin", "Pinned."],
   ])("the %s path shows the undo toast and dismisses it at 6000 ms", async (testId, message) => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     setup();
-    await fireEvent.click(screen.getByTestId(testId));
+    if (testId === "snooze") await choose("tomorrow");
+    else await fireEvent.click(screen.getByTestId(testId));
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.getByTestId("undo-toast").textContent).toContain(message);
     await vi.advanceTimersByTimeAsync(5999);
@@ -108,54 +114,59 @@ describe("U8 (#150): local disposition actions", () => {
   });
 });
 
-describe("U45: snooze presets", () => {
-  const tomorrow8 = () => {
-    const d = new Date(NOW);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 8, 0, 0, 0).toISOString().replace(/\.\d{3}Z$/, "Z");
+describe("U45: one snooze menu", () => {
+  const at9 = (days: number, from = NOW) => {
+    const d = new Date(from);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 9, 0, 0, 0).toISOString().replace(/\.\d{3}Z$/, "Z");
   };
 
-  it("clause 1: the snooze menu offers 1 hour, 4 hours, tomorrow and custom", async () => {
+  it("shows a single Snooze button; the presets live in its menu", async () => {
     setup();
-    const options = await optionsOf("Snooze duration");
-    expect(options).toEqual([["1h", "1 hour"], ["4h", "4 hours"], ["tomorrow", "Tomorrow"], ["custom", "Custom"]]);
+    expect(screen.getAllByRole("button", { name: /snooze/i })).toHaveLength(1);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    await fireEvent.click(screen.getByTestId("snooze"));
+    const ids = [...document.querySelectorAll("[data-snooze]")].map((e) => e.getAttribute("data-snooze"));
+    expect(ids).toEqual(["1h", "4h", "tomorrow", "week", "custom"]);
   });
 
-  it("clause 1: 4 hours snoozes four hours from now", async () => {
+  it("4 hours snoozes four hours from now", async () => {
     const { api } = setup();
-    await pick("Snooze duration", "4h");
-    await fireEvent.click(screen.getByTestId("snooze"));
+    await choose("4h");
     await waitFor(() => expect(api.calls.snooze).toEqual([["PR_A", "2026-11-22T16:00:00Z"]]));
   });
 
-  it("clause 2: tomorrow snoozes until 08:00 local the next day", async () => {
+  it("tomorrow snoozes until 09:00 local the next day", async () => {
     const { api } = setup();
-    await pick("Snooze duration", "tomorrow");
-    await fireEvent.click(screen.getByTestId("snooze"));
-    await waitFor(() => expect(api.calls.snooze).toEqual([["PR_A", tomorrow8()]]));
-    const until = new Date(api.calls.snooze[0][1]);
-    expect([until.getHours(), until.getMinutes()]).toEqual([8, 0]);
-    expect(until.getDate()).toBe(new Date(new Date(NOW).getFullYear(), new Date(NOW).getMonth(), new Date(NOW).getDate() + 1).getDate());
+    await choose("tomorrow");
+    await waitFor(() => expect(api.calls.snooze).toEqual([["PR_A", at9(1)]]));
   });
 
-  it("clause 3: custom snoozes until the picked date and time", async () => {
+  it("next week snoozes until Monday 09:00 local", async () => {
     const { api } = setup();
-    await pick("Snooze duration", "custom");
-    await pick("Snooze until day", "2026-12-01");
-    await pick("Snooze until time hour", "09");
-    await pick("Snooze until time minute", "30");
-    await fireEvent.click(screen.getByTestId("snooze"));
+    await choose("week");
+    await waitFor(() => expect(api.calls.snooze).toHaveLength(1));
+    const until = new Date(api.calls.snooze[0][1]);
+    expect([until.getDay(), until.getHours(), until.getMinutes()]).toEqual([1, 9, 0]);
+    expect(until.getTime()).toBeGreaterThan(NOW);
+  });
+
+  it("custom reveals a date and time, and snoozes nothing until it is in the future", async () => {
+    const { api } = setup();
+    await choose("custom");
+    const input = document.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    const confirm = input.parentElement!.querySelector<HTMLButtonElement>("button.go")!;
+    expect(confirm.disabled).toBe(true);
+    await fireEvent.input(input, { target: { value: "2026-11-22T11:00" } });
+    expect(confirm.disabled).toBe(true);
+    await fireEvent.input(input, { target: { value: "2026-12-01T09:30" } });
+    await fireEvent.click(confirm);
     await waitFor(() => expect(api.calls.snooze).toEqual([["PR_A", new Date("2026-12-01T09:30").toISOString().replace(/\.\d{3}Z$/, "Z")]]));
   });
 
-  it("clause 3: custom with no time or a past time snoozes nothing", async () => {
-    const { api } = setup();
-    await pick("Snooze duration", "custom");
-    await fireEvent.click(screen.getByTestId("snooze"));
-    expect((await screen.findByRole("alert")).textContent).toContain("future");
-    await pick("Snooze until day", "2026-11-22");
-    await pick("Snooze until time hour", "00");
-    await pick("Snooze until time minute", "00");
-    await fireEvent.click(screen.getByTestId("snooze"));
-    expect(api.calls.snooze).toEqual([]);
+  it("remembers the last preset for Enter", async () => {
+    setup();
+    await choose("4h");
+    expect(localStorage.getItem("octoloco.snooze.last")).toBe("4h");
+    localStorage.removeItem("octoloco.snooze.last");
   });
 });

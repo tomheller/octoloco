@@ -39,4 +39,35 @@ describe("U26: filter chips in the running app", () => {
     expect(screen.queryAllByTestId("filter-pill")).toHaveLength(0);
     expect((screen.getByTestId("search-input") as HTMLInputElement).value).toBe("fix");
   });
+
+  it("a finished token becomes a pill and leaves the input; the word being typed stays", async () => {
+    render(App, { api: mockApi(), formatTime: utc });
+    await waitFor(() => expect(document.querySelector('[data-testid="inbox-zero"], [data-testid="section-header"]')).toBeTruthy());
+    await fireEvent.keyDown(window, { key: "/" });
+    const input = (await screen.findByTestId("search-input")) as HTMLInputElement;
+
+    await fireEvent.input(input, { target: { value: "repo:acme/api" } });
+    expect(screen.queryAllByTestId("filter-pill")).toHaveLength(0);
+    expect(input.value).toBe("repo:acme/api");
+
+    await fireEvent.input(input, { target: { value: "repo:acme/api " } });
+    expect(screen.getAllByTestId("filter-pill")).toHaveLength(1);
+    expect((screen.getByTestId("search-input") as HTMLInputElement).value).toBe("");
+
+    await fireEvent.input(screen.getByTestId("search-input"), { target: { value: "fix" } });
+    expect((screen.getByTestId("search-input") as HTMLInputElement).value).toBe("fix");
+    expect(screen.getAllByTestId("filter-pill")).toHaveLength(1);
+  });
+
+  it("Backspace in an empty input removes the last pill", async () => {
+    render(App, { api: mockApi(), formatTime: utc });
+    await waitFor(() => expect(document.querySelector('[data-testid="inbox-zero"], [data-testid="section-header"]')).toBeTruthy());
+    await fireEvent.keyDown(window, { key: "/" });
+    const input = (await screen.findByTestId("search-input")) as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: "repo:acme/api org:acme " } });
+    expect(screen.getAllByTestId("filter-pill")).toHaveLength(2);
+    await waitFor(() => expect((screen.getByTestId("search-input") as HTMLInputElement).value).toBe(""));
+    await fireEvent.keyDown(screen.getByTestId("search-input"), { key: "Backspace" });
+    expect(screen.getAllByTestId("filter-pill").map((p) => p.getAttribute("data-id"))).toEqual(["repo:acme/api"]);
+  });
 });
