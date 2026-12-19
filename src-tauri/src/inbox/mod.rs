@@ -5,6 +5,7 @@ pub mod derive;
 pub mod disposition;
 pub mod query;
 pub mod reminders;
+pub mod session_plan;
 pub mod snooze;
 pub mod store;
 

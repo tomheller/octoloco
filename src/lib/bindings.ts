@@ -45,6 +45,8 @@ export const commands = {
 	setOrgEnabled: (login: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_org_enabled", { login, enabled }, options),
 	/**  Lists one inbox bucket (database only; never starts gh). */
 	inboxList: (bucket: Bucket, repoId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<InboxRow_Serialize[]>("inbox_list", { bucket, repoId }, options),
+	/**  Plans a time-boxed review session of `budget_minutes`. */
+	planReviewSession: (budgetMinutes: number, order: SessionOrder, options?: InvokeOptions) => __TAURI_INVOKE<SessionPlan>("plan_review_session", { budgetMinutes, order }, options),
 	/**  Counts every inbox bucket (database only; never starts gh). */
 	inboxCounts: (options?: InvokeOptions) => __TAURI_INVOKE<InboxTally>("inbox_counts", undefined, options),
 	setPrReminder: (prId: string, dueAt: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_pr_reminder", { prId, dueAt }, options),
@@ -467,6 +469,25 @@ export type LaunchError =
 /**  Reading the saved settings failed. */
 "Database";
 
+/**  A PR that qualified but is not in the plan. */
+export type LeftOut = {
+	pr_id: string,
+	repo_full_name: string,
+	number: number,
+	title: string,
+	reason: string,
+	est_min: number | null,
+	value: number,
+	cause: LeftOutCause,
+};
+
+/**  Why a PR was not picked. */
+export type LeftOutCause = 
+/**  Alone it would take longer than the whole budget. */
+"TooBig" | 
+/**  It fits the budget but not alongside the better picks. */
+"NoRoom";
+
 /**
  *  Why a local review command failed. Values supplied by the user are never
  *  included in an IPC error.
@@ -566,6 +587,21 @@ export type Participant = {
 	/**  AUTHOR, ASSIGNEE, REVIEW_REQUESTED, REVIEWER or MENTIONED. */
 	role: string,
 	is_team: boolean,
+};
+
+/**  A PR in the plan. */
+export type PlannedPr = {
+	pr_id: string,
+	repo_full_name: string,
+	number: number,
+	title: string,
+	reason: string,
+	/**  Estimated minutes of review, rounded to the half minute. */
+	est_min: number | null,
+	/**  Relative worth; only the order matters. */
+	value: number,
+	/**  Plain-words reasons it was picked. */
+	why: string[],
 };
 
 /**  Reply to the `ping` round-trip used to prove the typed IPC wiring. */
@@ -865,6 +901,23 @@ export type ScopeSyncStatus_Serialize = {
 	last_success: string | null,
 	/**  `None` when the last run succeeded (or none failed yet). */
 	last_error: StoredSyncError | null,
+};
+
+/**  How the picked PRs are ordered in the session. */
+export type SessionOrder = 
+/**  Highest value first. */
+"Value" | 
+/**  Cheapest first, to build momentum. */
+"QuickWins";
+
+/**  The planner's answer. */
+export type SessionPlan = {
+	budget_min: number,
+	/**  Estimated minutes of the picks, switching overhead included. */
+	planned_min: number | null,
+	items: PlannedPr[],
+	/**  Qualifying PRs that are not in the plan, best value first. */
+	left_out: LeftOut[],
 };
 
 /**  Safe settings failures; values supplied by the caller are never included. */

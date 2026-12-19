@@ -34,6 +34,7 @@ pub mod routing;
 #[cfg(test)]
 mod routing_tests;
 pub mod saved_filter;
+pub mod session_plan;
 pub mod settings;
 pub mod sync;
 pub mod sync_status;
