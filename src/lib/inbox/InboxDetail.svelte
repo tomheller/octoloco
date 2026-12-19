@@ -50,6 +50,7 @@
     siblings = [],
     onselectpr = () => {},
     onback = () => {},
+    onworktree = null,
   }: {
     row?: InboxRow | null;
     viewed?: ViewedStore;
@@ -73,6 +74,8 @@
     onselectpr?: (id: string) => void;
     /** Back to the list; shown only where the detail replaces it (under 1100 px). */
     onback?: () => void;
+    /** Starts the open-in-worktree flow for the row (the same as the w key); without it the button is not shown. */
+    onworktree?: ((row: InboxRow) => void) | null;
   } = $props();
 
   let detail = $state<PrDetailView | null>(null);
@@ -322,6 +325,11 @@
         <button type="button" class="btn open-link" data-testid="open-in-browser" onclick={() => void open(row.url)}>
           <Icon name="open" size={14} />Open in browser<Kbd keys="o" />
         </button>
+        {#if onworktree}
+          <button type="button" class="btn" data-testid="detail-worktree" onclick={() => onworktree(row)}>
+            <Icon name="worktree" size={14} />Worktree<Kbd keys="w" />
+          </button>
+        {/if}
       </div>
     </div>
     {#if actionsApi.setPrReminder && actionsApi.clearPrReminder && actionsApi.getPrReminder}

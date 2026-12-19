@@ -577,6 +577,7 @@
     siblings={reviewing ? [] : [...rowByKey.values()]}
     onselectpr={openPr}
     onback={closeDetail}
+    onworktree={(r) => void act("worktree", r)}
   />
 </div>
 
