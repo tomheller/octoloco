@@ -46,3 +46,67 @@ const STATUS_WORD: Record<string, string> = {
 export function statusWord(status: string | null | undefined): string | null {
   return STATUS_WORD[(status ?? "").trim().toLowerCase()] ?? null;
 }
+
+/** Kinds of change that deserve a second look, with the label shown for each. */
+export type RiskKind = "migration" | "dependencies" | "ci" | "security" | "config" | "infra";
+
+export const RISK_LABEL: Record<RiskKind, string> = {
+  migration: "Database migrations",
+  dependencies: "Dependencies",
+  ci: "CI workflows",
+  security: "Auth or secrets",
+  config: "Configuration",
+  infra: "Build or deploy",
+};
+
+const RISK_ORDER: readonly RiskKind[] = ["migration", "security", "dependencies", "ci", "infra", "config"];
+
+const LOCKFILES = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|cargo\.lock|gemfile\.lock|poetry\.lock|go\.sum|composer\.lock)$/i;
+const MANIFESTS = /(^|\/)(package\.json|cargo\.toml|go\.mod|gemfile|requirements[^/]*\.txt|pyproject\.toml|composer\.json)$/i;
+
+/** The kind of risk a changed path signals, or null. Judged by the path alone. */
+export function riskKind(path: string | null | undefined): RiskKind | null {
+  const p = (path ?? "").trim().toLowerCase();
+  if (p === "") return null;
+  if (/(^|\/)(migrations?|db\/migrate)\//.test(p) || /\.sql$/.test(p)) return "migration";
+  if (/(^|\/)(auth|oauth|security|crypto|secrets?|permissions?)[^/]*(\/|\.[a-z]+$)/.test(p) || /(^|\/)\.env/.test(p)) return "security";
+  if (LOCKFILES.test(p) || MANIFESTS.test(p)) return "dependencies";
+  if (/(^|\/)\.github\/workflows\//.test(p) || /(^|\/)(\.gitlab-ci\.yml|\.circleci\/|jenkinsfile)/.test(p)) return "ci";
+  if (/(^|\/)(dockerfile[^/]*|docker-compose[^/]*\.ya?ml|terraform\/|helm\/|k8s\/|kubernetes\/)/.test(p) || /\.tf$/.test(p)) return "infra";
+  if (/(^|\/)(config|settings)[^/]*\.(json|ya?ml|toml|ini)$/.test(p) || /\.(ya?ml|toml|ini)$/.test(p) && !p.includes("/")) return "config";
+  return null;
+}
+
+/** Whether a path is a test file (a test directory, or a test/spec file name). */
+export function isTestPath(path: string | null | undefined): boolean {
+  const p = (path ?? "").trim().toLowerCase();
+  return /(^|\/)(tests?|__tests__|spec|specs)\//.test(p) || /(\.|_)(test|spec)\.[a-z]+$/.test(p) || /(^|\/)test_[^/]*$/.test(p) || /_tests?\.[a-z]+$/.test(p);
+}
+
+/** Docs, images and lockfiles are not source: changing only them does not call for tests. */
+function isSourcePath(path: string): boolean {
+  const p = path.toLowerCase();
+  if (isTestPath(p) || riskKind(p) === "dependencies" || riskKind(p) === "ci") return false;
+  return /\.(ts|tsx|js|jsx|svelte|vue|rs|go|py|rb|java|kt|swift|c|cc|cpp|h|cs|php)$/.test(p);
+}
+
+export interface FilesInsights {
+  /** Risk kinds present, in a fixed order, each with the paths that show it. */
+  risks: { kind: RiskKind; paths: string[] }[];
+  /** Source files changed while no test file did. */
+  noTests: boolean;
+}
+
+/** What the stored files say beyond their counts: risky paths, and source changed without tests. */
+export function filesInsights(files: readonly PrFile[] | null | undefined): FilesInsights {
+  const list = Array.isArray(files) ? files : [];
+  const byKind = new Map<RiskKind, string[]>();
+  for (const f of list) {
+    const k = riskKind(f.path);
+    if (k) byKind.set(k, [...(byKind.get(k) ?? []), f.path]);
+  }
+  const risks = RISK_ORDER.filter((k) => byKind.has(k)).map((kind) => ({ kind, paths: byKind.get(kind) ?? [] }));
+  const source = list.some((f) => isSourcePath(f.path));
+  const tests = list.some((f) => isTestPath(f.path));
+  return { risks, noTests: source && !tests };
+}

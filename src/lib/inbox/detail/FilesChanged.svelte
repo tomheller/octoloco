@@ -5,7 +5,7 @@
   // shown. No diff in v1.
   import type { PrFile } from "../../bindings";
   import DetailSection from "./DetailSection.svelte";
-  import { filesView, hiddenNote, statusWord } from "./files";
+  import { RISK_LABEL, filesInsights, filesView, hiddenNote, statusWord } from "./files";
 
   let {
     files = [],
@@ -15,6 +15,7 @@
 
   const view = $derived(filesView(files, total, truncated));
   const note = $derived(hiddenNote(view));
+  const insights = $derived(filesInsights(view.files));
 </script>
 
 <DetailSection id="files" title="Files changed">
@@ -23,6 +24,14 @@
       {view.files.length} file{view.files.length === 1 ? "" : "s"},
       <span class="add">+{view.additions}</span> <span class="del">-{view.deletions}</span>
     </p>
+    {#if insights.risks.length || insights.noTests}
+      <ul class="flags" data-testid="detail-files-flags" aria-label="Worth a closer look">
+        {#each insights.risks as r (r.kind)}
+          <li class="flag" data-testid="files-risk" data-kind={r.kind} title={r.paths.join("\n")}>{RISK_LABEL[r.kind]} ({r.paths.length})</li>
+        {/each}
+        {#if insights.noTests}<li class="flag" data-testid="files-no-tests">Source changed, no test files</li>{/if}
+      </ul>
+    {/if}
     <ul class="files" data-testid="detail-files">
       {#each view.files as f, i (`${i}:${f.path}`)}
         {@const word = statusWord(f.status)}
@@ -83,5 +92,20 @@
     margin: 0;
     color: var(--muted);
     font: var(--t-body);
+  }
+  .flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+    margin: 0 0 var(--s-2);
+    padding: 0;
+    list-style: none;
+  }
+  .flag {
+    padding: 2px var(--s-2);
+    border-radius: var(--r-sm);
+    background: var(--attn-bg);
+    color: var(--attn-fg);
+    font: var(--t-chip);
   }
 </style>

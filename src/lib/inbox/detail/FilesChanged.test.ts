@@ -7,7 +7,7 @@ import { createViewedStore } from "../../stores/viewed";
 import InboxDetail from "../InboxDetail.svelte";
 import { inboxRow, prDetail } from "../fixtures";
 import FilesChanged from "./FilesChanged.svelte";
-import { filesView, hiddenNote, statusWord } from "./files";
+import { filesInsights, filesView, hiddenNote, isTestPath, riskKind, statusWord } from "./files";
 
 function file(path: string, additions: number, deletions: number, status = "modified"): PrFile {
   return { path, additions, deletions, status };
@@ -130,5 +130,49 @@ describe("U9 clause 3 (item 124): empty state and the five detail sections", () 
       ["detail-section-files", "Files changed"],
       ["detail-section-reviewers", "Reviewers"],
     ]);
+  });
+});
+
+describe("worth a closer look", () => {
+  it("riskKind names the kind from the path alone", () => {
+    expect(riskKind("db/migrations/0004_add.sql")).toBe("migration");
+    expect(riskKind("src-tauri/migrations/0001_init.sql")).toBe("migration");
+    expect(riskKind("pnpm-lock.yaml")).toBe("dependencies");
+    expect(riskKind("crates/x/Cargo.toml")).toBe("dependencies");
+    expect(riskKind(".github/workflows/ci.yml")).toBe("ci");
+    expect(riskKind("src/auth/session.ts")).toBe("security");
+    expect(riskKind(".env.production")).toBe("security");
+    expect(riskKind("deploy/Dockerfile")).toBe("infra");
+    expect(riskKind("src/lib/viewModel.ts")).toBeNull();
+    expect(riskKind("")).toBeNull();
+  });
+
+  it("isTestPath knows test directories and test file names", () => {
+    expect(isTestPath("src/lib/a.test.ts")).toBe(true);
+    expect(isTestPath("tests/e2e/login.rs")).toBe(true);
+    expect(isTestPath("pkg/test_thing.py")).toBe(true);
+    expect(isTestPath("src/lib/a.ts")).toBe(false);
+  });
+
+  it("filesInsights groups risks in a fixed order and flags source without tests", () => {
+    const i = filesInsights([file("src/a.ts", 1, 0), file("db/migrations/1.sql", 1, 0), file("package.json", 1, 0)]);
+    expect(i.risks.map((r) => r.kind)).toEqual(["migration", "dependencies"]);
+    expect(i.noTests).toBe(true);
+    expect(filesInsights([file("src/a.ts", 1, 0), file("src/a.test.ts", 1, 0)]).noTests).toBe(false);
+    expect(filesInsights([file("README.md", 1, 0)]).noTests).toBe(false);
+    expect(filesInsights(null)).toEqual({ risks: [], noTests: false });
+  });
+
+  it("the Files tab shows a flag for each risk kind and the no-tests note", async () => {
+    const section = await pane({ files: [file("src/a.ts", 1, 0), file("db/migrations/1.sql", 2, 0)], files_total: 2 });
+    const risk = within(section).getByTestId("files-risk");
+    expect(risk.dataset.kind).toBe("migration");
+    expect(risk.textContent).toBe("Database migrations (1)");
+    expect(within(section).getByTestId("files-no-tests")).toBeTruthy();
+  });
+
+  it("no flags for a plain change that includes its test", async () => {
+    const section = await pane({ files: [file("src/a.ts", 1, 0), file("src/a.test.ts", 2, 0)], files_total: 2 });
+    expect(within(section).queryByTestId("detail-files-flags")).toBeNull();
   });
 });
