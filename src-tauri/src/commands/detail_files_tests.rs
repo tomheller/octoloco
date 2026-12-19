@@ -337,3 +337,40 @@ fn u9_123_bindings_expose_the_files_and_the_truncated_flag() {
         }
     }
 }
+
+fn derive_row(db: &Db, pr_id: &str, reason: &str, reasons_json: Option<&str>) {
+    db.write(|c| {
+        c.execute(
+            "INSERT INTO pr_derived (pr_id, my_role, bucket, reason, reasons_json, computed_at)
+             VALUES (?1, 'REVIEWER', 'NEEDS_ME', ?2, COALESCE(?3, '[]'), 't')",
+            rusqlite::params![pr_id, reason, reasons_json],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn why_here_detail_lists_every_stored_reason_in_order() {
+    let t = temp_db("reasons");
+    derive_row(
+        &t.db,
+        PR,
+        "REVIEW_REQUESTED",
+        Some(r#"["REVIEW_REQUESTED","CI_FAILING","UNRESOLVED_THREADS"]"#),
+    );
+    let v = get_pr_detail_with(&t.db, PR).unwrap();
+    assert_eq!(
+        v.reasons,
+        ["REVIEW_REQUESTED", "CI_FAILING", "UNRESOLVED_THREADS"]
+    );
+    // The other PR has no derived row, so no reasons (and no error).
+    assert!(get_pr_detail_with(&t.db, BARE).unwrap().reasons.is_empty());
+}
+
+#[test]
+fn why_here_detail_ignores_reason_text_that_is_not_a_list_of_strings() {
+    let t = temp_db("badreasons");
+    derive_row(&t.db, PR, "DRAFT", Some("{not json"));
+    assert!(get_pr_detail_with(&t.db, PR).unwrap().reasons.is_empty());
+}

@@ -595,6 +595,11 @@ export type PrDetailView_Deserialize = {
 	 *  list is a prefix; false when the total is unknown.
 	 */
 	files_truncated: boolean,
+	/**
+	 *  Every reason the inbox engine matched for you, highest priority first
+	 *  (the first is the row's chip); empty when the PR was never derived.
+	 */
+	reasons: string[],
 };
 
 /**  A PR's summary and stored detail (output only). */
@@ -615,6 +620,11 @@ export type PrDetailView_Serialize = {
 	 *  list is a prefix; false when the total is unknown.
 	 */
 	files_truncated: boolean,
+	/**
+	 *  Every reason the inbox engine matched for you, highest priority first
+	 *  (the first is the row's chip); empty when the PR was never derived.
+	 */
+	reasons: string[],
 };
 
 /**  One changed file of a PR. */

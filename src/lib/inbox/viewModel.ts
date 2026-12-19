@@ -268,3 +268,47 @@ export function inboxViewModel(input: InboxViewInput): InboxViewModel {
   }));
   return { sections, headline: inboxHeadline(input.tally.needs_me) };
 }
+
+/** What the detail pane's "Why is this here?" disclosure shows for one row. */
+export interface WhyHere {
+  /** Which list the PR is in, and what put it there. */
+  headline: string;
+  /** Your part in this PR. */
+  role: string;
+  /** Other reasons that also matched, highest priority first (never the primary one). */
+  also: ReasonChip[];
+  /** Local facts that shape where it sits (pinned, stale). */
+  notes: string[];
+}
+
+const ROLE_SENTENCE: Readonly<Record<string, string>> = {
+  AUTHOR: "You are the author.",
+  REVIEWER: "You are a reviewer: asked to review, or you already have.",
+  BOTH: "You are the author and a reviewer.",
+  NONE: "You are neither the author nor a reviewer, so this can only wait.",
+};
+
+/** The explainer for a row: `reasons` is every code the engine matched (empty when unknown). */
+export function whyHere(
+  row: { bucket: string; reason: string; my_role: string; pinned: boolean; is_stale: boolean },
+  reasons: readonly string[],
+): WhyHere {
+  const primary = reasonChip(row.reason);
+  const list = row.bucket === "NEEDS_ME" ? "Needs me" : "Waiting";
+  const seen = new Set<string>([row.reason]);
+  const also: ReasonChip[] = [];
+  for (const code of reasons) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    also.push(reasonChip(code));
+  }
+  const notes: string[] = [];
+  if (row.pinned) notes.push("You pinned it, so it also sits in Pinned.");
+  if (row.is_stale) notes.push("It is stale: nothing has happened on it for longer than your stale limit.");
+  return {
+    headline: `It is in ${list} because of “${primary.label}”.`,
+    role: ROLE_SENTENCE[row.my_role] ?? ROLE_SENTENCE.NONE,
+    also,
+    notes,
+  };
+}

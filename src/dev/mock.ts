@@ -85,7 +85,7 @@ if (q.get("stress")) {
     reviews: Array.from({ length: 150 }, (_, i) => ({ id: "rv" + i, author_login: (i % 3 === 0 ? "reviewer-" + LONG + i : "reviewer" + i), state: ["APPROVED", "COMMENTED", "CHANGES_REQUESTED", "DISMISSED", "PENDING"][i % 5], commit_sha: null, submitted_at: ago(i) })),
     check_runs: Array.from({ length: 200 }, (_, i) => ({ id: "c" + i, head_sha: "c".repeat(40), name: (i % 4 === 0 ? "ci / " + LONG.repeat(3) : "job " + i), status: "COMPLETED", conclusion: ["SUCCESS", "FAILURE", "SKIPPED", "NEUTRAL"][i % 4], is_required: i % 3 === 0, details_url: null, completed_at: ago(i % 50) })),
     files: Array.from({ length: 800 }, (_, i) => ({ path: "src/" + (i % 3 === 0 ? LONG.repeat(5) + "/" : "") + "module" + (i % 40) + "/nested/" + "dir/".repeat(i % 6) + "file" + i + ".ts", additions: i * 3, deletions: i, status: ["added", "modified", "removed", "renamed"][i % 4] })),
-    files_total: 1500, files_truncated: true,
+    files_total: 1500, files_truncated: true, reasons: ["REVIEW_REQUESTED", "CI_FAILING"],
     threads: Array.from({ length: 80 }, (_, i) => ({ id: "t" + i, path: "src/" + LONG.repeat(4) + "/file" + i + ".ts", line: i * 10, is_resolved: i % 3 === 0, is_outdated: i % 5 === 0,
       comments: Array.from({ length: 1 + (i % 6) }, (_, j) => ({ id: `t${i}c${j}`, author_login: j % 2 ? "reviewer-" + LONG : "bob", body: lorem(20 + ((i + j) * 13) % 120) + (j === 0 ? "\n" + "y".repeat(250) : ""), url: null, created_at: ago(i + j) })) })),
     comments: Array.from({ length: 80 }, (_, i) => ({ id: "cm" + i, author_login: "commenter-" + LONG, body: lorem(30 + (i * 7) % 90), url: null, created_at: ago(i) })),

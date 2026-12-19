@@ -135,6 +135,9 @@ pub struct PrDetailView {
     /// True when GitHub reports more changed files than are stored, so the
     /// list is a prefix; false when the total is unknown.
     pub files_truncated: bool,
+    /// Every reason the inbox engine matched for you, highest priority first
+    /// (the first is the row's chip); empty when the PR was never derived.
+    pub reasons: Vec<String>,
 }
 
 /// One changed file of a PR.
@@ -301,6 +304,21 @@ fn summary(c: &Connection, pr_id: &str) -> Result<Option<SummaryRow>, DbError> {
     Ok(Some((s, number)))
 }
 
+/// The reason codes the engine stored for `pr_id` (`pr_derived.reasons_json`);
+/// empty when it has none or the stored text is not a list of strings.
+fn load_reasons(c: &rusqlite::Connection, pr_id: &str) -> crate::db::DbResult<Vec<String>> {
+    let json: Option<String> = c
+        .query_row(
+            "SELECT reasons_json FROM pr_derived WHERE pr_id = ?1",
+            [pr_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(json
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default())
+}
+
 /// The summary and stored detail of `pr_id`, from SQLite only.
 pub fn get_pr_detail_with(db: &Db, pr_id: &str) -> Result<PrDetailView, DetailError> {
     let read = db
@@ -316,15 +334,22 @@ pub fn get_pr_detail_with(db: &Db, pr_id: &str) -> Result<PrDetailView, DetailEr
                 [pr_id],
                 |r| r.get(0),
             )?;
-            Ok(Some((s, d, load_pr_files(c, pr_id)?, total)))
+            Ok(Some((
+                s,
+                d,
+                load_pr_files(c, pr_id)?,
+                total,
+                load_reasons(c, pr_id)?,
+            )))
         })
         .map_err(|_| DetailError::Database)?;
-    let Some(((mut summary, number), d, files, total)) = read else {
+    let Some(((mut summary, number), d, files, total, reasons)) = read else {
         return Err(DetailError::NotFound);
     };
     summary.number = small(number)?;
     let files_total = total.map(small).transpose()?;
     Ok(PrDetailView {
+        reasons,
         files_truncated: files_truncated(files_total, files.len()),
         files_total,
         files: files.into_iter().map(PrFile::from).collect(),

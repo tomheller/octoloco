@@ -316,7 +316,7 @@
     <button type="button" class="back" data-testid="detail-back" onclick={() => onback()}><Icon name="chevron" size={12} />Back to inbox</button>
     <button type="button" class="close" data-testid="detail-close" aria-label="Close details" title="Close (Esc)" onclick={() => onback()}><Icon name="x" size={14} /></button>
     <div class="top">
-      <Overview {row} summary={detail?.summary ?? null} part={detail ? "head" : "all"} onopen={(u) => void open(u)} />
+      <Overview {row} summary={detail?.summary ?? null} part={detail ? "head" : "all"} onopen={(u) => void open(u)} reasons={detail?.reasons ?? null} />
       <div class="act-row">
         <button type="button" class="btn open-link" data-testid="open-in-browser" onclick={() => void open(row.url)}>
           <Icon name="open" size={14} />Open in browser<Kbd keys="o" />

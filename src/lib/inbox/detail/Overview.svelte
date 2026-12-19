@@ -5,6 +5,7 @@
   // comes from the inbox row and the summary fields are not shown.
   import type { InboxRow, PrSummary } from "../../bindings";
   import DetailSection from "./DetailSection.svelte";
+  import WhyHere from "./WhyHere.svelte";
   import Icon from "../../shell/Icon.svelte";
   import StatusGlyph from "../../ui/StatusGlyph.svelte";
   import { reasonChip } from "../viewModel";
@@ -15,6 +16,7 @@
     summary = null,
     part = "all",
     onopen = null,
+    reasons = null,
   }: {
     row: InboxRow;
     summary?: PrSummary | null;
@@ -22,6 +24,8 @@
     part?: "all" | "head" | "facts";
     /** Opens the PR's URL in the browser; without it the URL is plain text. */
     onopen?: ((url: string) => void) | null;
+    /** Every reason the engine matched; when given, the head offers "Why is this here?". */
+    reasons?: readonly string[] | null;
   } = $props();
 
   const head = $derived(summary ?? row);
@@ -55,6 +59,7 @@
     {/if}
   </div>
   <p class="why" data-testid="detail-why">{chip.explanation}</p>
+  {#if reasons}<WhyHere {row} {reasons} />{/if}
   <p class="url" data-testid="detail-url">
     {#if onopen}
       <a href={head.url} class="link" title="Open in browser" onclick={(e) => { e.preventDefault(); onopen(head.url); }}>{head.url}</a>

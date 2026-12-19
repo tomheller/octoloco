@@ -85,7 +85,7 @@ export function prSummary(over: Partial<PrSummary_Serialize> = {}): PrSummary_Se
  * fields and after they become required; each call gets its own list.
  */
 export function detailFilesDefaults() {
-  return { files: [] as never[], files_total: null, files_truncated: false };
+  return { files: [] as never[], files_total: null, files_truncated: false, reasons: [] as string[] };
 }
 
 /** A get_pr_detail answer with empty detail lists; `over` replaces any field. */
