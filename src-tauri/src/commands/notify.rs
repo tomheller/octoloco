@@ -22,6 +22,7 @@ use serde::Serialize;
 use tauri_specta::Event;
 
 use super::inbox::{Bucket, InboxRow, inbox_list_with};
+use super::notify_digest::{DigestSetting, digest_setting, summary};
 use super::notify_quiet::{NotifyPolicy, load_policy};
 use crate::db::Db;
 use crate::events::{EventSink, SyncDone};
@@ -64,6 +65,10 @@ struct Ledger {
     seen: HashSet<String>,
     /// When each shown notification was sent, oldest first.
     sent: VecDeque<Duration>,
+    /// Node ids waiting for the next digest, in arrival order.
+    pending: Vec<String>,
+    /// The local day (see [`local_day`]) the last digest was due on.
+    digest_day: Option<i64>,
 }
 
 /// Decides which Needs-me rows become native notifications.
@@ -113,6 +118,8 @@ impl Notifier {
         policy: &NotifyPolicy,
         minute: u16,
     ) {
+        // Not collecting for a digest: anything waiting for one is dropped.
+        self.lock().pending.clear();
         let fresh: Vec<&InboxRow> = rows
             .iter()
             .filter(|row| self.lock().seen.insert(row.node_id.clone()))
@@ -122,6 +129,48 @@ impl Notifier {
         }
         for row in policy.filter(fresh, minute, |r| r.reason.as_str()) {
             self.notify(row, now);
+        }
+    }
+
+    /// The digest counterpart of [`Notifier::observe_with_policy`]. New rows
+    /// that the reason filter allows wait; quiet hours do not apply, as the
+    /// user chose the hour. On the first call at or after `digest.at_min`
+    /// (local `minute`) on a day not yet served (`day`), one summary of the
+    /// waiting rows that are still Needs-me in `rows` is shown, and the wait
+    /// starts over. A day with nothing waiting still counts as served.
+    pub fn observe_digest(
+        &self,
+        rows: &[InboxRow],
+        digest: DigestSetting,
+        policy: &NotifyPolicy,
+        minute: u16,
+        day: i64,
+    ) {
+        let message = {
+            let mut l = self.lock();
+            let fresh: Vec<&InboxRow> = rows
+                .iter()
+                .filter(|row| l.seen.insert(row.node_id.clone()))
+                .collect();
+            let allowed: Vec<String> = fresh
+                .into_iter()
+                .filter(|r| policy.allows_reason(&r.reason))
+                .map(|r| r.node_id.clone())
+                .collect();
+            l.pending.extend(allowed);
+            if minute < digest.at_min || l.digest_day == Some(day) {
+                return;
+            }
+            l.digest_day = Some(day);
+            let waiting = std::mem::take(&mut l.pending);
+            let still: Vec<&InboxRow> = rows
+                .iter()
+                .filter(|r| waiting.contains(&r.node_id))
+                .collect();
+            (!still.is_empty()).then(|| summary(&still))
+        };
+        if let Some((title, body)) = message {
+            self.port.show(&title, &body);
         }
     }
 
@@ -178,6 +227,12 @@ pub fn local_minute_of_day() -> u16 {
     (now.hour() * 60 + now.minute()) as u16
 }
 
+/// The local calendar day as a day number, for once-a-day decisions.
+pub fn local_day() -> i64 {
+    use chrono::Datelike;
+    i64::from(chrono::Local::now().date_naive().num_days_from_ce())
+}
+
 /// The Needs-me rows from SQLite; empty when the inbox cannot be read yet.
 fn needs_me_rows(db: &Db) -> Vec<InboxRow> {
     inbox_list_with(db, Bucket::NeedsMe, None).unwrap_or_default()
@@ -210,13 +265,24 @@ impl<S: EventSink> EventSink for NotifySink<S> {
         if E::NAME == SyncDone::NAME {
             let enabled = notify_enabled(&self.db);
             let policy = load_policy(&self.db);
-            self.notifier.observe_with_policy(
-                &needs_me_rows(&self.db),
-                enabled,
-                self.notifier.elapsed(),
-                &policy,
-                local_minute_of_day(),
-            );
+            let digest = digest_setting(&self.db);
+            if enabled && digest.enabled {
+                self.notifier.observe_digest(
+                    &needs_me_rows(&self.db),
+                    digest,
+                    &policy,
+                    local_minute_of_day(),
+                    local_day(),
+                );
+            } else {
+                self.notifier.observe_with_policy(
+                    &needs_me_rows(&self.db),
+                    enabled,
+                    self.notifier.elapsed(),
+                    &policy,
+                    local_minute_of_day(),
+                );
+            }
         }
     }
 }

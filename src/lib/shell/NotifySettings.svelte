@@ -29,6 +29,9 @@
   let start = $state("22:00");
   let end = $state("07:00");
   let error = $state(false);
+  // The digest: one notification a day at this time, instead of one per PR.
+  let digest = $state(false);
+  let digestAt = $state("09:00");
   /** Which test just ran: shown as a short confirmation or a failure line. */
   let tested = $state<"" | "note" | "sound" | "failed">("");
   async function sendTest(withSound: boolean) {
@@ -64,6 +67,15 @@
       .catch(() => {
         if (alive) error = true;
       });
+    // Read apart from the rest: a failure here leaves the other controls alone.
+    commands
+      .getNotifyDigest()
+      .then((d) => {
+        if (!alive) return;
+        digest = d.enabled;
+        digestAt = toTime(d.at_min);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -91,6 +103,24 @@
     const next = REASONS.map(([c]) => c).filter((c) => (c === code ? on : before.includes(c)));
     reasons = next;
     return store(() => commands.setNotifyReasons(next), () => (reasons = before));
+  }
+
+  function saveDigest(enabled: boolean, at: string, undo: () => void) {
+    return store(() => commands.setNotifyDigest({ enabled, at_min: toMin(at) }), undo);
+  }
+
+  function onDigest(e: Event) {
+    const next = (e.currentTarget as HTMLInputElement).checked;
+    digest = next;
+    return saveDigest(next, digestAt, () => (digest = !next));
+  }
+
+  function onDigestTime(value: string) {
+    if (!/^\d\d:\d\d$/.test(value)) return;
+    const before = digestAt;
+    digestAt = value;
+    if (!digest) return;
+    return saveDigest(true, value, () => (digestAt = before));
   }
 
   function saveQuiet(enabled: boolean, s: string, en: string, undo: () => void) {
@@ -159,6 +189,20 @@
       <TimeField label="Quiet hours start" value={start} disabled={!quiet} onchange={(v) => onTime("start", v)} />
       <span>to</span>
       <TimeField label="Quiet hours end" value={end} disabled={!quiet} onchange={(v) => onTime("end", v)} />
+    </div>
+  </div>
+
+  <div class="srow" data-testid="notify-digest">
+    <div class="lab">
+      <label for="n-digest" class="name">Daily digest</label>
+      <p class="help">One notification a day listing the PRs that began to need you, instead of one for each. Quiet hours do not hold it back.</p>
+    </div>
+    <div class="ctl">
+      <input id="n-digest" class="switch" type="checkbox" checked={digest} onchange={onDigest} />
+    </div>
+    <div class="times wide">
+      <span>Send at</span>
+      <TimeField label="Digest time" value={digestAt} disabled={!digest} onchange={onDigestTime} />
     </div>
   </div>
 

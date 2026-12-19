@@ -10,6 +10,7 @@ pub mod inbox;
 pub mod local_review;
 pub mod logging;
 pub mod notify;
+pub mod notify_digest;
 pub mod notify_quiet;
 #[cfg(test)]
 mod notify_quiet_tests;

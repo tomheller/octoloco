@@ -80,6 +80,10 @@ export const commands = {
 	 *  system's settings, and it carries no PR and no quick actions.
 	 */
 	sendTestNotification: (withSound: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("send_test_notification", { withSound }, options),
+	/**  Reads the digest setting (off by default). */
+	getNotifyDigest: (options?: InvokeOptions) => __TAURI_INVOKE<DigestSetting>("get_notify_digest", undefined, options),
+	/**  Stores the digest setting. */
+	setNotifyDigest: (setting: DigestSetting, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notify_digest", { setting }, options),
 	/**  Reads the reason filter. Empty means every reason may notify. */
 	getNotifyReasons: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("get_notify_reasons", undefined, options),
 	/**  Stores the reason filter; an empty list lets every reason notify. */
@@ -246,6 +250,16 @@ export type DetailError =
 "NotFound" | 
 /**  Reading the local database failed. */
 "Database";
+
+/**  Why a digest setting is refused. */
+export type DigestError = "BadTime" | "Database";
+
+/**  Whether the digest replaces per-PR notifications, and when it is sent. */
+export type DigestSetting = {
+	enabled: boolean,
+	/**  Local minutes since midnight (0..1440) from which the day's digest may be sent. */
+	at_min: number,
+};
 
 /**  Why a disposition command failed. Codes only: never the refused value. */
 export type DispositionError = 

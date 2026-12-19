@@ -10,6 +10,8 @@ const m = vi.hoisted(() => ({
   setNotifyReasons: vi.fn(),
   getQuietHours: vi.fn(),
   setQuietHours: vi.fn(),
+  getNotifyDigest: vi.fn(),
+  setNotifyDigest: vi.fn(),
   sendTestNotification: vi.fn(),
 }));
 vi.mock("../bindings", async (orig) => {
@@ -31,6 +33,8 @@ beforeEach(() => {
   m.setSoundAlerts.mockResolvedValue(null);
   m.setNotifyReasons.mockResolvedValue(null);
   m.setQuietHours.mockResolvedValue(null);
+  m.getNotifyDigest.mockResolvedValue({ enabled: false, at_min: 540 });
+  m.setNotifyDigest.mockResolvedValue(null);
   m.sendTestNotification.mockResolvedValue(null);
 });
 
@@ -108,5 +112,25 @@ describe("notify settings controls", () => {
     await mounted();
     await fireEvent.click(screen.getByTestId("test-notification"));
     await waitFor(() => expect(screen.getByTestId("test-result").textContent).toContain("would not show"));
+  });
+});
+
+describe("daily digest control", () => {
+  it("shows the stored setting and stores a switch at once", async () => {
+    m.getNotifyDigest.mockResolvedValue({ enabled: false, at_min: 17 * 60 });
+    await mounted();
+    const box = (await screen.findByLabelText("Daily digest")) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    await fireEvent.click(box);
+    await waitFor(() => expect(m.setNotifyDigest).toHaveBeenCalledWith({ enabled: true, at_min: 17 * 60 }));
+  });
+
+  it("puts the switch back and shows the error when storing fails", async () => {
+    m.setNotifyDigest.mockRejectedValue("Database");
+    await mounted();
+    const box = (await screen.findByLabelText("Daily digest")) as HTMLInputElement;
+    await fireEvent.click(box);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("could not be stored"));
+    expect(box.checked).toBe(false);
   });
 });

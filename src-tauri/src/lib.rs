@@ -51,6 +51,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::notify_sound::get_sound_alerts,
             commands::notify_sound::set_sound_alerts,
             commands::notify_sound::send_test_notification,
+            commands::notify_digest::get_notify_digest,
+            commands::notify_digest::set_notify_digest,
             commands::notify_quiet::get_notify_reasons,
             commands::notify_quiet::set_notify_reasons,
             commands::notify_quiet::get_quiet_hours,
