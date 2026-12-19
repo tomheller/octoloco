@@ -40,6 +40,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - D7 [retired, aim] How many days are merged/closed PRs kept for search before the retention job deletes them? Answered by N11: 30 days.
 - D8 [approved, must] The signed-in account and PR participants may be GitHub Enterprise Managed User logins (handle, one underscore, alphanumeric shortcode, at most 39 characters in all); org names and search qualifiers keep the strict login alphabet. | gate: src-tauri/src/db/login_tests.rs
 - D9 [approved, aim] Users keep private notes and reusable per-PR checklists locally; sync preserves them and never posts them to GitHub. | gate: review
+- D10 [approved, aim] Review session history (per PR: reason, estimated and actual minutes, outcome, when) is stored locally and never sent to GitHub; a personal speed factor, the average of actual over estimated minutes clamped to 0.5 to 2, scales later estimates. | gate: src-tauri/src/db/review_session_tests.rs | serves: U47
 
 ## S · Sync
 - S1 [approved, must] Discovery uses a bounded number of GraphQL search queries per org per cycle, not per-repo calls. | gate: src-tauri/src/sync/discovery_tests.rs
@@ -140,6 +141,11 @@ Write each requirement as one row under its section, in this format. The fence k
 - U41 [approved, must] Inbox errors name the cause in plain words (offline, rate limited, gh not signed in); error codes go to the log only. | gate: review
 - U42 [approved, must] Muting a repo happens in the Workspaces view; the inbox shows no mute panel and no mute error until a mute fails. | gate: review
 - U45 [approved, must] Snooze offers 1 hour, 4 hours, tomorrow (08:00 local) and a custom date and time. | gate: review
+- U46 [approved, aim] A time-boxed review session: the user picks a time budget (15, 30, 60 or 90 minutes, or a custom number) and the app picks the Needs-me PRs that fit it, then runs the focused review session (U21) over them. | gate: review | serves: U21
+- U47 [approved, must] The session planner estimates minutes per PR from its reason and effective size (generated files count a tenth), scores its value from urgency, waiting time, direct request, re-review, pin, stale and CI state, and maximises total value within 85% of the budget with one minute of overhead per PR; the highest-value PR is always included when it fits the full budget, and a PR too big for the budget is reported with its estimate, never skipped silently. | gate: src-tauri/src/inbox/session_plan_tests.rs | serves: U46
+- U48 [approved, must] The planner never offers the user's own PRs that need fixing (changes requested, CI failing, merge conflict, unresolved threads), drafts, or PRs that are snoozed or done. | gate: src-tauri/src/inbox/session_plan_tests.rs | serves: U46
+- U49 [approved, aim] Before the session starts, the plan lists each pick with its estimate and why it was chosen, the total against the budget, and lets the user remove a PR, add one that was left out, change the budget and plan again. | gate: review | serves: U46
+- U50 [approved, aim] During a timed session a timer shows elapsed against the budget; when time is up a soft nudge appears and the session carries on; the summary shows actual minutes per PR. | gate: review | serves: U46, D10
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs
