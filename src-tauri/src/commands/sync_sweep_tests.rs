@@ -1015,18 +1015,8 @@ impl PathGh {
             std::env::temp_dir().join(format!("octoloco-s61-gh-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let script = format!(
-            "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '{d}/calls.log'; done\n\
-             printf '%s\\n' --END-- >> '{d}/calls.log'\n\
-             printf '%s\\n' \"${{NO_PROXY-<unset>}}\" \"${{HTTPS_PROXY-<unset>}}\" \
-             \"${{GH_TOKEN-<unset>}}\" > '{d}/env.log'\n\
-             cat '{d}/out.json'\n",
-            d = dir.display()
-        );
-        let gh = dir.join("gh");
-        std::fs::write(&gh, script).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testutil::install_fake_gh(&dir);
+        std::fs::write(dir.join("env-vars"), "NO_PROXY\nHTTPS_PROXY\nGH_TOKEN\n").unwrap();
         PathGh { dir }
     }
     fn answer(&self, body: &Value) {
@@ -1034,13 +1024,13 @@ impl PathGh {
     }
     fn env(&self) -> HashMap<OsString, OsString> {
         let env: HashMap<OsString, OsString> = [
-            ("PATH", format!("{}:/usr/bin:/bin", self.dir.display())),
+            ("PATH", crate::testutil::path_with(&self.dir)),
             ("GH_TOKEN", "fake-token-not-real".into()),
             ("HTTPS_PROXY", "http://127.0.0.1:9".into()),
             ("HTTP_PROXY", "http://127.0.0.1:9".into()),
         ]
         .into_iter()
-        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .map(|(k, v)| (OsString::from(k), v))
         .collect();
         assert!(!env.keys().any(|k| k.eq_ignore_ascii_case("NO_PROXY")));
         env

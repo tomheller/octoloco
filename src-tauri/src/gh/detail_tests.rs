@@ -80,20 +80,12 @@ impl FakeGh {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("out.json"), stdout).unwrap();
-        let script = format!(
-            "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '{d}/calls.log'; done\n\
-             printf '%s\\n' --END-- >> '{d}/calls.log'\ncat '{d}/out.json'\n",
-            d = dir.display()
-        );
-        let gh = dir.join("gh");
-        std::fs::write(&gh, script).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testutil::install_fake_gh(&dir);
         FakeGh { dir }
     }
     fn env(&self) -> HashMap<OsString, OsString> {
-        let path = format!("{}:/usr/bin:/bin", self.dir.display());
-        [(OsString::from("PATH"), OsString::from(path))].into()
+        let path = crate::testutil::path_with(&self.dir);
+        [(OsString::from("PATH"), path)].into()
     }
     /// Every recorded invocation's argv.
     fn calls(&self) -> Vec<Vec<String>> {

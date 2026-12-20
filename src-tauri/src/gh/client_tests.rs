@@ -40,16 +40,8 @@ impl FakeGh {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("out.txt"), stdout).unwrap();
         std::fs::write(dir.join("err.txt"), stderr).unwrap();
-        let script = format!(
-            "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '{d}/calls.log'; done\n\
-             printf '%s\\n' --END-- >> '{d}/calls.log'\n\
-             cat '{d}/out.txt'\ncat '{d}/err.txt' >&2\nexit {code}\n",
-            d = dir.display()
-        );
-        let gh = dir.join("gh");
-        std::fs::write(&gh, script).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testutil::install_fake_gh(&dir);
+        std::fs::write(dir.join("code"), code.to_string()).unwrap();
         FakeGh { dir }
     }
     fn ok(tag: &str, stdout: &str) -> Self {
@@ -57,9 +49,9 @@ impl FakeGh {
     }
     /// Fake token, dead proxy, the fake first on PATH.
     fn env(&self) -> HashMap<OsString, OsString> {
-        let path = format!("{}:/usr/bin:/bin", self.dir.display());
+        let path = crate::testutil::path_with(&self.dir);
         [
-            ("PATH", path.as_str()),
+            ("PATH", path.to_str().unwrap()),
             ("GH_TOKEN", FAKE_TOKEN),
             ("HTTPS_PROXY", DEAD_PROXY),
             ("HTTP_PROXY", DEAD_PROXY),

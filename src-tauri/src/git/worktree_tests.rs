@@ -235,13 +235,17 @@ fn w1_refuses_targets_outside_the_root_or_inside_the_main_tree() {
             "{r:?}"
         );
     }
-    // A symlinked directory under the root cannot lead out of it.
+    // A symlinked directory under the root cannot lead out of it. (Creating a
+    // symlink needs a privilege on Windows, so this check runs on Unix only.)
     std::fs::create_dir_all(&f.root).unwrap();
-    std::os::unix::fs::symlink(&f.tmp, f.root.join("link")).unwrap();
-    assert_eq!(
-        create_worktree(&g, &f.clone, &f.root, Path::new("link/pr-7"), pr),
-        Err(WorktreeError::OutsideRoot)
-    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&f.tmp, f.root.join("link")).unwrap();
+        assert_eq!(
+            create_worktree(&g, &f.clone, &f.root, Path::new("link/pr-7"), pr),
+            Err(WorktreeError::OutsideRoot)
+        );
+    }
     // An existing target is refused.
     create(&f, "pr-7").unwrap();
     assert_eq!(create(&f, "pr-7"), Err(WorktreeError::Exists));
@@ -398,6 +402,7 @@ fn errors_carry_no_git_output() {
 
 // --- #99 (W1): a symlinked parent never leads to writes outside the root ---
 
+#[cfg(unix)]
 #[test]
 fn w1_symlinked_parent_creates_nothing_outside_the_root() {
     let f = fixture("symlink-parent");

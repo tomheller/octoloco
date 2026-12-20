@@ -10,6 +10,8 @@ pub mod inbox;
 pub mod platform;
 pub mod settings;
 pub mod sync;
+#[cfg(test)]
+mod testutil;
 
 use std::sync::Arc;
 use std::time::Duration;

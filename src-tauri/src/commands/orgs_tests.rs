@@ -454,18 +454,8 @@ fn gh_calls_while(op: &str, replies: &[(&str, String)]) -> Vec<String> {
         std::fs::write(dir.join(reply_file(endpoint)), body).unwrap();
     }
     let log = dir.join("calls.log");
-    let script = format!(
-        "#!/bin/sh\nprintf 'gh' >> '{l}'\nfor a in \"$@\"; do printf ' %s' \"$a\" >> '{l}'; done\n\
-         printf '\\n' >> '{l}'\n\
-         key=$(printf '%s' \"$4\" | tr -c 'A-Za-z0-9' '_')\n\
-         if [ -f '{d}/r_'\"$key\" ]; then cat '{d}/r_'\"$key\"; else echo '[]'; fi\n",
-        l = log.display(),
-        d = dir.display()
-    );
-    let gh = dir.join("gh");
-    std::fs::write(&gh, script).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testutil::install_fake_gh(&dir);
+    std::fs::write(dir.join("style"), "oneline").unwrap();
 
     let proxy = "http://127.0.0.1:9";
     let out = std::process::Command::new(std::env::current_exe().unwrap())
@@ -477,7 +467,7 @@ fn gh_calls_while(op: &str, replies: &[(&str, String)]) -> Vec<String> {
             "--test-threads=1",
         ])
         .env_clear()
-        .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+        .env("PATH", crate::testutil::path_with(&dir))
         .env("HOME", &dir)
         .env("GH_CONFIG_DIR", dir.join("gh-config"))
         .env("GH_TOKEN", "gho_fake_token_for_a52")

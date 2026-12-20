@@ -278,20 +278,14 @@ fn gh_calls_while(op: &str) -> Vec<String> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("calls.log");
-    let script = format!(
-        "#!/bin/sh\nprintf 'gh' >> '{l}'\nfor a in \"$@\"; do printf ' %s' \"$a\" >> '{l}'; done\n\
-         printf '\\n' >> '{l}'\n\
-         case \"$4\" in\n\
-           user) echo '{{\"login\":\"octo\"}}' ;;\n\
-           user/orgs*) echo '[{{\"login\":\"acme\",\"id\":1}},{{\"login\":\"beta\",\"id\":2}}]' ;;\n\
-           *) echo '[]' ;;\n\
-         esac\n",
-        l = log.display()
-    );
-    let gh = dir.join("gh");
-    std::fs::write(&gh, script).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::testutil::install_fake_gh(&dir);
+    std::fs::write(dir.join("style"), "oneline").unwrap();
+    std::fs::write(dir.join("r_user"), "{\"login\":\"octo\"}\n").unwrap();
+    std::fs::write(
+        dir.join("p_user_orgs"),
+        "[{\"login\":\"acme\",\"id\":1},{\"login\":\"beta\",\"id\":2}]\n",
+    )
+    .unwrap();
 
     let proxy = "http://127.0.0.1:9";
     let out = std::process::Command::new(std::env::current_exe().unwrap())
@@ -303,7 +297,7 @@ fn gh_calls_while(op: &str) -> Vec<String> {
             "--test-threads=1",
         ])
         .env_clear()
-        .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+        .env("PATH", crate::testutil::path_with(&dir))
         .env("HOME", &dir)
         .env("GH_CONFIG_DIR", dir.join("gh-config"))
         .env("GH_TOKEN", "gho_fake_token_for_a114")
