@@ -29,16 +29,35 @@ async function open(impl: (b: number, o: string) => SessionPlan | "fail" = (b) =
   };
   const onselect = vi.fn();
   render(ReviewSession, { props: { rows: [A, B, C], onselect, api } });
-  await fireEvent.click(screen.getByTestId("session-fit"));
   await waitFor(() => expect(screen.queryByText("Planning…")).toBeNull());
   return { api, onselect };
 }
 const click = (n: string | RegExp) => fireEvent.click(screen.getByRole("button", { name: n }));
 
 describe("the plan screen", () => {
-  it("is offered only when the session has a planner", () => {
+  it("without a planner the session opens on the checklist, with no way to the plan", () => {
     render(ReviewSession, { props: { rows: [A] } });
+    expect(screen.getByTestId("session-picked")).toBeTruthy();
     expect(screen.queryByTestId("session-fit")).toBeNull();
+  });
+
+  it("opens on the plan screen by default and plans straight away", async () => {
+    const { api } = await open();
+    expect(screen.getByRole("heading", { name: "Plan a session" })).toBeTruthy();
+    expect(screen.queryByTestId("session-picked")).toBeNull();
+    expect(api.planReviewSessionCalls).toHaveLength(1);
+  });
+
+  it("with nothing to review it shows the empty checklist, not a plan", () => {
+    render(ReviewSession, { props: { rows: [], api: mockApi() } });
+    expect(screen.getByTestId("session-empty")).toBeTruthy();
+  });
+
+  it("Plan by time returns from the checklist to the plan", async () => {
+    await open();
+    await click("Pick myself");
+    await fireEvent.click(screen.getByTestId("session-fit"));
+    await waitFor(() => expect(screen.getAllByTestId("plan-item").length).toBeGreaterThan(0));
   });
 
   it("plans 30 minutes first and lists each PR with its estimate and reasons", async () => {
@@ -158,7 +177,6 @@ describe("the plan screen", () => {
     const resolvers: Array<(p: SessionPlan) => void> = [];
     api.planReviewSessionImpl = (b) => new Promise((res) => resolvers.push((p) => res({ ok: p })));
     render(ReviewSession, { props: { rows: [A, B], api } });
-    await fireEvent.click(screen.getByTestId("session-fit"));
     await click("60 min");
     resolvers[1](plan(60, [item(B, 5)]));
     await waitFor(() => expect(screen.getAllByTestId("plan-item")).toHaveLength(1));

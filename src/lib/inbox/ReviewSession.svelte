@@ -6,7 +6,7 @@
   //
   // Interaction (captured here for Claude Design to refine):
   //   select  -> checklist of Needs-me PRs + "Start session" (disabled empty);
-  //              with an api, a "Fit to time" door to the plan screen
+  //              with an api, a "Plan by time" way back to the plan screen
   //   plan    -> (U46, U49) pick 15/30/60/90 or custom minutes; the app plans
   //              which Needs-me PRs fit, with each estimate and why; remove a
   //              PR, add one left out, change the budget or order to re-plan,
@@ -19,6 +19,7 @@
   //   summary -> completed and skipped counts, minutes spent per PR against
   //              its estimate; a planned session is saved to the local history
   //              (D10) as it ends; "New session" returns to select
+  import { onMount } from "svelte";
   import type { InboxRow, LeftOut, PlannedPr, SessionOrder, SessionPlan } from "../bindings";
   import type { Api } from "../api";
   import { estLabel } from "./rowMeta";
@@ -129,6 +130,13 @@
     phase = "plan";
     void runPlan();
   }
+
+  // With a planner and something to review the session opens on the plan
+  // screen (U46): the time-boxed plan is the default way in, and the
+  // checklist stays one click away ("Pick myself").
+  onMount(() => {
+    if (api?.planReviewSession && candidates.length > 0) openPlan();
+  });
 
   function setBudget(n: number) {
     if (!Number.isFinite(n) || n < 5) return;
@@ -270,7 +278,7 @@
     <header class="bar">
       <h2>Start a review session</h2>
       {#if api?.planReviewSession && candidates.length > 0}
-        <button type="button" class="link fit" data-testid="session-fit" onclick={openPlan}>Fit to time…</button>
+        <button type="button" class="link fit" data-testid="session-fit" onclick={openPlan}>Plan by time…</button>
       {/if}
       {#if candidates.length > 0}
         <span class="count" data-testid="session-picked">{picked.length} of {candidates.length} selected</span>

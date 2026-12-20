@@ -35,7 +35,6 @@ async function startPlanned(minutes = 30) {
   const api = mockApi();
   api.planReviewSessionImpl = async (b) => ({ ok: { budget_min: b, speed: 1, planned_min: 20, items: [planned(A, 12, 10), planned(B, 6, 5)], left_out: [] } });
   render(ReviewSession, { props: { rows: [A, B, C], api, clock } });
-  await fireEvent.click(screen.getByTestId("session-fit"));
   await waitFor(() => expect(screen.getAllByTestId("plan-item")).toHaveLength(2));
   if (minutes !== 30) await click(`${minutes} min`);
   await waitFor(() => expect(screen.getAllByTestId("plan-item")).toHaveLength(2));
@@ -178,6 +177,7 @@ describe("saving to history", () => {
   it("a hand-picked session is not saved: it has no estimate to calibrate", async () => {
     const api = mockApi();
     render(ReviewSession, { props: { rows: [A], api, clock } });
+    await click("Pick myself");
     await fireEvent.click(screen.getByLabelText(/Alpha/));
     await click("Start session");
     await advance(60);
