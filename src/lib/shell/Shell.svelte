@@ -88,13 +88,26 @@
     background: var(--bg);
     position: relative;
   }
-  /* The inbox fills the main area by position, not by a percentage height: a
-     stretched flex item is not a definite height in every WebView (WebKitGTK),
-     and the inbox then grew with its content and the whole pane scrolled,
-     taking the list's hint bar and the session buttons out of view. */
-  .main > :global(.inbox) {
+  /* The inbox view fills the main area by position, and the inbox takes what
+     the notices leave by flex: a percentage height of a stretched flex item is
+     not definite in every WebView (WebKitGTK), so the inbox used to grow with
+     its content and the whole pane scrolled, taking the list's hint bar and the
+     session buttons out of view. */
+  .main > :global(.inbox-view) {
     position: absolute;
     inset: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* Sync-failure notices: at most 40% of the height, scrolling past that. */
+  .main :global(.view-notices) {
+    flex: 0 1 auto;
+    max-height: 40%;
+    overflow-y: auto;
+  }
+  .main :global(.inbox-view > .inbox) {
+    flex: 1 1 0;
+    min-height: 0;
     height: auto;
   }
 </style>

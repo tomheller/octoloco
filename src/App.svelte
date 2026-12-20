@@ -724,10 +724,13 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     {/key}
     {#if scopeError}<p role="alert">{scopeError}</p>{/if}
   {:else}
-    <OrgFailures
-      orgs={lastFinished?.result?.orgs ?? []}
-      onretry={() => void api.refresh().catch(() => {})}
-    />
+    <div class="inbox-view">
+    <div class="view-notices">
+      <OrgFailures
+        orgs={lastFinished?.result?.orgs ?? []}
+        onretry={() => void api.refresh().catch(() => {})}
+      />
+    </div>
     <Inbox
       bind:this={inboxScreen}
       muted={mutedRepos}
@@ -752,6 +755,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       {search}
       {queryStore}
     />
+    </div>
   {/if}
 </Shell>
 {#if openFlow}
