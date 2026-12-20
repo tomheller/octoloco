@@ -743,7 +743,8 @@
   .qpill:hover:not(:disabled) { background: var(--hover); }
   .qpill:disabled { opacity: 0.45; cursor: default; }
   .qpill[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
-  .split .head-side,
+  /* The progress bar is for the wide list; the Review session button beside it stays. */
+  .split .progress,
   .split .reasons,
   .split .keys,
   .split .subline,
