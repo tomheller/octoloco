@@ -86,5 +86,15 @@
     min-width: 0;
     overflow: auto;
     background: var(--bg);
+    position: relative;
+  }
+  /* The inbox fills the main area by position, not by a percentage height: a
+     stretched flex item is not a definite height in every WebView (WebKitGTK),
+     and the inbox then grew with its content and the whole pane scrolled,
+     taking the list's hint bar and the session buttons out of view. */
+  .main > :global(.inbox) {
+    position: absolute;
+    inset: 0;
+    height: auto;
   }
 </style>

@@ -471,7 +471,8 @@
   .why { color: var(--muted); font: var(--t-chip); font-weight: 400; }
   .left { opacity: 0.85; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .foot { flex: none; padding-bottom: var(--s-1); }
+  /* Pinned to the bottom of the panel, just above Close, however short the list. */
+  .foot { flex: none; margin-top: auto; padding-bottom: var(--s-1); }
   .go { padding: var(--s-1) var(--s-4); border: 1px solid var(--primary); border-radius: var(--r-md); background: var(--primary); color: var(--on-primary); font: var(--t-row); cursor: pointer; }
   .go:disabled { opacity: 0.5; cursor: default; }
   .pos { color: var(--muted); font: var(--t-mono); }
