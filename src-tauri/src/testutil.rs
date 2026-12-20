@@ -33,10 +33,18 @@ fn built_stub() -> &'static PathBuf {
     })
 }
 
-/// Copies the stand-in to `<dir>/gh` (`gh.exe` on Windows), creating `dir`.
+/// Puts the stand-in at `<dir>/gh` (`gh.exe` on Windows), creating `dir`.
+/// On Unix it is a symlink: a freshly copied executable that another test
+/// thread's fork still holds open for writing cannot be started ("text file
+/// busy"), and a link has no such window. A marker file lets the program find
+/// `dir` when started through the link.
 pub fn install_fake_gh(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(dir).expect("create fake gh dir");
+    std::fs::write(dir.join("fake-gh"), "").expect("write marker");
     let gh = dir.join(format!("gh{}", std::env::consts::EXE_SUFFIX));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(built_stub(), &gh).expect("link fake gh");
+    #[cfg(not(unix))]
     std::fs::copy(built_stub(), &gh).expect("copy fake gh");
     gh
 }

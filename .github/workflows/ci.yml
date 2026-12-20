@@ -56,11 +56,18 @@ jobs:
           workspaces: src-tauri
           key: windows
       - run: pnpm install --frozen-lockfile
-      - name: Rust lint and tests
+      - name: Rust lint
         working-directory: src-tauri
-        run: |
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+        run: cargo clippy --all-targets -- -D warnings
+      # Tauri's dependencies need version 6 of the common-controls library, which
+      # a program gets through a manifest; the app embeds one, the test programs
+      # do not, and without it they die at start (STATUS_ENTRYPOINT_NOT_FOUND).
+      - name: Rust tests
+        working-directory: src-tauri
+        shell: bash
+        env:
+          RUSTFLAGS: -C link-arg=/MANIFEST:EMBED -C link-arg=/MANIFESTINPUT:${{ github.workspace }}\src-tauri\windows-test.manifest -C link-arg=/MANIFESTUAC:NO
+        run: cargo test
       - name: Frontend checks and tests
         run: |
           pnpm run check

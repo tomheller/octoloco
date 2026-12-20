@@ -2,7 +2,7 @@
 //! platform instead of relying on a `#!/bin/sh` script. A test copies this
 //! program to `<dir>/gh` (see `crate::testutil`) and describes what it should
 //! do with files in `<dir>`; the program finds that directory from its own
-//! path. It never touches the network.
+//! location. It never touches the network.
 //!
 //! Files in `<dir>` (all optional):
 //! - `style`: `oneline` logs `gh <args>` per call and answers from the reply
@@ -19,6 +19,20 @@
 
 use std::io::Write;
 use std::path::Path;
+
+/// The directory this fake lives in: the first PATH entry holding a `fake-gh`
+/// marker (tests link the program rather than copy it on Unix, which would
+/// hide its real location), else the directory of the program itself.
+fn home_dir() -> Option<std::path::PathBuf> {
+    let from_path = std::env::var_os("PATH")
+        .and_then(|p| std::env::split_paths(&p).find(|d| d.join("fake-gh").exists()));
+    from_path.or_else(|| {
+        std::env::current_exe()
+            .ok()?
+            .parent()
+            .map(Path::to_path_buf)
+    })
+}
 
 fn read(dir: &Path, name: &str) -> Option<String> {
     std::fs::read_to_string(dir.join(name)).ok()
@@ -67,10 +81,7 @@ fn reply(dir: &Path, args: &[String]) -> String {
 }
 
 fn main() {
-    let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-    else {
+    let Some(dir) = home_dir() else {
         std::process::exit(99);
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
