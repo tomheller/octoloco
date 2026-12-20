@@ -71,6 +71,15 @@ pnpm install
 pnpm tauri dev
 ```
 
+To try the real app on realistic data without GitHub, run `pnpm dev:seed`.
+It seeds a local database in `.dev-data/` (about a dozen PRs covering every
+inbox reason, a pinned one, a finished one, a lockfile-heavy one and a bot
+author), starts `pnpm tauri dev` against it with background sync off, and
+never touches your own database. What you mark done stays for the next run;
+`pnpm dev:seed -- --reset` starts over with fresh data. It works through two
+environment variables you can set yourself: `OCTOLOCO_DATA_DIR` (where the
+database lives) and `OCTOLOCO_NO_SYNC=1` (no background sync).
+
 Other scripts: `pnpm test` (vitest), `pnpm check` (svelte-check),
 `pnpm build` (frontend build).
 

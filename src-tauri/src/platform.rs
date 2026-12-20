@@ -207,6 +207,19 @@ pub fn resolve_program(program: &str) -> OsString {
     found.map_or_else(|| OsString::from(program), PathBuf::into_os_string)
 }
 
+/// The folder holding the database: `OCTOLOCO_DATA_DIR` when set and not
+/// empty (development runs against a seeded copy, see `pnpm dev:seed`), else
+/// the platform's app data folder.
+pub fn data_dir(default: PathBuf, over: Option<OsString>) -> PathBuf {
+    over.filter(|v| !v.is_empty())
+        .map_or(default, PathBuf::from)
+}
+
+/// Whether an on/off environment value is on: set, not empty and not "0".
+pub fn flag_on(v: Option<OsString>) -> bool {
+    v.is_some_and(|v| !v.is_empty() && v != "0")
+}
+
 /// What follows a leading `~/` or `~\` in `root`, if it starts that way.
 pub fn tilde_rest(root: &str) -> Option<&str> {
     root.strip_prefix("~/").or_else(|| root.strip_prefix("~\\"))

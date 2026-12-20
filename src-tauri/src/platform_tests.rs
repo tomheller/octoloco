@@ -204,3 +204,25 @@ fn hiding_the_window_changes_nothing_off_windows() {
     assert!(c.status().unwrap().success());
     assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
 }
+
+// --- development overrides ---
+
+#[test]
+fn the_data_dir_is_the_override_when_set_and_not_empty() {
+    let d = PathBuf::from("/home/u/.local/share/app");
+    assert_eq!(data_dir(d.clone(), None), d);
+    assert_eq!(data_dir(d.clone(), Some(os(""))), d);
+    assert_eq!(
+        data_dir(d, Some(os("/tmp/seed"))),
+        PathBuf::from("/tmp/seed")
+    );
+}
+
+#[test]
+fn a_flag_is_on_only_when_set_to_something_other_than_empty_or_zero() {
+    assert!(!flag_on(None));
+    assert!(!flag_on(Some(os(""))));
+    assert!(!flag_on(Some(os("0"))));
+    assert!(flag_on(Some(os("1"))));
+    assert!(flag_on(Some(os("true"))));
+}

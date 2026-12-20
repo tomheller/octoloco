@@ -2,6 +2,7 @@
 
 pub mod commands;
 pub mod db;
+pub mod dev_seed;
 pub mod events;
 pub mod gh;
 pub mod git;
@@ -166,7 +167,10 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         read_interval, run_interval,
     };
 
-    let dir = app.path().app_data_dir()?;
+    let dir = platform::data_dir(
+        app.path().app_data_dir()?,
+        std::env::var_os("OCTOLOCO_DATA_DIR"),
+    );
     std::fs::create_dir_all(&dir)?;
     let db_path = dir.join(db::DB_FILE_NAME);
     let db = match db::Db::open(&db_path) {
@@ -232,6 +236,12 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Arc::clone(&db));
     app.manage(commands::worktree::OpenCancels::default());
     app.manage(Arc::clone(&sched));
+    // `OCTOLOCO_NO_SYNC=1` leaves the interval driver off, so a seeded
+    // database is not mixed with live GitHub data (`pnpm dev:seed`).
+    if platform::flag_on(std::env::var_os("OCTOLOCO_NO_SYNC")) {
+        tracing::warn!("OCTOLOCO_NO_SYNC is set: background sync is off");
+        return Ok(());
+    }
     tauri::async_runtime::spawn(run_interval(
         sched,
         clock.0,
