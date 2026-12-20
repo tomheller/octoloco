@@ -33,3 +33,35 @@ jobs:
         run: node scripts/set-version.mjs --check
       - name: Gate
         run: scripts/gate.sh
+
+  # The Windows-only code (hidden console windows, .cmd resolution) is not
+  # compiled on Linux, so this job builds and tests the Rust and the frontend
+  # on Windows. Formatting is checked once, in the gate.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: windows
+      - run: pnpm install --frozen-lockfile
+      - name: Rust lint and tests
+        working-directory: src-tauri
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+      - name: Frontend checks and tests
+        run: |
+          pnpm run check
+          pnpm run test
