@@ -80,9 +80,10 @@ describe("rescanning folders", () => {
   });
 
   it("the note names what could have been missed", () => {
-    const base = { matched: 0, unmatched: 5, git_folders: 4, unreadable: 0, first_error: null, not_listed: [], other_remotes: [] };
+    const base = { matched: 0, unmatched: 5, git_folders: 4, unreadable: 0, first_error: null, not_listed: [], other_remotes: [], skipped_dirs: [] };
     expect(describeScan(base, "/code", 5)).toBe("Looked in /code and your clone folders: 4 git folders found, 0 of 5 repos matched.");
-    const t = describeScan({ ...base, unreadable: 2, first_error: "detected dubious ownership", not_listed: ["a/b"], other_remotes: ["https://git.example.com/x/y.git"] }, "/code", 5);
+    const t = describeScan({ ...base, unreadable: 2, first_error: "detected dubious ownership", not_listed: ["a/b"], other_remotes: ["https://git.example.com/x/y.git"], skipped_dirs: ["work", "tmp"] }, "/code", 5);
+    expect(t).toContain("Folders not entered (not the name of an enabled org): work, tmp.");
     expect(t).toContain("2 could not be read (git said: detected dubious ownership).");
     expect(t).toContain("On disk but not in this list: a/b. Is their org enabled?");
     expect(t).toContain("Remotes that are not GitHub: https://git.example.com/x/y.git.");

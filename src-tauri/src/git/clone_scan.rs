@@ -50,6 +50,9 @@ pub struct ScanReport {
     pub unreadable: usize,
     /// The first reason git gave for one of them (its first line).
     pub first_error: Option<String>,
+    /// Up to [`SKIPPED_EXAMPLES`] folder names in a code root that were not
+    /// entered because they are not an enabled org's folder.
+    pub skipped_dirs: Vec<String>,
     /// Up to [`EXAMPLES`] remotes that are not github.com ones, without credentials.
     pub other_remotes: Vec<String>,
 }
@@ -65,6 +68,9 @@ impl ScanReport {
         all
     }
 }
+
+/// How many skipped folder names a report carries.
+pub const SKIPPED_EXAMPLES: usize = 12;
 
 /// How many example remotes a report carries.
 pub const EXAMPLES: usize = 3;
@@ -263,7 +269,12 @@ fn find_clones(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 /// directly in `root` (`root/<repo>`) and in `root/<org>` for the given orgs
 /// (`root/<org>/<repo>`). Every other folder is left alone, so a large
 /// projects folder is not walked.
-fn find_org_clones(root: &Path, orgs: &[String], out: &mut Vec<PathBuf>) {
+fn find_org_clones(
+    root: &Path,
+    orgs: &[String],
+    out: &mut Vec<PathBuf>,
+    skipped: &mut Vec<String>,
+) {
     if is_clone(root) {
         out.push(root.to_path_buf());
         return;
@@ -286,6 +297,8 @@ fn find_org_clones(root: &Path, orgs: &[String], out: &mut Vec<PathBuf>) {
             out.push(d);
         } else if is_org {
             find_clones(&d, 1, out);
+        } else if skipped.len() < SKIPPED_EXAMPLES {
+            skipped.extend(d.file_name().and_then(|n| n.to_str()).map(str::to_string));
         }
     }
 }
@@ -305,19 +318,21 @@ pub fn scan_paths(
     extra_env: &[(OsString, OsString)],
 ) -> ScanReport {
     let mut clones = Vec::new();
+    let mut skipped = Vec::new();
     for (root, by_org) in roots
         .iter()
         .map(|r| (r, false))
         .chain(org_roots.iter().map(|r| (r, true)))
     {
-        let Ok(root) = root.canonicalize() else {
+        // Without Windows' `\\?\` prefix: git often refuses a `-C` path in that form.
+        let Ok(root) = root.canonicalize().map(crate::platform::plain_path) else {
             continue;
         };
         if !root.is_dir() {
             continue;
         }
         if by_org {
-            find_org_clones(&root, orgs, &mut clones);
+            find_org_clones(&root, orgs, &mut clones, &mut skipped);
         } else {
             find_clones(&root, 0, &mut clones);
         }
@@ -326,6 +341,7 @@ pub fn scan_paths(
     clones.dedup();
     let mut report = ScanReport {
         clones: clones.len(),
+        skipped_dirs: skipped,
         ..ScanReport::default()
     };
     for clone in clones {
@@ -333,7 +349,9 @@ pub fn scan_paths(
             Ok(out) => out,
             Err(why) => {
                 report.unreadable += 1;
-                report.first_error.get_or_insert(why);
+                report
+                    .first_error
+                    .get_or_insert_with(|| format!("{}: {why}", clone.display()));
                 continue;
             }
         };

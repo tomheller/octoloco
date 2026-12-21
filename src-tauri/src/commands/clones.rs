@@ -51,6 +51,8 @@ pub struct ScanSummary {
     pub not_listed: Vec<String>,
     /// Up to three remotes that are not github.com ones, without credentials.
     pub other_remotes: Vec<String>,
+    /// Folders in the code root that were not entered (not an enabled org's).
+    pub skipped_dirs: Vec<String>,
 }
 
 fn count(n: usize) -> Result<i32, ClonesError> {
@@ -98,6 +100,7 @@ pub fn scan_clones_with(
             first_error: r.first_error,
             not_listed,
             other_remotes: r.other_remotes,
+            skipped_dirs: r.skipped_dirs,
         })
     })
 }
@@ -124,6 +127,7 @@ pub fn set_repo_local_path_with(
     // one-root scan; require exactly that, so nested clones never count.
     let dir = Path::new(path)
         .canonicalize()
+        .map(crate::platform::plain_path)
         .map_err(|_| ClonesError::RemoteMismatch)?;
     let found = clone_scan::scan_roots(std::slice::from_ref(&dir), extra_env).found;
     let matches = found

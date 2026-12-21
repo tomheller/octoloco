@@ -917,6 +917,8 @@ export type ScanSummary_Deserialize = {
 	not_listed: string[],
 	/**  Up to three remotes that are not github.com ones, without credentials. */
 	other_remotes: string[],
+	/**  Folders in the code root that were not entered (not an enabled org's). */
+	skipped_dirs: string[],
 };
 
 /**  Outcome of a scan. Counts are `i32` on the wire (specta refuses 64-bit). */
@@ -938,6 +940,8 @@ export type ScanSummary_Serialize = {
 	not_listed: string[],
 	/**  Up to three remotes that are not github.com ones, without credentials. */
 	other_remotes: string[],
+	/**  Folders in the code root that were not entered (not an enabled org's). */
+	skipped_dirs: string[],
 };
 
 /**  One scope's sync status. */

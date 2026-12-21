@@ -291,3 +291,28 @@ fn w15_with_no_enabled_org_only_clones_directly_in_the_root_count() {
     })
     .unwrap();
 }
+
+#[test]
+fn w15_the_summary_names_the_folders_it_did_not_enter_and_the_unreadable_clone() {
+    let f = fx("skipped");
+    let code = f.dir.join("code");
+    git_repo(&code.join("acme/api"), "git@github.com:acme/api.git");
+    std::fs::create_dir_all(code.join("work/inner")).unwrap();
+    std::fs::create_dir_all(code.join("tmp")).unwrap();
+    std::fs::create_dir_all(code.join("stray")).unwrap();
+    std::fs::write(code.join("stray/.git"), "gitdir: /nowhere\n").unwrap();
+    f.db.write(|c| {
+        let r = clone_scan::scan_clone_roots_with(
+            c,
+            std::slice::from_ref(&code),
+            &["acme".into()],
+            &env(),
+        )?;
+        assert_eq!(r.skipped_dirs, ["tmp", "work"]);
+        assert_eq!(r.unreadable, 1);
+        let why = r.first_error.unwrap();
+        assert!(why.contains("stray"), "the message names the folder: {why}");
+        Ok(())
+    })
+    .unwrap();
+}
