@@ -14,6 +14,8 @@ const utc = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 // vitest runs from the repo root (where package.json lives).
 const ROOT = resolve(process.cwd());
 const SRC = join(ROOT, "src");
+/** A path relative to the repo root, with `/` on every platform. */
+const rel = (f: string) => relative(ROOT, f).replaceAll("\\", "/");
 
 const pill = () => screen.getByTestId("sync-pill");
 const setOnline = (v: boolean) => {
@@ -215,16 +217,16 @@ const definedTokens = new Set([...tokensCss.matchAll(/(--[\w-]+)\s*:/g)].map((m)
 
 describe("U3 clause 1 (#40): token-only styling (U20)", () => {
   it("finds styled source files to scan", () => {
-    expect(styled.map((f) => relative(ROOT, f))).toEqual(
+    expect(styled.map((f) => rel(f))).toEqual(
       expect.arrayContaining(["src/App.svelte", "src/lib/shell/TitleBar.svelte", "src/lib/shell/Sidebar.svelte", "src/app.css"]),
     );
   });
 
-  it.each(styled.map((f) => [relative(ROOT, f), f]))("%s has no hard-coded colours", (_rel, file) => {
+  it.each(styled.map((f) => [rel(f), f]))("%s has no hard-coded colours", (_rel, file) => {
     expect(findHardCodedColours(readFileSync(file, "utf8"))).toEqual([]);
   });
 
-  it.each(styled.map((f) => [relative(ROOT, f), f]))("%s only uses variables defined in design/tokens.css", (_rel, file) => {
+  it.each(styled.map((f) => [rel(f), f]))("%s only uses variables defined in design/tokens.css", (_rel, file) => {
     const used = [...readFileSync(file, "utf8").matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]);
     expect(used.filter((v) => !definedTokens.has(v))).toEqual([]);
   });
@@ -305,7 +307,7 @@ describe("U3 clause 1 (#40): token-only styling (U20)", () => {
     const importers = walk(SRC)
       .filter((f) => /\.(ts|svelte|css)$/.test(f) && !f.endsWith(".test.ts"))
       .filter((f) => /import\s+["'][^"']*design\/tokens\.css["']|@import[^;]*tokens\.css/.test(readFileSync(f, "utf8")));
-    expect(importers.map((f) => relative(ROOT, f))).toEqual(["src/main.ts"]);
+    expect(importers.map((f) => rel(f))).toEqual(["src/main.ts"]);
   });
 
   it("the pill's tone picks token classes, and the classes change with state", async () => {
