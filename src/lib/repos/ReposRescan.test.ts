@@ -5,6 +5,7 @@ import type { RepoInfo_Serialize } from "../bindings";
 import { mockApi } from "../shell/mockApi";
 import { cloneFailures } from "./failures";
 import Repos from "./Repos.svelte";
+import { describeScan } from "./scanNote";
 
 const repo = (id: number, name: string, local: string | null = null): RepoInfo_Serialize => ({
   repo_id: id, org: "acme", name, full_name: `acme/${name}`, default_branch: "main", is_archived: false,
@@ -75,7 +76,17 @@ describe("rescanning folders", () => {
     await idle();
     expect(screen.queryByTestId("repos-scan-note")).toBeNull();
     await fireEvent.click(screen.getByTestId("repos-rescan"));
-    await waitFor(() => expect(screen.getByTestId("repos-scan-note").textContent).toBe("Looked in /code and your clone folders: 1 of 2 repos found on disk."));
+    await waitFor(() => expect(screen.getByTestId("repos-scan-note").textContent).toContain("Looked in /code and your clone folders"));
+  });
+
+  it("the note names what could have been missed", () => {
+    const base = { matched: 0, unmatched: 5, git_folders: 4, unreadable: 0, first_error: null, not_listed: [], other_remotes: [] };
+    expect(describeScan(base, "/code", 5)).toBe("Looked in /code and your clone folders: 4 git folders found, 0 of 5 repos matched.");
+    const t = describeScan({ ...base, unreadable: 2, first_error: "detected dubious ownership", not_listed: ["a/b"], other_remotes: ["https://git.example.com/x/y.git"] }, "/code", 5);
+    expect(t).toContain("2 could not be read (git said: detected dubious ownership).");
+    expect(t).toContain("On disk but not in this list: a/b. Is their org enabled?");
+    expect(t).toContain("Remotes that are not GitHub: https://git.example.com/x/y.git.");
+    expect(describeScan(undefined, "/code", 5)).toBe("Looked in /code and your clone folders.");
   });
 
   it("a failing scan leaves the list as it was", async () => {

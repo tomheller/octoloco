@@ -40,6 +40,17 @@ pub struct ScanSummary {
     pub matched: i32,
     /// Repos with none.
     pub unmatched: i32,
+    /// Git folders found under the roots.
+    pub git_folders: i32,
+    /// Of those, how many git could not be asked for their remotes.
+    pub unreadable: i32,
+    /// The first reason git gave for one of them.
+    pub first_error: Option<String>,
+    /// Up to three `owner/name`s found on disk that are none of the app's repos
+    /// (their org may not be enabled, or its repos not fetched yet).
+    pub not_listed: Vec<String>,
+    /// Up to three remotes that are not github.com ones, without credentials.
+    pub other_remotes: Vec<String>,
 }
 
 fn count(n: usize) -> Result<i32, ClonesError> {
@@ -65,13 +76,25 @@ pub fn scan_clones_with(
             .iter()
             .filter(|n| report.found.contains_key(*n))
             .count();
-        Ok((matched, names.len() - matched))
+        let not_listed: Vec<String> = report
+            .found
+            .keys()
+            .filter(|k| !names.contains(*k))
+            .take(clone_scan::EXAMPLES)
+            .cloned()
+            .collect();
+        Ok((matched, names.len() - matched, report, not_listed))
     })
     .map_err(|e| ClonesError::from(&e))
-    .and_then(|(m, u)| {
+    .and_then(|(m, u, r, not_listed)| {
         Ok(ScanSummary {
             matched: count(m)?,
             unmatched: count(u)?,
+            git_folders: count(r.clones)?,
+            unreadable: count(r.unreadable)?,
+            first_error: r.first_error,
+            not_listed,
+            other_remotes: r.other_remotes,
         })
     })
 }

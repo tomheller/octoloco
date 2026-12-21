@@ -88,13 +88,10 @@ fn scan_clones_returns_matched_and_unmatched_counts() {
     })
     .unwrap();
     let got = scan_clones_with(&f.db, &env()).unwrap();
-    assert_eq!(
-        got,
-        ScanSummary {
-            matched: 2,
-            unmatched: 1
-        }
-    );
+    assert_eq!((got.matched, got.unmatched), (2, 1));
+    assert_eq!(got.git_folders, 3);
+    assert_eq!(got.not_listed, ["else/where"]);
+    assert_eq!(got.unreadable, 0);
     assert!(local_path(&f.db, 1).is_some());
     assert!(local_path(&f.db, 3).is_none());
 }
@@ -203,4 +200,41 @@ fn w15_a_deleted_clone_is_no_longer_shown_as_cloned_and_returns_when_restored() 
     git_repo(&code.join("acme/api"), "git@github.com:acme/api.git");
     scan(&f.db);
     assert!(local_path(&f.db, 1).is_some());
+}
+
+#[test]
+fn w15_the_summary_explains_a_scan_that_found_nothing() {
+    let f = fx("explain");
+    let code = f.dir.join("code");
+    // On disk but not one of the app's repos; a remote that is not GitHub; a broken clone.
+    git_repo(
+        &code.join("other/unlisted"),
+        "git@github.com:other/unlisted.git",
+    );
+    git_repo(
+        &code.join("acme/elsewhere"),
+        "https://me:secret@git.example.com/acme/elsewhere.git",
+    );
+    std::fs::create_dir_all(code.join("broken")).unwrap();
+    std::fs::write(code.join("broken/.git"), "gitdir: /nowhere\n").unwrap();
+    f.db.write(|c| {
+        c.execute(
+            "INSERT INTO clone_root (path) VALUES (?1)",
+            [code.to_str().unwrap()],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let got = scan_clones_with(&f.db, &env()).unwrap();
+    assert_eq!(got.matched, 0);
+    assert_eq!(got.git_folders, 3);
+    assert_eq!(got.unreadable, 1);
+    assert!(got.first_error.is_some());
+    assert_eq!(got.not_listed, ["other/unlisted"]);
+    assert_eq!(
+        got.other_remotes,
+        ["https://git.example.com/acme/elsewhere.git"]
+    );
+    let all = format!("{got:?}");
+    assert!(!all.contains("secret") && !all.contains("me:"), "{all}");
 }

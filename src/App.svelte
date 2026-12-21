@@ -12,7 +12,7 @@
   import Palette, { type PaletteAction } from "./lib/palette/Palette.svelte";
   import Manager from "./lib/worktree/Manager.svelte";
   import { WORKTREES_KEY, removeMessage, tauriWorktrees, type WorktreesApi } from "./lib/worktree/wiring";
-  import type { AccountInfo, WorktreeInfo_Serialize } from "./lib/bindings";
+  import type { AccountInfo, ScanSummary, WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
   import { planFor, type LaunchChoice, type OpenPlan } from "./lib/worktree/openFlow";
 import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/claude/review";
@@ -70,7 +70,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     /** list_worktrees and remove_worktree (U13); tests pass a double. */
     worktreesApi?: WorktreesApi;
     /** scan_clones (U7 clone step); tests pass a double. */
-    scanClones?: () => Promise<{ matched: number; unmatched: number }>;
+    scanClones?: () => Promise<{ matched: number; unmatched: number } & Partial<ScanSummary>>;
   } = $props();
 
   // Looks for new releases after start and daily, never during a sync.

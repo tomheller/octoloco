@@ -42,6 +42,31 @@ pub struct ScanReport {
     pub found: BTreeMap<String, Vec<PathBuf>>,
     /// `repo` rows whose `local_path` changed.
     pub updated: usize,
+    /// Clones whose remotes git could not be asked for.
+    pub unreadable: usize,
+    /// The first reason git gave for one of them (its first line).
+    pub first_error: Option<String>,
+    /// Up to [`EXAMPLES`] remotes that are not github.com ones, without credentials.
+    pub other_remotes: Vec<String>,
+}
+
+/// How many example remotes a report carries.
+pub const EXAMPLES: usize = 3;
+
+/// A remote URL for display: the account part (which may hold a token) is
+/// dropped, and the text is cut short.
+pub fn redact_url(url: &str) -> String {
+    let shown = if let Some((scheme, rest)) = url.split_once("://") {
+        let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+        let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        format!("{scheme}://{host}/{path}")
+    } else if let Some((userhost, path)) = url.split_once(':') {
+        let host = userhost.rsplit_once('@').map_or(userhost, |(_, h)| h);
+        format!("{host}:{path}")
+    } else {
+        url.to_string()
+    };
+    shown.chars().take(80).collect()
 }
 
 /// True for github.com, its SSH-over-443 host, and the host aliases people
@@ -116,8 +141,8 @@ pub fn parse_remote_v(output: &str) -> Vec<String> {
 /// (after the user's `url.<base>.insteadOf` rewrites) followed by the URLs as
 /// written in the repository's config (before any rewrite). A rewrite that
 /// swaps `github.com` for an SSH host alias hides the repo from the first
-/// list, not from the second. `None` when both fail.
-fn remote_v(dir: &Path, extra_env: &[(OsString, OsString)]) -> Option<String> {
+/// list, not from the second. `Err` with git's first message line when both fail.
+fn remote_v(dir: &Path, extra_env: &[(OsString, OsString)]) -> Result<String, String> {
     let shown = git_out(dir, &["remote", "-v"], extra_env);
     let raw = git_out(
         dir,
@@ -125,8 +150,9 @@ fn remote_v(dir: &Path, extra_env: &[(OsString, OsString)]) -> Option<String> {
         extra_env,
     );
     match (shown, raw) {
-        (None, None) => None,
-        (a, b) => Some(format!(
+        // `config --get-regexp` fails (exit 1) when there is no remote at all.
+        (Err(why), Err(_)) => Err(why),
+        (a, b) => Ok(format!(
             "{}\n{}",
             a.unwrap_or_default(),
             b.unwrap_or_default()
@@ -135,7 +161,11 @@ fn remote_v(dir: &Path, extra_env: &[(OsString, OsString)]) -> Option<String> {
 }
 
 /// `git -C dir <args>` stdout, or `None` if git fails or prints non-UTF-8.
-fn git_out(dir: &Path, args: &[&str], extra_env: &[(OsString, OsString)]) -> Option<String> {
+fn git_out(
+    dir: &Path,
+    args: &[&str],
+    extra_env: &[(OsString, OsString)],
+) -> Result<String, String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir).args(args);
     for k in SCRUBBED_ENV {
@@ -145,9 +175,15 @@ fn git_out(dir: &Path, args: &[&str], extra_env: &[(OsString, OsString)]) -> Opt
     cmd.envs(crate::platform::tool_path().map(|p| ("PATH", p)));
     cmd.envs(extra_env.iter().map(|(k, v)| (k, v)));
     crate::platform::hide_window(&mut cmd);
-    let out = cmd.output().ok()?;
-    out.status.success().then_some(())?;
-    String::from_utf8(out.stdout).ok()
+    let out = cmd
+        .output()
+        .map_err(|e| format!("git did not start: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let line = err.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+        return Err(line.trim().chars().take(160).collect());
+    }
+    String::from_utf8(out.stdout).map_err(|_| "git printed text that is not UTF-8".to_string())
 }
 
 fn is_clone(dir: &Path) -> bool {
@@ -196,10 +232,25 @@ pub fn scan_roots(roots: &[PathBuf], extra_env: &[(OsString, OsString)]) -> Scan
         ..ScanReport::default()
     };
     for clone in clones {
-        let Some(out) = remote_v(&clone, extra_env) else {
-            continue;
+        let out = match remote_v(&clone, extra_env) {
+            Ok(out) => out,
+            Err(why) => {
+                report.unreadable += 1;
+                report.first_error.get_or_insert(why);
+                continue;
+            }
         };
-        for full_name in parse_remote_v(&out) {
+        let names = parse_remote_v(&out);
+        if names.is_empty() && report.other_remotes.len() < EXAMPLES {
+            let url = out
+                .lines()
+                .filter_map(|l| l.split_whitespace().nth(1))
+                .next();
+            if let Some(u) = url {
+                report.other_remotes.push(redact_url(u));
+            }
+        }
+        for full_name in names {
             report
                 .found
                 .entry(full_name)

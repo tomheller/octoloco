@@ -100,7 +100,7 @@ export const commands = {
 	 *  Scans the clone roots and the code root, off the main thread: it runs
 	 *  `git remote -v` in every clone it finds.
 	 */
-	scanClones: (options?: InvokeOptions) => __TAURI_INVOKE<ScanSummary>("scan_clones", undefined, options),
+	scanClones: (options?: InvokeOptions) => __TAURI_INVOKE<ScanSummary_Serialize>("scan_clones", undefined, options),
 	setRepoLocalPath: (repoId: number, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_local_path", { repoId, path }, options),
 	trayPopoverView: (options?: InvokeOptions) => __TAURI_INVOKE<TrayPopoverView_Serialize>("tray_popover_view", undefined, options),
 	listWorkspaces: (options?: InvokeOptions) => __TAURI_INVOKE<Workspace[]>("list_workspaces", undefined, options),
@@ -896,11 +896,48 @@ export type SavedFilterRow = {
 };
 
 /**  Outcome of a scan. Counts are `i32` on the wire (specta refuses 64-bit). */
-export type ScanSummary = {
+export type ScanSummary = ScanSummary_Serialize | ScanSummary_Deserialize;
+
+/**  Outcome of a scan. Counts are `i32` on the wire (specta refuses 64-bit). */
+export type ScanSummary_Deserialize = {
 	/**  Repos with at least one clone under the stored roots. */
 	matched: number,
 	/**  Repos with none. */
 	unmatched: number,
+	/**  Git folders found under the roots. */
+	git_folders: number,
+	/**  Of those, how many git could not be asked for their remotes. */
+	unreadable: number,
+	/**  The first reason git gave for one of them. */
+	first_error?: string | null,
+	/**
+	 *  Up to three `owner/name`s found on disk that are none of the app's repos
+	 *  (their org may not be enabled, or its repos not fetched yet).
+	 */
+	not_listed: string[],
+	/**  Up to three remotes that are not github.com ones, without credentials. */
+	other_remotes: string[],
+};
+
+/**  Outcome of a scan. Counts are `i32` on the wire (specta refuses 64-bit). */
+export type ScanSummary_Serialize = {
+	/**  Repos with at least one clone under the stored roots. */
+	matched: number,
+	/**  Repos with none. */
+	unmatched: number,
+	/**  Git folders found under the roots. */
+	git_folders: number,
+	/**  Of those, how many git could not be asked for their remotes. */
+	unreadable: number,
+	/**  The first reason git gave for one of them. */
+	first_error: string | null,
+	/**
+	 *  Up to three `owner/name`s found on disk that are none of the app's repos
+	 *  (their org may not be enabled, or its repos not fetched yet).
+	 */
+	not_listed: string[],
+	/**  Up to three remotes that are not github.com ones, without credentials. */
+	other_remotes: string[],
 };
 
 /**  One scope's sync status. */

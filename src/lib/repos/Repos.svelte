@@ -7,6 +7,8 @@
   import type { Api } from "../api";
   import type { RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize } from "../bindings";
   import Icon from "../shell/Icon.svelte";
+  import { describeScan } from "./scanNote";
+  import type { ScanSummary } from "../bindings";
   import { batchAdvice, clearFailure, cloneFailures, isFailure, MESSAGES, recordFailure, httpsMightHelp, stopsBatch } from "./failures";
 
   let {
@@ -21,7 +23,7 @@
     /** Opens the org picker; the empty state offers it when given. */
     onPickOrgs?: () => void;
     /** Looks for clones already on disk (and forgets deleted ones); the list reloads after it. */
-    rescan?: () => Promise<unknown>;
+    rescan?: () => Promise<Partial<ScanSummary> | unknown>;
   } = $props();
 
   type Row = RepoInfo_Serialize;
@@ -90,10 +92,7 @@
     try {
       const res = await rescan();
       await load();
-      if (explain) {
-        const n = (res as { matched?: number } | undefined)?.matched;
-        scanNote = `Looked in ${codeRoot || "the code folder"} and your clone folders${typeof n === "number" ? `: ${n} of ${total} repos found on disk` : ""}.`;
-      }
+      if (explain) scanNote = describeScan(res as Partial<ScanSummary> | undefined, codeRoot || "the code folder", total);
     } catch {
       /* the list from before stays */
     } finally {
