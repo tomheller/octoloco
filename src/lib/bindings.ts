@@ -96,6 +96,10 @@ export const commands = {
 	getQuietHours: (options?: InvokeOptions) => __TAURI_INVOKE<QuietHours | null>("get_quiet_hours", undefined, options),
 	/**  Stores the quiet window; `null` clears it. */
 	setQuietHours: (quietHours: QuietHours | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_quiet_hours", { quietHours }, options),
+	/**
+	 *  Scans the clone roots and the code root, off the main thread: it runs
+	 *  `git remote -v` in every clone it finds.
+	 */
 	scanClones: (options?: InvokeOptions) => __TAURI_INVOKE<ScanSummary>("scan_clones", undefined, options),
 	setRepoLocalPath: (repoId: number, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_repo_local_path", { repoId, path }, options),
 	trayPopoverView: (options?: InvokeOptions) => __TAURI_INVOKE<TrayPopoverView_Serialize>("tray_popover_view", undefined, options),

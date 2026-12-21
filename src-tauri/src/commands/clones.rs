@@ -50,8 +50,12 @@ pub fn scan_clones_with(
     db: &Db,
     extra_env: &[(OsString, OsString)],
 ) -> Result<ScanSummary, ClonesError> {
+    // The code root is scanned too, so clones already sitting at
+    // `<root>/<org>/<repo>` are recognised without being added as a clone root.
+    let code = crate::commands::repos::code_root(db).ok();
+    let extra: Vec<std::path::PathBuf> = code.into_iter().collect();
     db.write(|c| {
-        let report = clone_scan::scan_clone_roots_env(c, extra_env)?;
+        let report = clone_scan::scan_clone_roots_with(c, &extra, extra_env)?;
         let mut st = c.prepare("SELECT full_name FROM repo")?;
         let names = st
             .query_map([], |r| r.get::<_, String>(0))?
@@ -113,10 +117,15 @@ pub fn set_repo_local_path_with(
     .map_err(|e| ClonesError::from(&e))
 }
 
+/// Scans the clone roots and the code root, off the main thread: it runs
+/// `git remote -v` in every clone it finds.
 #[tauri::command]
 #[specta::specta]
-pub fn scan_clones(db: State<'_, Arc<Db>>) -> Result<ScanSummary, ClonesError> {
-    scan_clones_with(&db, &[])
+pub async fn scan_clones(db: State<'_, Arc<Db>>) -> Result<ScanSummary, ClonesError> {
+    let db = Arc::clone(&db);
+    tauri::async_runtime::spawn_blocking(move || scan_clones_with(&db, &[]))
+        .await
+        .map_err(|_| ClonesError::Database)?
 }
 
 #[tauri::command]

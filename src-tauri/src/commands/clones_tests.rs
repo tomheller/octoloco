@@ -157,3 +157,50 @@ fn clone_commands_are_exported_in_bindings() {
         assert!(committed.contains(name), "{name} missing");
     }
 }
+
+// --- W15: clones already on disk are found, and vanished ones forgotten ---
+
+#[test]
+fn w15_a_clone_in_the_code_root_is_found_without_being_a_clone_root() {
+    let f = fx("code-root");
+    let code = f.dir.join("code");
+    git_repo(&code.join("acme/api"), "git@github.com:acme/api.git");
+    git_repo(&code.join("acme/web"), "https://github.com/Acme/Web.git");
+    assert_eq!(local_path(&f.db, 1), None);
+    f.db.write(|c| {
+        let r = clone_scan::scan_clone_roots_with(c, std::slice::from_ref(&code), &env())?;
+        assert_eq!(r.updated, 2);
+        Ok(())
+    })
+    .unwrap();
+    let want = code.join("acme/api").canonicalize().unwrap();
+    assert_eq!(local_path(&f.db, 1).as_deref(), want.to_str());
+    assert!(local_path(&f.db, 2).is_some());
+    assert_eq!(
+        local_path(&f.db, 3),
+        None,
+        "a repo with no folder stays uncloned"
+    );
+}
+
+#[test]
+fn w15_a_deleted_clone_is_no_longer_shown_as_cloned_and_returns_when_restored() {
+    let f = fx("vanish");
+    let code = f.dir.join("code");
+    git_repo(&code.join("acme/api"), "git@github.com:acme/api.git");
+    let scan = |db: &Db| {
+        db.write(|c| {
+            clone_scan::scan_clone_roots_with(c, std::slice::from_ref(&code), &env())?;
+            Ok(())
+        })
+        .unwrap();
+    };
+    scan(&f.db);
+    assert!(local_path(&f.db, 1).is_some());
+    std::fs::remove_dir_all(code.join("acme/api")).unwrap();
+    scan(&f.db);
+    assert_eq!(local_path(&f.db, 1), None);
+    git_repo(&code.join("acme/api"), "git@github.com:acme/api.git");
+    scan(&f.db);
+    assert!(local_path(&f.db, 1).is_some());
+}

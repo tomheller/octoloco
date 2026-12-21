@@ -13,12 +13,15 @@
     api,
     onchange = () => {},
     onPickOrgs = undefined,
+    rescan = undefined,
   }: {
     api: Pick<Api, "listRepos" | "cloneRepo" | "cancelCloneRepo" | "onRepoClone">;
     /** Called after a repo's clone state changed (the inbox re-reads its local paths). */
     onchange?: () => void;
     /** Opens the org picker; the empty state offers it when given. */
     onPickOrgs?: () => void;
+    /** Looks for clones already on disk (and forgets deleted ones); the list reloads after it. */
+    rescan?: () => Promise<unknown>;
   } = $props();
 
   type Row = RepoInfo_Serialize;
@@ -69,8 +72,29 @@
     } else failed = true;
   }
 
+  let scanning = $state(false);
+  let lastScan = 0;
+  /** Matches the folders on disk to the repos, then re-reads the list. Quiet: a failed scan leaves the list as it was. */
+  async function sync(force = false) {
+    if (!rescan || scanning) return;
+    if (!force && Date.now() - lastScan < 30_000) return;
+    scanning = true;
+    lastScan = Date.now();
+    try {
+      await rescan();
+      await load();
+    } catch {
+      /* the list from before stays */
+    } finally {
+      scanning = false;
+    }
+  }
+
   onMount(() => {
-    void load();
+    void load().then(() => sync(true));
+    // Cloning, moving or deleting a folder outside the app shows up on return.
+    const onFocus = () => void sync();
+    window.addEventListener("focus", onFocus);
     let un: (() => void) | undefined;
     let gone = false;
     void api.onRepoClone((p: RepoCloneProgress_Deserialize) => {
@@ -78,6 +102,7 @@
     }).then((u) => (gone ? u() : (un = u)));
     return () => {
       gone = true;
+      window.removeEventListener("focus", onFocus);
       un?.();
     };
   });
@@ -162,6 +187,9 @@
         <button type="button" class="link" onclick={() => setAll(true)} disabled={collapsed.length === 0}>Expand all</button>
         <button type="button" class="link" onclick={() => setAll(false)} disabled={orgs.every(([o]) => collapsed.includes(o))}>Collapse all</button>
       </span>
+    {/if}
+    {#if rescan}
+      <button type="button" class="link" data-testid="repos-rescan" disabled={scanning} onclick={() => sync(true)}>{scanning ? "Scanning…" : "Rescan folders"}</button>
     {/if}
     <input class="filter" type="search" placeholder="Filter repos" aria-label="Filter repos" bind:value={filter} />
   </div>

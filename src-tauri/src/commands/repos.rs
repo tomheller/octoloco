@@ -105,7 +105,7 @@ pub struct RepoCloneProgress {
     pub line: Option<String>,
 }
 
-fn code_root(db: &Db) -> Result<PathBuf, RepoCommandError> {
+pub(crate) fn code_root(db: &Db) -> Result<PathBuf, RepoCommandError> {
     let root = db.read(|c| Ok(settings::load(c)?.worktree_root))?;
     let home = crate::platform::home_dir();
     expand_root(&root, home.as_deref()).map_err(|_| RepoCommandError::InvalidRoot)

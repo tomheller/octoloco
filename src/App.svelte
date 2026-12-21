@@ -690,7 +690,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   {:else if view === "settings"}
     <Settings {api} {gh} {ghPhase} {formatTime} {updater} />
   {:else if view === "repos"}
-    <Repos {api} onPickOrgs={() => (view = "orgs")} />
+    <Repos {api} onPickOrgs={() => (view = "orgs")} rescan={() => scanClones()} />
   {:else if view === "worktrees"}
     <Manager {worktrees} root={codeRoot} isClean={async () => true} onremove={removeWorktreeByPath} onlaunch={(path, target) => void launchWorktree(path, target)} />
   {:else if view === "orgs"}

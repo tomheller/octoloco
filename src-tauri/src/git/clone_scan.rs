@@ -218,14 +218,49 @@ pub fn scan_clone_roots(conn: &Connection) -> DbResult<ScanReport> {
     scan_clone_roots_env(conn, &[])
 }
 
+/// Clears `repo.local_path` where the folder is gone (deleted or moved
+/// away), so a repo is not shown as cloned when it is not. Returns how many
+/// rows were cleared. A folder that comes back is found again by the next
+/// scan.
+pub fn forget_missing(conn: &Connection) -> DbResult<usize> {
+    let rows: Vec<(i64, String)> = conn
+        .prepare(
+            "SELECT id, local_path FROM repo WHERE local_path IS NOT NULL AND local_path <> ''",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut cleared = 0;
+    for (id, path) in rows {
+        if !Path::new(&path).join(".git").exists() {
+            cleared += conn.execute("UPDATE repo SET local_path = NULL WHERE id = ?1", [id])?;
+        }
+    }
+    Ok(cleared)
+}
+
 /// [`scan_clone_roots`] with extra variables for every `git` child.
 pub fn scan_clone_roots_env(
     conn: &Connection,
     extra_env: &[(OsString, OsString)],
 ) -> DbResult<ScanReport> {
-    let roots = clone_roots(conn)?;
+    scan_clone_roots_with(conn, &[], extra_env)
+}
+
+/// [`scan_clone_roots_env`] that also scans `extra_roots` (the code root the
+/// app clones into), then forgets clones whose folder is gone.
+pub fn scan_clone_roots_with(
+    conn: &Connection,
+    extra_roots: &[PathBuf],
+    extra_env: &[(OsString, OsString)],
+) -> DbResult<ScanReport> {
+    let mut roots = clone_roots(conn)?;
+    for r in extra_roots {
+        if !roots.contains(r) {
+            roots.push(r.clone());
+        }
+    }
     let mut report = scan_roots(&roots, extra_env);
-    report.updated = apply_matches(conn, &report.found)?;
+    report.updated = apply_matches(conn, &report.found)? + forget_missing(conn)?;
     Ok(report)
 }
 

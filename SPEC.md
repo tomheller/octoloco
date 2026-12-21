@@ -100,6 +100,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - W12 [approved, must] The Repos view lists every repo of the enabled orgs, cloned or not, with Clone and Clone all per org. | gate: src/lib/repos/Repos.test.ts | serves: W11
 - W13 [approved, must] A failed clone says why (credentials, not found, network, disk), is remembered across views, and can be retried one by one, all at once, or over HTTPS (SSH is tried first); Clone all stops on a failure every repo would share; a clone is made in a `.octoloco-partial` sibling and renamed, so the real path is never half-made, and leftovers are removed at start. | gate: src-tauri/src/git/clone.rs | serves: W11
 - W14 [approved, aim] Each org in the Repos view folds away to its header (with its cloned count and Clone all) and stays folded between visits; Expand all and Collapse all handle many orgs at once, and a filter shows every match even in a folded org. | gate: src/lib/repos/ReposCollapse.test.ts | serves: W11
+- W15 [approved, must] The Repos view matches the folders on disk to its repos when it opens, when the window is focused again (at most every 30 seconds) and on a Rescan folders click: a clone already at `<root>/<org>/<repo>` or under a clone root shows as cloned, and a repo whose folder is gone stops showing as cloned; a failed scan leaves the list as it was. | gate: src/lib/repos/ReposRescan.test.ts | serves: W3
 
 ## U · UI
 - U1 [approved, must] Inbox view with Needs me, Pinned, Waiting and Done sections, reason chips and keyboard navigation. | gate: review
