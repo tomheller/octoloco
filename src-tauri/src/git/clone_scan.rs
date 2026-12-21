@@ -275,10 +275,8 @@ fn find_org_clones(
     out: &mut Vec<PathBuf>,
     skipped: &mut Vec<String>,
 ) {
-    if is_clone(root) {
-        out.push(root.to_path_buf());
-        return;
-    }
+    // The code root is a folder of clones even if it has a `.git` of its own
+    // (a stray one, or a repo that holds the projects): never stop at it.
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };

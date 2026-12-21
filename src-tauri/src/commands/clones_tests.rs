@@ -316,3 +316,26 @@ fn w15_the_summary_names_the_folders_it_did_not_enter_and_the_unreadable_clone()
     })
     .unwrap();
 }
+
+#[test]
+fn w15_a_code_root_that_has_its_own_dot_git_is_still_searched() {
+    let f = fx("root-dotgit");
+    let code = f.dir.join("code");
+    git_repo(&code.join("acme/api"), "git@github.com:acme/api.git");
+    // The root itself carries a `.git` that is no repository.
+    std::fs::write(code.join(".git"), "gitdir: /nowhere\n").unwrap();
+    f.db.write(|c| {
+        let r = clone_scan::scan_clone_roots_with(
+            c,
+            std::slice::from_ref(&code),
+            &["acme".into()],
+            &env(),
+        )?;
+        assert_eq!(r.clones, 1, "the root is not counted as a clone");
+        assert_eq!(r.unreadable, 0);
+        assert_eq!(r.found.keys().collect::<Vec<_>>(), ["acme/api"]);
+        Ok(())
+    })
+    .unwrap();
+    assert!(local_path(&f.db, 1).is_some());
+}
