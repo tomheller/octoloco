@@ -139,6 +139,8 @@ fn template_is_a_read_only_paginated_query() {
     assert!(t.contains("hasnextpage"));
     assert!(SEARCH_QUERY.contains("... on Team { slug organization { login } }"));
     assert!(SEARCH_QUERY.contains("labels(first: 50)"));
+    // The branches a PR comes from and goes to are part of what discovery reads.
+    assert!(SEARCH_QUERY.contains("headRefName baseRefName"));
 }
 
 #[test]
@@ -375,6 +377,8 @@ fn parses_recorded_page_into_typed_prs() {
             url: "https://github.com/example-org/widgets/pull/12".into(),
             state: PrState::Open,
             is_draft: false,
+            head_ref: Some("retry-sync".into()),
+            base_ref: Some("main".into()),
             author: Some("octocat".into()),
             created_at: "2026-11-01T09:00:00Z".into(),
             updated_at: "2026-11-10T12:00:00Z".into(),
@@ -819,4 +823,14 @@ fn every_recorded_pr_node_has_realistic_node_ids_and_parses() {
         }
     }
     assert_eq!(prs, 4, "four recorded PR nodes across the fixtures");
+}
+
+#[test]
+fn a_prs_branches_are_parsed_and_a_deleted_fork_has_none() {
+    let page = parse_page(&fixture("search_involves_1.json")).unwrap();
+    assert_eq!(page.prs[0].head_ref.as_deref(), Some("retry-sync"));
+    assert_eq!(page.prs[0].base_ref.as_deref(), Some("main"));
+    // A null head branch (its fork is gone) parses; the base is still known.
+    assert_eq!(page.prs[1].head_ref, None);
+    assert_eq!(page.prs[1].base_ref.as_deref(), Some("main"));
 }

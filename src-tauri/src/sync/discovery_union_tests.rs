@@ -51,6 +51,8 @@ fn dpr(n: u64, author: &str, reviewers: Vec<Reviewer>, labels: &[&str]) -> Disco
         url: format!("https://github.com/{ORG}/widgets/pull/{n}"),
         state: PrState::Open,
         is_draft: false,
+        head_ref: None,
+        base_ref: None,
         author: Some(author.into()),
         created_at: "2026-01-01T00:00:00Z".into(),
         updated_at: "2026-01-02T00:00:00Z".into(),
@@ -443,4 +445,19 @@ fn wrong_search_cursor_fails_the_org() {
         Err(OrgSyncError::Gh(GhError::Parse(_)))
     ));
     assert!(stored_numbers(&t.db).is_empty());
+}
+
+#[test]
+fn a_prs_branches_reach_the_row_that_is_stored() {
+    let mut p = dpr(1, "alice", vec![], &[]);
+    p.head_ref = Some("feature/retry".into());
+    p.base_ref = Some("main".into());
+    let d = OrgDiscovery {
+        involves: vec![p],
+        review_requested: vec![],
+        author: vec![],
+    };
+    let batch = to_batch(&d).unwrap();
+    assert_eq!(batch.prs[0].head_ref.as_deref(), Some("feature/retry"));
+    assert_eq!(batch.prs[0].base_ref.as_deref(), Some("main"));
 }

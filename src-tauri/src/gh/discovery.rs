@@ -19,7 +19,7 @@ pub const SEARCH_QUERY: &str = "query($q: String!, $after: String) { \
 search(type: ISSUE, first: 50, query: $q, after: $after) { \
 pageInfo { hasNextPage endCursor } \
 nodes { ... on PullRequest { \
-id number title url state isDraft createdAt updatedAt \
+id number title url state isDraft headRefName baseRefName createdAt updatedAt \
 author { login } \
 repository { id name owner { login } } \
 labels(first: 50) { nodes { name color } } \
@@ -163,6 +163,10 @@ pub struct DiscoveredPr {
     pub url: String,
     pub state: PrState,
     pub is_draft: bool,
+    /// The branch the PR comes from; `None` when its fork was deleted.
+    pub head_ref: Option<String>,
+    /// The branch the PR merges into.
+    pub base_ref: Option<String>,
     /// `None` when the author account was deleted (GitHub's "ghost").
     pub author: Option<String>,
     pub created_at: String,
@@ -248,6 +252,10 @@ struct WirePr {
     url: String,
     state: PrState,
     is_draft: bool,
+    #[serde(default)]
+    head_ref_name: Option<String>,
+    #[serde(default)]
+    base_ref_name: Option<String>,
     created_at: String,
     updated_at: String,
     author: Option<Login>,
@@ -283,6 +291,8 @@ impl From<WirePr> for DiscoveredPr {
             url: w.url,
             state: w.state,
             is_draft: w.is_draft,
+            head_ref: w.head_ref_name,
+            base_ref: w.base_ref_name,
             author: w.author.map(|a| a.login),
             created_at: w.created_at,
             updated_at: w.updated_at,
