@@ -147,8 +147,11 @@ fn w1_creates_the_pr_worktree_under_the_root_and_leaves_the_main_tree_alone() {
     let before = main_state(&f.clone);
     let wt = create(&f, "octo/repo/pr-7").unwrap();
 
-    assert_eq!(wt, f.root.canonicalize().unwrap().join("octo/repo/pr-7"));
-    assert!(wt.starts_with(f.root.canonicalize().unwrap()));
+    assert_eq!(
+        wt,
+        crate::platform::plain_path(f.root.canonicalize().unwrap()).join("octo/repo/pr-7")
+    );
+    assert!(wt.starts_with(crate::platform::plain_path(f.root.canonicalize().unwrap())));
     assert_eq!(sh(&wt, &["rev-parse", "HEAD"]), f.pr_sha);
     assert_eq!(
         std::fs::read_to_string(wt.join("pr.txt")).unwrap(),
@@ -425,6 +428,6 @@ fn w1_symlinked_parent_creates_nothing_outside_the_root() {
 
     // A normal owner/repo path under the root still works.
     let wt = create(&f, "octo/repo").unwrap();
-    assert!(wt.starts_with(f.root.canonicalize().unwrap()));
+    assert!(wt.starts_with(crate::platform::plain_path(f.root.canonicalize().unwrap())));
     assert!(wt.join("pr.txt").exists());
 }
