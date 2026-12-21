@@ -74,15 +74,26 @@
 
   let scanning = $state(false);
   let lastScan = 0;
+  /** What the last manual scan covered, so a miss can be traced to the folder it looked in. */
+  let scanNote = $state<string | null>(null);
+  /** The code root the app clones into and looks in, read off a repo's clone target. */
+  const codeRoot = $derived.by(() => {
+    const r = repos?.[0];
+    return r ? r.clone_target.slice(0, Math.max(0, r.clone_target.length - r.org.length - r.name.length - 2)) : "";
+  });
   /** Matches the folders on disk to the repos, then re-reads the list. Quiet: a failed scan leaves the list as it was. */
-  async function sync(force = false) {
+  async function sync(force = false, explain = false) {
     if (!rescan || scanning) return;
     if (!force && Date.now() - lastScan < 30_000) return;
     scanning = true;
     lastScan = Date.now();
     try {
-      await rescan();
+      const res = await rescan();
       await load();
+      if (explain) {
+        const n = (res as { matched?: number } | undefined)?.matched;
+        scanNote = `Looked in ${codeRoot || "the code folder"} and your clone folders${typeof n === "number" ? `: ${n} of ${total} repos found on disk` : ""}.`;
+      }
     } catch {
       /* the list from before stays */
     } finally {
@@ -189,7 +200,7 @@
       </span>
     {/if}
     {#if rescan}
-      <button type="button" class="link" data-testid="repos-rescan" disabled={scanning} onclick={() => sync(true)}>{scanning ? "Scanning…" : "Rescan folders"}</button>
+      <button type="button" class="link" data-testid="repos-rescan" disabled={scanning} onclick={() => sync(true, true)}>{scanning ? "Scanning…" : "Rescan folders"}</button>
     {/if}
     <input class="filter" type="search" placeholder="Filter repos" aria-label="Filter repos" bind:value={filter} />
   </div>
@@ -206,6 +217,9 @@
       {#if onPickOrgs}<button type="button" class="primary" onclick={() => onPickOrgs()}>Choose orgs</button>{/if}
     </div>
   {:else}
+    {#if scanNote}
+      <p class="muted" data-testid="repos-scan-note">{scanNote}</p>
+    {/if}
     {#if batchStopped}
       <p class="stop" role="alert" data-testid="batch-stopped">{batchStopped}</p>
     {/if}

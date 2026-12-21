@@ -67,6 +67,17 @@ describe("rescanning folders", () => {
     }
   });
 
+  it("a manual scan says where it looked and how many repos it found", async () => {
+    const api = mockApi();
+    api.repos = [repo(1, "api"), repo(2, "web")];
+    const rescan = vi.fn(async () => ({ matched: 1, unmatched: 1 }));
+    render(Repos, { api, rescan });
+    await idle();
+    expect(screen.queryByTestId("repos-scan-note")).toBeNull();
+    await fireEvent.click(screen.getByTestId("repos-rescan"));
+    await waitFor(() => expect(screen.getByTestId("repos-scan-note").textContent).toBe("Looked in /code and your clone folders: 1 of 2 repos found on disk."));
+  });
+
   it("a failing scan leaves the list as it was", async () => {
     const api = mockApi();
     api.repos = [repo(1, "api", "/code/acme/api")];

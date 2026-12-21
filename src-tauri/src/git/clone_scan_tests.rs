@@ -285,3 +285,55 @@ fn w3_no_roots_is_an_empty_scan() {
     );
     assert_eq!(clone_roots(&c).unwrap(), Vec::<PathBuf>::new());
 }
+
+// --- W3: a clone is found when a git config rewrite hides github.com, and by its key alias host ---
+
+#[test]
+fn w3_ssh_host_aliases_are_read_as_github() {
+    for url in [
+        "git@github-work:acme/widget.git",
+        "git@github_work:acme/widget.git",
+        "git@github.com-work:acme/widget.git",
+        "ssh://git@ssh.github.com:443/acme/widget.git",
+    ] {
+        assert_eq!(
+            parse_remote_url(url).as_deref(),
+            Some("acme/widget"),
+            "{url}"
+        );
+    }
+    for url in [
+        "git@githubby.example:acme/widget.git",
+        "git@mygithub.com:acme/widget.git",
+        "git@github.example.com:acme/widget.git",
+    ] {
+        assert_eq!(parse_remote_url(url), None, "{url}");
+    }
+}
+
+#[test]
+fn w3_an_insteadof_rewrite_to_a_host_alias_does_not_hide_the_clone() {
+    let t = tmp("rewrite");
+    let root = t.0.join("code");
+    // The config says github.com; the user's rewrite makes `git remote -v`
+    // print an alias that names another key.
+    let dir = repo(
+        &root.join("acme/widget"),
+        &[("origin", "git@github.com:acme/widget.git")],
+    );
+    git(
+        &dir,
+        &[
+            "config",
+            "url.git@my-key-host:.insteadOf",
+            "git@github.com:",
+        ],
+    );
+    let shown = remote_v(&dir, &env()).unwrap();
+    assert!(shown.contains("git@my-key-host:acme/widget.git"), "{shown}");
+    let c = db_with_repos();
+    add_root(&c, &root);
+    let report = scan_clone_roots_env(&c, &env()).unwrap();
+    assert_eq!(report.found.keys().collect::<Vec<_>>(), ["acme/widget"]);
+    assert_eq!(report.found["acme/widget"], [dir]);
+}

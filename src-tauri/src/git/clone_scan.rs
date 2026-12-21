@@ -44,6 +44,19 @@ pub struct ScanReport {
     pub updated: usize,
 }
 
+/// True for github.com, its SSH-over-443 host, and the host aliases people
+/// put in `~/.ssh/config` to pick a key per account (`github-work`,
+/// `github_work`, `github.com-work`). A match is only used when `owner/name`
+/// is a repo the app already lists, so a loose host rule cannot invent one.
+fn github_host(host: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    h == "github.com"
+        || h == "ssh.github.com"
+        || h.starts_with("github.com-")
+        || h.starts_with("github-")
+        || h.starts_with("github_")
+}
+
 /// Extracts `owner/name` from a github.com remote URL in any of the forms
 /// git accepts: `https://github.com/o/r(.git)`, `git@github.com:o/r.git`,
 /// `ssh://git@github.com[:22]/o/r.git`, `git://github.com/o/r.git`. The
@@ -52,7 +65,7 @@ pub struct ScanReport {
 pub fn parse_remote_url(url: &str) -> Option<String> {
     let rest = if let Some(r) = url.strip_prefix("git@") {
         let (host, path) = r.split_once(':')?;
-        host.eq_ignore_ascii_case("github.com").then_some(path)?
+        github_host(host).then_some(path)?
     } else {
         let (scheme, r) = url.split_once("://")?;
         if !["https", "http", "ssh", "git"].contains(&scheme.to_ascii_lowercase().as_str()) {
@@ -61,7 +74,7 @@ pub fn parse_remote_url(url: &str) -> Option<String> {
         let (authority, path) = r.split_once('/')?;
         let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
         let host = host.split_once(':').map_or(host, |(h, _)| h);
-        host.eq_ignore_ascii_case("github.com").then_some(path)?
+        github_host(host).then_some(path)?
     };
     let rest = rest.strip_prefix('/').unwrap_or(rest);
     let rest = rest.strip_suffix('/').unwrap_or(rest);
@@ -93,10 +106,32 @@ pub fn parse_remote_v(output: &str) -> Vec<String> {
     out
 }
 
-/// `git -C dir remote -v` stdout, or `None` if git fails or prints non-UTF-8.
+/// What the remotes of `dir` point at, as `name url` lines: `git remote -v`
+/// (after the user's `url.<base>.insteadOf` rewrites) followed by the URLs as
+/// written in the repository's config (before any rewrite). A rewrite that
+/// swaps `github.com` for an SSH host alias hides the repo from the first
+/// list, not from the second. `None` when both fail.
 fn remote_v(dir: &Path, extra_env: &[(OsString, OsString)]) -> Option<String> {
+    let shown = git_out(dir, &["remote", "-v"], extra_env);
+    let raw = git_out(
+        dir,
+        &["config", "--get-regexp", r"^remote\..*\.(push)?url$"],
+        extra_env,
+    );
+    match (shown, raw) {
+        (None, None) => None,
+        (a, b) => Some(format!(
+            "{}\n{}",
+            a.unwrap_or_default(),
+            b.unwrap_or_default()
+        )),
+    }
+}
+
+/// `git -C dir <args>` stdout, or `None` if git fails or prints non-UTF-8.
+fn git_out(dir: &Path, args: &[&str], extra_env: &[(OsString, OsString)]) -> Option<String> {
     let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(dir).args(["remote", "-v"]);
+    cmd.arg("-C").arg(dir).args(args);
     for k in SCRUBBED_ENV {
         cmd.env_remove(k);
     }
