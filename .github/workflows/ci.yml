@@ -62,12 +62,15 @@ jobs:
       # Tauri's dependencies need version 6 of the common-controls library, which
       # a program gets through a manifest; the app embeds one, the test programs
       # do not, and without it they die at start (STATUS_ENTRYPOINT_NOT_FOUND).
+      # Only the library's tests need it: the app binary already carries Tauri's
+      # own manifest, and a second one fails the link (CVT1100). The binary has
+      # no tests and the one doc test is covered on Linux.
       - name: Rust tests
         working-directory: src-tauri
         shell: bash
         env:
           RUSTFLAGS: -C link-arg=/MANIFEST:EMBED -C link-arg=/MANIFESTINPUT:${{ github.workspace }}\src-tauri\windows-test.manifest -C link-arg=/MANIFESTUAC:NO
-        run: cargo test
+        run: cargo test --lib
       - name: Frontend checks and tests
         run: |
           pnpm run check
