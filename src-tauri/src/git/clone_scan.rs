@@ -63,8 +63,14 @@ fn github_host(host: &str) -> bool {
 /// host is compared case-insensitively; the result is lower case. Anything
 /// else (another host, a local path, extra path segments) is `None`.
 pub fn parse_remote_url(url: &str) -> Option<String> {
-    let rest = if let Some(r) = url.strip_prefix("git@") {
-        let (host, path) = r.split_once(':')?;
+    let rest = if !url.contains("://") {
+        // scp-like `[user@]host:path`; the user may be anything, even an
+        // email address with its own `@`, so the host follows the last one.
+        let (userhost, path) = url.split_once(':')?;
+        if userhost.contains('/') {
+            return None;
+        }
+        let host = userhost.rsplit_once('@').map_or(userhost, |(_, h)| h);
         github_host(host).then_some(path)?
     } else {
         let (scheme, r) = url.split_once("://")?;

@@ -337,3 +337,48 @@ fn w3_an_insteadof_rewrite_to_a_host_alias_does_not_hide_the_clone() {
     assert_eq!(report.found.keys().collect::<Vec<_>>(), ["acme/widget"]);
     assert_eq!(report.found["acme/widget"], [dir]);
 }
+
+// --- W3: the account part of a remote may be anything, `@` included ---
+
+#[test]
+fn w3_any_user_in_front_of_the_host_is_read() {
+    for url in [
+        "tom@example.com@github.com:acme/widget.git",
+        "org-1234@github.com:acme/widget.git",
+        "github.com:acme/widget.git",
+        "https://tom@example.com@github.com/acme/widget.git",
+        "https://tom%40example.com:tok@github.com/acme/widget.git",
+        "https://tom@example.com:tok@github.com/acme/widget.git",
+        "ssh://tom@example.com@github.com/acme/widget.git",
+        "tom@example.com@github-work:acme/widget.git",
+    ] {
+        assert_eq!(
+            parse_remote_url(url).as_deref(),
+            Some("acme/widget"),
+            "{url}"
+        );
+    }
+    for url in [
+        "tom@example.com:acme/widget.git",
+        "tom@github.com.evil.example:acme/widget.git",
+        "C:\\code\\widget",
+        "/home/tom@example.com/code/widget",
+    ] {
+        assert_eq!(parse_remote_url(url), None, "{url}");
+    }
+}
+
+#[test]
+fn w3_a_clone_under_a_home_with_an_at_sign_is_found() {
+    let t = tmp("at@home");
+    let root = t.0.join("me@example.com/projects");
+    let dir = repo(
+        &root.join("widget"),
+        &[("origin", "me@example.com@github.com:acme/widget.git")],
+    );
+    let c = db_with_repos();
+    add_root(&c, &root);
+    let report = scan_clone_roots_env(&c, &env()).unwrap();
+    assert_eq!(report.found["acme/widget"], [dir]);
+    assert_eq!(report.updated, 1);
+}
