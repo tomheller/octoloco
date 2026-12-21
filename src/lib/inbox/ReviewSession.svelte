@@ -28,6 +28,7 @@
   let {
     rows,
     onselect = () => {},
+    ondone,
     api = null,
     clock = () => Date.now(),
   }: {
@@ -39,6 +40,11 @@
     rows: InboxRow[];
     /** Called with the PR id each time navigation lands on a PR. */
     onselect?: (id: string) => void;
+    /**
+     * Marks the PR done in the inbox, as the Done key does anywhere; resolves
+     * true once it is. Without it the session's Done only records the result.
+     */
+    ondone?: (id: string) => Promise<boolean>;
   } = $props();
 
   type Phase = "select" | "plan" | "active" | "summary";
@@ -48,6 +54,8 @@
 
   let phase = $state<Phase>("select");
   let picked = $state<string[]>([]);
+  /** Each queued PR as it was when the session started: a PR marked done leaves the Needs-me list, and the summary still names it. */
+  let snap = $state<Record<string, InboxRow>>({});
   let queue = $state<string[]>([]);
   let index = $state(0);
   let marks = $state<Record<string, Mark>>({});
@@ -179,7 +187,7 @@
   }
 
   const current = $derived(queue[index] ?? null);
-  const currentRow = $derived(candidates.find((r) => r.node_id === current) ?? null);
+  const currentRow = $derived((current === null ? null : (candidates.find((r) => r.node_id === current) ?? snap[current])) ?? null);
   const completed = $derived(Object.values(marks).filter((m) => m === "done").length);
   const skipped = $derived(Object.values(marks).filter((m) => m === "skipped").length);
 
@@ -211,6 +219,7 @@
 
   function begin(ids: string[]) {
     queue = ids;
+    snap = Object.fromEntries(rows.filter((r) => ids.includes(r.node_id)).map((r) => [r.node_id, r]));
     marks = {};
     spent = {};
     paused = false;
@@ -229,6 +238,24 @@
     settle();
     marks = { ...marks, [current]: m };
     if (index < queue.length - 1) land(index + 1);
+  }
+
+  /** The Done button: marks the PR done in the inbox when it can, which comes back through `handled`. */
+  async function done() {
+    const id = current;
+    if (id === null) return;
+    if (!ondone) return mark("done");
+    if (await ondone(id)) handled(id, "done");
+  }
+
+  /**
+   * A PR of the queue was dealt with outside the session (done or snoozed from
+   * the detail pane or by key): count it, and move on if it was the current one.
+   */
+  export function handled(id: string, m: Mark) {
+    if (phase !== "active" || !queue.includes(id) || marks[id] === m) return;
+    if (id === current) return mark(m);
+    marks = { ...marks, [id]: m };
   }
 
   function togglePause() {
@@ -250,7 +277,7 @@
     const results = queue
       .filter((id) => marks[id] !== undefined && (bases[id] ?? 0) > 0)
       .map((id) => {
-        const row = candidates.find((r) => r.node_id === id);
+        const row = candidates.find((r) => r.node_id === id) ?? snap[id];
         return { pr_id: id, reason: row?.reason ?? "REVIEW_REQUESTED", est_min: bases[id] as number, actual_min: (spent[id] ?? 0) / 60, done: marks[id] === "done" };
       });
     if (results.length === 0) return;
@@ -405,7 +432,7 @@
     <div class="session-actions">
       <button type="button" disabled={index === 0} onclick={() => land(index - 1)}>Previous</button>
       <button type="button" disabled={index >= queue.length - 1} onclick={() => land(index + 1)}>Next</button>
-      <button type="button" onclick={() => mark("done")}>Done</button>
+      <button type="button" onclick={() => void done()}>Done</button>
       <button type="button" onclick={() => mark("skipped")}>Skip</button>
       <button type="button" onclick={togglePause}>{paused ? "Resume" : "Pause"}</button>
       <button type="button" onclick={() => void end()}>End session</button>
@@ -418,7 +445,7 @@
     {#if queue.length > 0}
       <ul class="plan summary" data-testid="session-spent-list">
         {#each queue as id (id)}
-          {@const row = candidates.find((r) => r.node_id === id)}
+          {@const row = candidates.find((r) => r.node_id === id) ?? snap[id]}
           <li data-testid="session-spent" data-id={id} data-mark={marks[id] ?? "none"}>
             <span class="est">{marks[id] === undefined ? "–" : fmtSpent(spent[id] ?? 0)}</span>
             <span class="what">

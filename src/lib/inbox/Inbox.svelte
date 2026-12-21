@@ -176,6 +176,12 @@
   let openedSnapshot = $state<InboxRow | null>(null);
   /** The focused review session replaces the list while true (U21). */
   let reviewing = $state(false);
+  let session = $state<ReturnType<typeof ReviewSession> | null>(null);
+  /** The session's Done button: the same Done as the row key. */
+  async function doneFromSession(id: string): Promise<boolean> {
+    const r = needsMe.find((n) => n.node_id === id);
+    return r ? (await act("done", r)) === true : false;
+  }
   let measured = $state(0);
   let listEl: HTMLElement | undefined = $state();
   let list: { moveFocusBy(delta: number): void; selectFocused(): void } | undefined = $state();
@@ -241,13 +247,16 @@
         : kind === "pin"
           ? await (r.pinned ? actionsApi.unpin(r.node_id) : actionsApi.pin(r.node_id))
           : await actionsApi.snooze(r.node_id, until!);
-    if (!("ok" in res)) return;
+    if (!("ok" in res)) return false;
+    // A review session moves on when the PR it is on is dealt with here.
+    if (kind === "done" || kind === "snooze") session?.handled(r.node_id, kind === "done" ? "done" : "skipped");
     const message =
       kind === "done" ? `Done · ${ref} — comes back on new activity`
       : kind === "pin" ? `${r.pinned ? "Unpinned" : "Pinned"} · ${ref}`
       : `Snoozed · ${ref} — back ${new Date(until!).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
     toast = { id: ++toastSeq, message, token: res.ok };
     await refreshInbox();
+    return true;
   }
   const selectedRow = () => (selectedId === null ? undefined : focusedPr());
 
@@ -521,7 +530,7 @@
       <p class="loading" role="status" data-testid="inbox-loading">Loading your inbox…</p>
     {:else if vm && reviewing && !bucketView}
       <div class="session">
-        <ReviewSession rows={needsMe} onselect={onsessionselect} api={actionsApi ?? null} />
+        <ReviewSession bind:this={session} rows={needsMe} onselect={onsessionselect} ondone={actionsApi ? (id) => doneFromSession(id) : undefined} api={actionsApi ?? null} />
         <button type="button" class="close-btn" onclick={() => (reviewing = false)}>Close</button>
       </div>
     {:else if vm}

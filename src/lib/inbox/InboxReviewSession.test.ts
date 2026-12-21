@@ -99,4 +99,25 @@ describe("Inbox review session entry", () => {
     await waitFor(() => expect(loadDetail).toHaveBeenCalledTimes(2));
     expect(loadDetail.mock.calls.map((c) => (c as unknown[])[0])).toEqual(["PR_A", "PR_B"]);
   });
+  it("the session's Done marks the PR done in the inbox and moves to the next one", async () => {
+    const markDone = vi.fn(async (_id: string) => ({ ok: "tok" }));
+    const actionsApi = {
+      markDone,
+      snooze: vi.fn(async () => ({ ok: "tok" })),
+      pin: vi.fn(async () => ({ ok: "tok" })),
+      unpin: vi.fn(async () => ({ ok: "tok" })),
+      undo: vi.fn(async () => ({ ok: null })),
+    };
+    const loadDetail = vi.fn(async () => ({ ok: prDetail() }));
+    render(Inbox, { inbox: state([A, B]), actionsApi: actionsApi as never, now: NOW, viewportHeight: 600, loadDetail });
+    await click("Review session");
+    await fireEvent.click(screen.getByLabelText(/Alpha/));
+    await fireEvent.click(screen.getByLabelText(/Beta/));
+    await click("Start session");
+    expect(slotId()).toBe("PR_A");
+    await click("Done");
+    await waitFor(() => expect(slotId()).toBe("PR_B"));
+    expect(markDone).toHaveBeenCalledWith("PR_A");
+    expect(screen.getByTestId("session-position").textContent).toBe("2 of 2");
+  });
 });
