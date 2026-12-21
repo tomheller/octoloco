@@ -389,12 +389,12 @@ fn delete_absent<'a>(
 
 fn write_comment(tx: &Transaction, pr: &str, thread: Option<&str>, c: &CommentRow) -> DbResult<()> {
     tx.execute(
-        "INSERT INTO comment (id, pr_id, thread_id, author_login, body_preview, url, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO comment (id, pr_id, thread_id, author_login, body_preview, url, created_at, mentions)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(id) DO UPDATE SET
            pr_id = excluded.pr_id, thread_id = excluded.thread_id,
            author_login = excluded.author_login, body_preview = excluded.body_preview,
-           url = excluded.url, created_at = excluded.created_at",
+           url = excluded.url, created_at = excluded.created_at, mentions = excluded.mentions",
         params![
             c.id,
             pr,
@@ -402,7 +402,8 @@ fn write_comment(tx: &Transaction, pr: &str, thread: Option<&str>, c: &CommentRo
             c.author_login,
             c.body.as_deref().map(body_preview),
             c.url,
-            c.created_at
+            c.created_at,
+            c.body.as_deref().and_then(crate::inbox::mention::joined)
         ],
     )?;
     Ok(())

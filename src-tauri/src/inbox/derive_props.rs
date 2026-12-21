@@ -8,10 +8,12 @@
 //! * I am not the PR author, and no AUTHOR participant is me;
 //! * no REVIEW_REQUESTED participant is me or one of my teams;
 //! * no REVIEWER participant is me;
-//! * no review of mine is submitted (it is PENDING or has no submit time).
+//! * no review of mine is submitted (it is PENDING or has no submit time);
+//! * no MENTIONED participant is me or one of my teams (a mention of me needs
+//!   me, I16).
 //!
-//! Everything else, including my thread comments, my pushes, ASSIGNEE and
-//! MENTIONED rows naming me, and requests to teams I am not in, stays.
+//! Everything else, including my thread comments, my pushes, ASSIGNEE rows
+//! naming me, mentions of others, and requests to teams I am not in, stays.
 
 use super::derive::{
     Bucket, Check, Event, Me, Participant, Pr, Reason, Review, Role, Thread, ThreadComment, derive,
@@ -268,7 +270,7 @@ fn uninvolve(
             let role = p.role.to_ascii_uppercase();
             match role.as_str() {
                 "AUTHOR" | "REVIEWER" => p.is_team || !mine(p),
-                "REVIEW_REQUESTED" => !mine(p),
+                "REVIEW_REQUESTED" | "MENTIONED" => !mine(p),
                 _ => true,
             }
         })

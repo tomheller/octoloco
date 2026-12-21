@@ -74,7 +74,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - I4 [approved, must] `derive()` is a pure function; it never returns NEEDS_ME for a PR where I am uninvolved. | gate: src-tauri/src/inbox/derive_props.rs
 - I5 [approved, must] Every reviewer, author and BOTH reason code has a table-driven test, including priority conflicts. | gate: src-tauri/src/inbox/derive_tests.rs | serves: I1
 - I6 [approved, must] BOTH takes the highest-priority NEEDS_ME and stores every match in `reasons_json`. | gate: src-tauri/src/inbox/derive_tests.rs | serves: I1
-- I7 [approved, must] Others' drafts show as WAITING / DRAFT, not NEEDS_ME. | gate: src-tauri/src/inbox/derive_tests.rs | serves: I1
+- I7 [approved, must] Others' drafts show as WAITING / DRAFT, not NEEDS_ME, unless they mention me (I16). | gate: src-tauri/src/inbox/derive_tests.rs | serves: I1
 - I8 [approved, must] A PR open with no activity for `stale_days` is flagged stale. | gate: src-tauri/src/inbox/stale_tests.rs
 - I9 [approved, must] `inbox_list(filter)` and `inbox_counts()` return correct buckets on fixtures. | gate: src-tauri/src/inbox/query_tests.rs
 - I10 [approved, must] `mark_done` sets `handled_until` to the latest event time; `snooze`, `pin`, `unpin` and `undo` all work. | gate: src-tauri/src/inbox/disposition_tests.rs
@@ -82,6 +82,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - I12 [approved, must] The scheduler tick wakes expired snoozes without waiting for a sync. | gate: src-tauri/src/inbox/snooze_tests.rs | serves: I3
 - I13 [approved, must] Pinned PRs sort to the top of their bucket regardless of disposition. | gate: src-tauri/src/inbox/query_tests.rs | serves: U1
 - I15 [approved, aim] An open, non-conflicting PR of mine that is BEHIND its base shows the quiet WAITING reason BEHIND_BASE (below CI pending, above awaiting reviewers); it never moves a PR into Needs me. | gate: src-tauri/src/inbox/derive_table_tests.rs | serves: I1
+- I16 [approved, must] A comment by someone else (not a muted bot) that @mentions me or one of my teams puts the PR in Needs me as MENTIONED, ranked below replies in my threads, until I reply or review on the PR after it; a mention of someone else or of a team I am not in does nothing, quoted lines, code and email addresses do not count, and handles are read from the full comment text when it is stored. | gate: src-tauri/src/inbox/mention_store_tests.rs | serves: I1
 - I14 [approved, aim] Users set local reminders for Waiting PRs; due reminders surface without changing the PR bucket or GitHub state. | gate: review
 
 ## W · Worktrees

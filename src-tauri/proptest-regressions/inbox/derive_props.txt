@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ec511de1eb1d342fabbea050fdd70d249974be54b851b2f1f76991ee170f6474 # shrinks to me = Me { login: "octo", teams: [], muted_bots: [], stale_days: 0 }, pr = Pr { author_login: None, state: "OPEN", is_draft: false, head_sha: None, review_decision: None, mergeable: None, merge_state_status: None, ci_state: None, created_at: "2026-01-01T00:00:00Z", remote_updated_at: "2026-01-01T00:00:00Z" }, participants = [Participant { login: "octo", role: "MENTIONED", is_team: false }], reviews = [], threads = [], checks = [], events = [], now = "2026-01-01T00:00:00Z"

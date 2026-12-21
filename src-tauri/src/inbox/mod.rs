@@ -3,6 +3,7 @@
 
 pub mod derive;
 pub mod disposition;
+pub mod mention;
 pub mod query;
 pub mod reminders;
 pub mod session_plan;
@@ -19,6 +20,10 @@ mod derive_table_tests;
 mod derive_tests;
 #[cfg(test)]
 mod disposition_tests;
+#[cfg(test)]
+mod mention_store_tests;
+#[cfg(test)]
+mod mention_tests;
 #[cfg(test)]
 mod query_tests;
 #[cfg(test)]

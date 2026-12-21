@@ -197,9 +197,11 @@ pub fn recompute_derived(
             viewers.insert(login.clone(), load_me(conn, &login)?);
         }
         let viewer = &viewers[&login];
+        let mut participants = i.participants.clone();
+        participants.extend(mention_participants(conn, id, viewer)?);
         let d = derive(
             &i.pr,
-            &i.participants,
+            &participants,
             &i.reviews,
             &i.threads,
             &i.checks,
@@ -220,6 +222,76 @@ pub fn recompute_derived(
         written += 1;
     }
     Ok(written)
+}
+
+/// MENTIONED participants for `me`: comments by someone else (not a muted
+/// bot) that mention my login or one of my teams, newer than anything I have
+/// said on the PR myself (a reply or a review answers the mention).
+pub fn mention_participants(conn: &Connection, pr_id: &str, me: &Me) -> DbResult<Vec<Participant>> {
+    use crate::inbox::mention::names_me;
+    let mine: Option<String> = conn.query_row(
+        "SELECT max(t) FROM (
+           SELECT created_at AS t FROM comment WHERE pr_id = ?1 AND lower(author_login) = lower(?2)
+           UNION ALL
+           SELECT submitted_at FROM review WHERE pr_id = ?1 AND lower(author_login) = lower(?2))",
+        params![pr_id, me.login],
+        |r| r.get(0),
+    )?;
+    let rows = conn
+        .prepare(
+            "SELECT author_login, mentions, created_at FROM comment
+             WHERE pr_id = ?1 AND mentions IS NOT NULL",
+        )?
+        .query_map([pr_id], |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut out: Vec<Participant> = Vec::new();
+    for (author, mentions, at) in rows {
+        if author
+            .as_deref()
+            .is_some_and(|a| a.eq_ignore_ascii_case(&me.login))
+        {
+            continue;
+        }
+        let muted = author.as_deref().is_some_and(|a| {
+            me.muted_bots
+                .iter()
+                .any(|b| !b.trim().is_empty() && b.trim().eq_ignore_ascii_case(a))
+        });
+        if muted || mine.as_deref().is_some_and(|m| m >= at.as_str()) {
+            continue;
+        }
+        if !names_me(&mentions, &me.login, &me.teams) {
+            continue;
+        }
+        for h in mentions.split(' ') {
+            let team = me.teams.iter().find(|t| t.eq_ignore_ascii_case(h));
+            let p = if let Some(t) = team {
+                Participant {
+                    login: t.clone(),
+                    role: "MENTIONED".into(),
+                    is_team: true,
+                }
+            } else if h.eq_ignore_ascii_case(&me.login) {
+                Participant {
+                    login: me.login.clone(),
+                    role: "MENTIONED".into(),
+                    is_team: false,
+                }
+            } else {
+                continue;
+            };
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The login of the enabled extra account that owns this PR's org, if any.

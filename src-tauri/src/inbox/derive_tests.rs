@@ -750,6 +750,7 @@ fn i1_c1_priority_order_and_urgency_match_the_design() {
             "MERGE_CONFLICT",
             "NEW_COMMITS_SINCE_MY_REVIEW",
             "NEW_REPLIES_IN_MY_THREADS",
+            "MENTIONED",
             "UNRESOLVED_THREADS",
             "READY_TO_MERGE",
             "DRAFT",
@@ -757,7 +758,6 @@ fn i1_c1_priority_order_and_urgency_match_the_design() {
             "BEHIND_BASE",
             "AWAITING_REVIEWERS",
             "AWAITING_AUTHOR",
-            "MENTIONED",
         ]
     );
     for w in Reason::ALL.windows(2) {
@@ -767,7 +767,7 @@ fn i1_c1_priority_order_and_urgency_match_the_design() {
         .into_iter()
         .filter(|r| r.bucket() == Bucket::NeedsMe)
         .collect();
-    assert_eq!(needs.len(), 9);
+    assert_eq!(needs.len(), 10);
     // Urgency strictly decreases with priority; WAITING is 0.
     let urg = |f: Fx| f.run().urgency;
     assert!(urg(fx().requested()) > urg(fx().requested().reviewed(HEAD)));
@@ -985,17 +985,14 @@ fn i1_c1_never_needs_me_when_i_am_uninvolved() {
         for _ in 0..rng.next(3) {
             f = f.team(rng.pick(&teams));
         }
-        // I may be an assignee or mentioned: still not author or reviewer.
+        // I may be an assignee: still not author or reviewer. (A mention of me
+        // is involvement, covered by the I16 tests.)
         if rng.next(3) == 0 {
-            f = f.part(
-                "tom",
-                if rng.next(2) == 0 {
-                    "ASSIGNEE"
-                } else {
-                    "MENTIONED"
-                },
-                false,
-            );
+            f = f.part("tom", "ASSIGNEE", false);
+        }
+        // Mentions of other people are not mine.
+        if rng.next(3) == 0 {
+            f = f.part(rng.pick(&others), "MENTIONED", false);
         }
         for _ in 0..rng.next(3) {
             let (by, st, sha, at) = (
@@ -1526,8 +1523,46 @@ fn i7_others_draft_with_no_involvement_is_waiting_draft() {
     let f = fx().draft();
     assert_draft_waiting("uninvolved", &f);
     assert_eq!(f.run().my_role, Role::None);
-    let mentioned = fx().draft().part("tom", "MENTIONED", false);
-    assert_draft_waiting("mentioned", &mentioned);
+}
+
+// --- I16: a mention of me or of my team needs me, even on another's draft ---
+
+#[test]
+fn i16_a_mention_of_me_or_my_team_needs_me() {
+    let me = fx().part("tom", "MENTIONED", false).run();
+    assert_eq!(me.bucket, Bucket::NeedsMe);
+    assert_eq!(me.reason, Mentioned);
+    assert_eq!(me.my_role, Role::None);
+    assert_eq!(me.reasons_json(), r#"["MENTIONED"]"#);
+    let team = fx().part("acme/core", "MENTIONED", true).run();
+    assert_eq!(team.reason, Mentioned, "{:?}", team.reasons);
+    assert_eq!(team.bucket, Bucket::NeedsMe);
+}
+
+#[test]
+fn i16_a_mention_of_someone_else_or_another_team_does_not() {
+    let other = fx().part("alice", "MENTIONED", false).run();
+    assert_eq!(other.bucket, Bucket::Waiting);
+    let team = fx().part("acme/not-mine", "MENTIONED", true).run();
+    assert_eq!(team.bucket, Bucket::Waiting);
+}
+
+#[test]
+fn i16_a_mention_on_someone_elses_draft_still_needs_me() {
+    let d = fx().draft().part("tom", "MENTIONED", false).run();
+    assert_eq!(d.bucket, Bucket::NeedsMe);
+    assert_eq!(d.reasons, vec![Mentioned, Draft]);
+    assert!(d.urgency > 0);
+}
+
+#[test]
+fn i16_a_mention_ranks_below_replies_and_above_unresolved_threads() {
+    let d = fx()
+        .mine()
+        .thread(false, &[(Some("bob"), T1)])
+        .part("tom", "MENTIONED", false)
+        .run();
+    assert_eq!(d.reasons[0], Mentioned, "{:?}", d.reasons);
 }
 
 #[test]

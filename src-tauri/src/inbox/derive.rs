@@ -37,9 +37,11 @@
 //!   after my review came from a muted bot.
 //! * CI state is the PR's rollup (`ci_state`); when that is unknown it is
 //!   computed from the check runs on the head commit.
-//! * A PR where I am neither author nor reviewer (assignee, mentioned, or
-//!   not listed) is WAITING: MENTIONED if I am mentioned, DRAFT if it is a
-//!   draft, else AWAITING_REVIEWERS.
+//! * A PR where I am neither author nor reviewer (assignee or not listed) is
+//!   WAITING: DRAFT if it is a draft, else AWAITING_REVIEWERS.
+//! * MENTIONED (I16) needs me whatever my role, even on another person's
+//!   draft: someone mentioned me or one of my teams and I have not replied
+//!   since. The store supplies it as a MENTIONED participant.
 //! * `stale_days == 0` disables the stale flag.
 
 /// Every reason code, declared in global priority order (first = highest).
@@ -54,6 +56,7 @@ pub enum Reason {
     MergeConflict,
     NewCommitsSinceMyReview,
     NewRepliesInMyThreads,
+    Mentioned,
     UnresolvedThreads,
     ReadyToMerge,
     // WAITING
@@ -62,7 +65,6 @@ pub enum Reason {
     BehindBase,
     AwaitingReviewers,
     AwaitingAuthor,
-    Mentioned,
 }
 
 impl Reason {
@@ -75,6 +77,7 @@ impl Reason {
         Reason::MergeConflict,
         Reason::NewCommitsSinceMyReview,
         Reason::NewRepliesInMyThreads,
+        Reason::Mentioned,
         Reason::UnresolvedThreads,
         Reason::ReadyToMerge,
         Reason::Draft,
@@ -82,7 +85,6 @@ impl Reason {
         Reason::BehindBase,
         Reason::AwaitingReviewers,
         Reason::AwaitingAuthor,
-        Reason::Mentioned,
     ];
 
     /// The code stored in `pr_derived.reason` / `reasons_json`.
@@ -586,6 +588,9 @@ pub fn derive(
     };
 
     let ci = ci_state(pr, checks);
+    // A mention (of me or of a team of mine) that I have not answered is a
+    // direct ask: it needs me, even on another person's draft.
+    let mentioned = has("MENTIONED", true);
     let mut reasons: Vec<Reason> = if pr.is_draft && !author {
         // Others' drafts: shown, but WAITING / DRAFT (decision 3).
         vec![Reason::Draft]
@@ -599,15 +604,14 @@ pub fn derive(
         if author {
             r.extend(author_reasons(&ctx, pr, ci.as_deref(), threads));
         }
-        if r.is_empty() {
-            r.push(if has("MENTIONED", false) {
-                Reason::Mentioned
-            } else {
-                Reason::AwaitingReviewers
-            });
+        if r.is_empty() && !mentioned {
+            r.push(Reason::AwaitingReviewers);
         }
         r
     };
+    if mentioned {
+        reasons.push(Reason::Mentioned);
+    }
     reasons.sort();
     reasons.dedup();
     let reason = reasons
