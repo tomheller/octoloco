@@ -40,6 +40,10 @@ pub struct ScanReport {
     pub clones: usize,
     /// `owner/name` (lower case) -> clone paths whose remotes name it, sorted.
     pub found: BTreeMap<String, Vec<PathBuf>>,
+    /// Like `found`, but for remotes on a host that is not recognisably
+    /// GitHub (an SSH key alias such as `work-key`). Only used for repos the
+    /// app lists.
+    pub loose: BTreeMap<String, Vec<PathBuf>>,
     /// `repo` rows whose `local_path` changed.
     pub updated: usize,
     /// Clones whose remotes git could not be asked for.
@@ -48,6 +52,18 @@ pub struct ScanReport {
     pub first_error: Option<String>,
     /// Up to [`EXAMPLES`] remotes that are not github.com ones, without credentials.
     pub other_remotes: Vec<String>,
+}
+
+impl ScanReport {
+    /// `found` plus the `loose` names that no GitHub remote named: what is
+    /// matched against the app's repos.
+    pub fn candidates(&self) -> BTreeMap<String, Vec<PathBuf>> {
+        let mut all = self.found.clone();
+        for (k, v) in &self.loose {
+            all.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+        all
+    }
 }
 
 /// How many example remotes a report carries.
@@ -88,6 +104,26 @@ fn github_host(host: &str) -> bool {
 /// host is compared case-insensitively; the result is lower case. Anything
 /// else (another host, a local path, extra path segments) is `None`.
 pub fn parse_remote_url(url: &str) -> Option<String> {
+    parse_remote(url, false)
+}
+
+/// [`parse_remote_url`] without the host check: `owner/name` from any
+/// `https`/`http`/`ssh`/`git` URL or `[user@]host:owner/name`, whatever the
+/// host is called. Only meaningful for a repo the app already lists (an SSH
+/// alias like `work-key` gives no sign of GitHub). Local paths, `file://`
+/// URLs and one-letter hosts (`C:\...`) are still `None`.
+pub fn parse_remote_url_any_host(url: &str) -> Option<String> {
+    parse_remote(url, true)
+}
+
+fn parse_remote(url: &str, any_host: bool) -> Option<String> {
+    let host_ok = |h: &str| {
+        if any_host {
+            h.chars().count() > 1 && !h.contains(['\\', '/'])
+        } else {
+            github_host(h)
+        }
+    };
     let rest = if !url.contains("://") {
         // scp-like `[user@]host:path`; the user may be anything, even an
         // email address with its own `@`, so the host follows the last one.
@@ -96,7 +132,7 @@ pub fn parse_remote_url(url: &str) -> Option<String> {
             return None;
         }
         let host = userhost.rsplit_once('@').map_or(userhost, |(_, h)| h);
-        github_host(host).then_some(path)?
+        host_ok(host).then_some(path)?
     } else {
         let (scheme, r) = url.split_once("://")?;
         if !["https", "http", "ssh", "git"].contains(&scheme.to_ascii_lowercase().as_str()) {
@@ -105,7 +141,7 @@ pub fn parse_remote_url(url: &str) -> Option<String> {
         let (authority, path) = r.split_once('/')?;
         let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
         let host = host.split_once(':').map_or(host, |(h, _)| h);
-        github_host(host).then_some(path)?
+        host_ok(host).then_some(path)?
     };
     let rest = rest.strip_prefix('/').unwrap_or(rest);
     let rest = rest.strip_suffix('/').unwrap_or(rest);
@@ -124,12 +160,21 @@ pub fn parse_remote_url(url: &str) -> Option<String> {
 /// Every distinct `owner/name` named by `git remote -v` output. Lines that
 /// do not parse are skipped.
 pub fn parse_remote_v(output: &str) -> Vec<String> {
+    parse_remote_lines(output, parse_remote_url)
+}
+
+/// [`parse_remote_v`] for any host (see [`parse_remote_url_any_host`]).
+pub fn parse_remote_v_any_host(output: &str) -> Vec<String> {
+    parse_remote_lines(output, parse_remote_url_any_host)
+}
+
+fn parse_remote_lines(output: &str, parse: fn(&str) -> Option<String>) -> Vec<String> {
     let mut out: Vec<String> = output
         .lines()
         .filter_map(|l| {
             let mut parts = l.split_whitespace();
             let _name = parts.next()?;
-            parse_remote_url(parts.next()?)
+            parse(parts.next()?)
         })
         .collect();
     out.sort();
@@ -302,6 +347,15 @@ pub fn scan_paths(
                 report.other_remotes.push(redact_url(u));
             }
         }
+        for full_name in parse_remote_v_any_host(&out) {
+            if !names.contains(&full_name) {
+                report
+                    .loose
+                    .entry(full_name)
+                    .or_default()
+                    .push(clone.clone());
+            }
+        }
         for full_name in names {
             report
                 .found
@@ -406,7 +460,7 @@ pub fn scan_clone_roots_with(
         .cloned()
         .collect();
     let mut report = scan_paths(&roots, &code_roots, orgs, extra_env);
-    report.updated = apply_matches(conn, &report.found)? + forget_missing(conn)?;
+    report.updated = apply_matches(conn, &report.candidates())? + forget_missing(conn)?;
     Ok(report)
 }
 

@@ -257,9 +257,11 @@ fn w3_non_git_dirs_and_unparseable_remotes_are_skipped_without_error() {
 
     let report = scan_clone_roots_env(&c, &env()).unwrap();
     assert_eq!(report.found.keys().collect::<Vec<_>>(), ["acme/gadget"]);
-    assert_eq!(report.updated, 1);
+    // A GitLab remote naming a repo the app lists is accepted on the path alone.
+    assert_eq!(report.loose.keys().collect::<Vec<_>>(), ["acme/widget"]);
+    assert_eq!(report.updated, 2);
     assert_eq!(local_path(&c, 2).as_deref(), good.to_str());
-    assert_eq!(local_path(&c, 1), None);
+    assert!(local_path(&c, 1).is_some_and(|p| p.ends_with("gitlab")));
     assert_eq!(local_path(&c, 3), None);
 }
 
@@ -381,4 +383,69 @@ fn w3_a_clone_under_a_home_with_an_at_sign_is_found() {
     let report = scan_clone_roots_env(&c, &env()).unwrap();
     assert_eq!(report.found["acme/widget"], [dir]);
     assert_eq!(report.updated, 1);
+}
+
+// --- W3: any host is accepted when the path names a repo the app lists ---
+
+#[test]
+fn w3_any_host_reads_the_path_only() {
+    for url in [
+        "git@work-key:acme/widget.git",
+        "me@example.com@gh-personal:acme/widget.git",
+        "ssh://git@git.example.com:2222/acme/widget.git",
+        "https://gitlab.com/acme/widget",
+        "git@gitlab.com:acme/widget.git",
+    ] {
+        assert_eq!(
+            parse_remote_url_any_host(url).as_deref(),
+            Some("acme/widget"),
+            "{url}"
+        );
+        assert_eq!(
+            parse_remote_url(url).is_some(),
+            url.contains("github"),
+            "{url}"
+        );
+    }
+    for url in [
+        "",
+        "/srv/git/widget.git",
+        "../widget",
+        "C:\\code\\acme\\widget",
+        "file:///srv/acme/widget.git",
+        "git@host:acme",
+        "git@host:acme/widget/tree/main",
+        "git@host:../widget",
+    ] {
+        assert_eq!(parse_remote_url_any_host(url), None, "{url}");
+    }
+}
+
+#[test]
+fn w3_a_clone_with_an_unrecognisable_key_alias_host_still_matches_a_listed_repo() {
+    let t = tmp("alias");
+    let root = t.0.join("code");
+    let dir = repo(
+        &root.join("widget"),
+        &[("origin", "git@work-key:acme/widget.git")],
+    );
+    let unlisted = repo(
+        &root.join("mystery"),
+        &[("origin", "git@work-key:nobody/mystery.git")],
+    );
+    let c = db_with_repos();
+    add_root(&c, &root);
+    let report = scan_clone_roots_env(&c, &env()).unwrap();
+    assert!(report.found.is_empty(), "no GitHub remote was named");
+    assert_eq!(report.loose["acme/widget"], std::slice::from_ref(&dir));
+    assert_eq!(report.updated, 1, "only the repo the app lists is recorded");
+    let stored: Option<String> = c
+        .query_row(
+            "SELECT local_path FROM repo WHERE full_name = 'acme/widget'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored.as_deref(), dir.to_str());
+    assert!(unlisted.exists());
 }

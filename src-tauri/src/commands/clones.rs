@@ -77,10 +77,8 @@ pub fn scan_clones_with(
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         let names: BTreeSet<String> = names.iter().map(|n| n.to_ascii_lowercase()).collect();
-        let matched = names
-            .iter()
-            .filter(|n| report.found.contains_key(*n))
-            .count();
+        let candidates = report.candidates();
+        let matched = names.iter().filter(|n| candidates.contains_key(*n)).count();
         let not_listed: Vec<String> = report
             .found
             .keys()
