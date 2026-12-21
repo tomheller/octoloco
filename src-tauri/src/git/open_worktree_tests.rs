@@ -5,9 +5,9 @@
 use std::path::{Path, PathBuf};
 
 use super::cmd::GitError;
-use super::open_worktree::{
-    expand_root, open_in_worktree, pr_branch, render_layout, worktree_path, worktrees_dir,
-};
+#[cfg(unix)]
+use super::open_worktree::{expand_root, render_layout};
+use super::open_worktree::{open_in_worktree, pr_branch, worktree_path, worktrees_dir};
 use super::test_repo::{Fixture, PR_ID, PR_NUMBER, sh_git};
 
 const NOW: &str = "2026-11-20T06:00:00Z";
