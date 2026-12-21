@@ -31,6 +31,36 @@
   let allRunning = $state<string | null>(null);
   let cancelAll = false;
 
+  // Orgs can be folded away, and stay that way between visits. A filter shows
+  // every match, folded or not, so a search never hides its own results.
+  const COLLAPSED_KEY = "octoloco.repos.collapsed";
+  function readCollapsed(): string[] {
+    try {
+      const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+  let collapsed = $state<string[]>(readCollapsed());
+  function saveCollapsed() {
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(collapsed));
+    } catch {
+      // storage unavailable: folding lasts until the view closes
+    }
+  }
+  const searching = $derived(filter.trim() !== "");
+  const isOpen = (org: string) => searching || !collapsed.includes(org);
+  function toggleOrg(org: string) {
+    collapsed = collapsed.includes(org) ? collapsed.filter((o) => o !== org) : [...collapsed, org];
+    saveCollapsed();
+  }
+  function setAll(open: boolean) {
+    collapsed = open ? [] : orgs.map(([o]) => o);
+    saveCollapsed();
+  }
+
   async function load() {
     const r = await api.listRepos();
     if ("ok" in r) {
@@ -127,6 +157,12 @@
   <div class="head">
     <h2 id="repos-title">Repos</h2>
     <span class="sub" data-testid="repos-count">{cloned} of {total} cloned</span>
+    {#if orgs.length > 1 && !searching}
+      <span class="fold">
+        <button type="button" class="link" onclick={() => setAll(true)} disabled={collapsed.length === 0}>Expand all</button>
+        <button type="button" class="link" onclick={() => setAll(false)} disabled={orgs.every(([o]) => collapsed.includes(o))}>Collapse all</button>
+      </span>
+    {/if}
     <input class="filter" type="search" placeholder="Filter repos" aria-label="Filter repos" bind:value={filter} />
   </div>
 
@@ -156,7 +192,10 @@
       {@const todo = cloneable(rs).length}
       <div class="org" data-testid="repos-org" data-org={org}>
         <div class="org-h">
-          <h3>{org}</h3>
+          <button type="button" class="fold-btn" aria-expanded={isOpen(org)} aria-controls={`repos-${org}`} disabled={searching} onclick={() => toggleOrg(org)}>
+            <span class="chev" class:open={isOpen(org)} aria-hidden="true"><Icon name="chevron" size={12} /></span>
+            <h3>{org}</h3>
+          </button>
           <span class="sub">{rs.filter((r) => r.local_path).length} of {rs.length} cloned</span>
           {#if todo > 0}
             <button type="button" class="ghost" disabled={allRunning !== null} onclick={() => cloneAll(org, rs)}>
@@ -164,7 +203,8 @@
             </button>
           {/if}
         </div>
-        <ul>
+        {#if isOpen(org)}
+        <ul id={`repos-${org}`}>
           {#each rs as r (r.repo_id)}
             <li data-testid="repo-row" data-repo={r.full_name}>
               <span class="ic"><Icon name="folder" size={16} /></span>
@@ -201,6 +241,7 @@
             </li>
           {/each}
         </ul>
+        {/if}
       </div>
     {/each}
   {/if}
@@ -215,6 +256,12 @@
   .org { margin-bottom: var(--s-5); }
   .org-h { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-2); }
   h3 { margin: 0; font: var(--t-heading); }
+  .fold-btn { display: inline-flex; align-items: center; gap: var(--s-2); height: auto; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; }
+  .fold-btn:disabled { opacity: 1; cursor: default; }
+  .chev { display: inline-flex; color: var(--muted); transition: transform 0.12s; }
+  .chev.open { transform: rotate(90deg); }
+  .fold { display: inline-flex; gap: var(--s-2); }
+  .fold .link { height: auto; padding: 0; border: 0; background: none; color: var(--text-2); font: var(--t-chip); }
   ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
   li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--border); }
   li:first-child { border-top: 0; }
