@@ -7,6 +7,7 @@ pub mod events;
 pub mod gh;
 pub mod git;
 pub mod inbox;
+pub mod nav_guard;
 pub mod platform;
 pub mod settings;
 pub mod sync;
@@ -118,6 +119,8 @@ pub fn run() {
     tauri::Builder::default()
         // "Open in browser" (U9): the web side calls plugin:opener|open_url.
         .plugin(tauri_plugin_opener::init())
+        // The window never navigates away from the app; web links go to the browser.
+        .plugin(nav_guard::plugin())
         // Native notifications: new Needs-me PRs (N10), sound alerts and quick actions (N14).
         .plugin(tauri_plugin_notification::init())
         // In-app updates: signed bundles from the GitHub releases feed.

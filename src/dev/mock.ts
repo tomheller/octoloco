@@ -6,6 +6,7 @@ import "../app.css";
 import { applyAccent, loadAccent } from "../lib/accent";
 import { mount } from "svelte";
 import App from "../App.svelte";
+import { installLinkGuard } from "../lib/linkGuard";
 import { mockApi } from "../lib/shell/mockApi";
 import { inboxRow, prDetail, prSummary } from "../lib/inbox/fixtures";
 const q = new URLSearchParams(location.search);
@@ -112,3 +113,4 @@ const updates = {
 };
 applyAccent(loadAccent());
 mount(App, { target: document.getElementById("app")!, props: { api, updates } });
+installLinkGuard();
