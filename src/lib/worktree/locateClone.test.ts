@@ -1,4 +1,4 @@
-// W10: unmapped repositories offer Locate clone and a gh repo clone helper.
+// W10: unmapped repositories offer Locate clone and a git clone (over SSH) helper.
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it } from "vitest";
 import App from "../../App.svelte";
@@ -49,9 +49,9 @@ describe("W10: Locate clone", () => {
     expect((screen.getByTestId("worktree-action") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("clause 3: the banner shows the gh repo clone command for that repo", () => {
+  it("clause 3: the banner shows the git clone command over SSH for that repo", () => {
     setup();
-    expect(screen.getByTestId("clone-command").textContent).toBe("gh repo clone acme/web");
+    expect(screen.getByTestId("clone-command").textContent).toBe("git clone git@github.com:acme/web.git");
   });
 });
 
@@ -75,7 +75,7 @@ describe("W10: locate clone wiring in the open flow", () => {
     await fireEvent.keyDown(window, { key: "w" });
     await fireEvent.click(await screen.findByRole("button", { name: "Open" }));
 
-    expect((await screen.findByTestId("clone-command")).textContent).toBe("gh repo clone acme/web");
+    expect((await screen.findByTestId("clone-command")).textContent).toBe("git clone git@github.com:acme/web.git");
     expect((screen.getByTestId("worktree-action") as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.input(screen.getByLabelText("Clone directory"), { target: { value: "/home/me/src/web" } });
     await fireEvent.click(screen.getByRole("button", { name: "Locate clone" }));

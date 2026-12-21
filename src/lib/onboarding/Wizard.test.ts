@@ -95,7 +95,7 @@ describe("wizard code root and clones", () => {
 });
 
 describe("wizard clone failures", () => {
-  it("lists what failed with a reason each, says why it stopped, and retries (also over SSH)", async () => {
+  it("lists what failed with a reason each, says why it stopped, and retries (over SSH, and over HTTPS when asked)", async () => {
     const { fireEvent, render, screen } = await import("@testing-library/svelte");
     const W = (await import("./Wizard.svelte")).default;
     const retries: boolean[] = [];
@@ -114,8 +114,8 @@ describe("wizard clone failures", () => {
     expect(box.textContent).toContain("acme/api");
     expect(box.textContent).toContain("Clone all stopped");
     await fireEvent.click(screen.getByTestId("wizard-retry-failed"));
-    await fireEvent.click(screen.getByTestId("wizard-retry-ssh"));
-    expect(retries).toEqual([false, true]);
+    await fireEvent.click(screen.getByTestId("wizard-retry-https"));
+    expect(retries).toEqual([true, false]);
     // Finishing is still possible: failures never block the wizard.
     expect(screen.getByRole("button", { name: "Finish" })).toBeTruthy();
   });

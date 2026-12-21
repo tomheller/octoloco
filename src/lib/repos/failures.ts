@@ -27,7 +27,7 @@ export const MESSAGES: Record<CloneFailure, string> = {
   Cancelled: "Cancelled.",
   GitMissing: "git is not installed.",
   CloneFailed: "git could not clone it. Try the command below in a terminal.",
-  CloneAuth: "git has no credentials for GitHub. Run gh auth setup-git, or try SSH.",
+  CloneAuth: "Couldn't sign in to GitHub. For SSH, add your key to GitHub (check with ssh -T git@github.com); for HTTPS, run gh auth setup-git.",
   CloneNotFound: "The repo was not found or this account cannot see it. An org may need SAML single sign-on authorised for your token.",
   CloneNetwork: "GitHub could not be reached. Check the connection and retry.",
   CloneDisk: "The disk is full.",
@@ -39,12 +39,12 @@ export const MESSAGES: Record<CloneFailure, string> = {
 export const isFailure = (c: CloneFailure) => c !== "Cancelled";
 /** Failures where every other repo will fail the same way, so Clone all stops. */
 export const stopsBatch = (c: CloneFailure) => c === "CloneAuth" || c === "CloneDisk" || c === "GitMissing" || c === "InvalidRoot";
-/** SSH is worth offering for these. */
-export const sshMightHelp = (c: CloneFailure) => c === "CloneAuth" || c === "CloneNotFound" || c === "CloneFailed";
+/** Clones go over SSH first; HTTPS is worth offering after these. */
+export const httpsMightHelp = (c: CloneFailure) => c === "CloneAuth" || c === "CloneNotFound" || c === "CloneFailed";
 
 /** The fix for a batch-stopping failure, in words. */
 export function batchAdvice(c: CloneFailure): string {
-  return c === "CloneAuth" ? "Clone all stopped: git has no credentials for GitHub. Run gh auth setup-git in a terminal, or retry with SSH."
+  return c === "CloneAuth" ? "Clone all stopped: couldn't sign in to GitHub. Add your SSH key to GitHub, or retry over HTTPS (needs gh auth setup-git)."
     : c === "CloneDisk" ? "Clone all stopped: the disk is full."
     : c === "GitMissing" ? "Clone all stopped: git is not installed."
     : "Clone all stopped: the code root in Settings is not usable.";

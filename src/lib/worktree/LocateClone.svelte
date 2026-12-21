@@ -2,7 +2,7 @@
   // W10: the worktree action for a PR's repo. A repo with no local_path gets
   // the action disabled with a stated reason, a "Locate clone" picker that
   // stores the chosen directory through set_repo_local_path, and a banner
-  // with the `gh repo clone` command for that repo.
+  // with the `git clone` command (over SSH) for that repo.
   let {
     repoId,
     repoFullName,
@@ -29,7 +29,7 @@
   let busy = $state(false);
 
   const path = $derived(localPath ?? located);
-  const cloneCommand = $derived(`gh repo clone ${repoFullName}`);
+  const cloneCommand = $derived(`git clone git@github.com:${repoFullName}.git`);
 
   async function locate() {
     if (busy) return;

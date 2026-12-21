@@ -94,10 +94,10 @@ Write each requirement as one row under its section, in this format. The fence k
 - W7 [approved, must] Git operations are integration-tested on temp repos: a bare remote, a clone and simulated PR refs. | gate: src-tauri/src/git/worktree_tests.rs
 - W8 [approved, must] Opening a worktree confirms path, origin fetch, and launch action; opening in editor is the default. | gate: review | serves: G3, W4
 - W9 [approved, must] Worktree creation streams real-time git progress; pressing Esc cancels and cleans up partial directories. | gate: review | serves: W4
-- W10 [approved, aim] Unmapped repositories offer a "Locate clone" directory picker, a Clone button and the `gh repo clone` command in the UI. | gate: review | serves: W3
-- W11 [approved, must] The code root holds clones at `<root>/<org>/<repo>`; the Clone button runs `git clone` there with streamed progress, Esc cancels and removes the partial folder, and the result is stored as `repo.local_path`. | gate: src-tauri/src/commands/repos_tests.rs | serves: W10
+- W10 [approved, aim] Unmapped repositories offer a "Locate clone" directory picker, a Clone button and the `git clone` command (over SSH) in the UI. | gate: review | serves: W3
+- W11 [approved, must] The code root holds clones at `<root>/<org>/<repo>`; the Clone button (and Clone all) runs `git clone` there over SSH by default, with streamed progress, Esc cancels and removes the partial folder, and the result is stored as `repo.local_path`. | gate: src-tauri/src/commands/repos_tests.rs | serves: W10
 - W12 [approved, must] The Repos view lists every repo of the enabled orgs, cloned or not, with Clone and Clone all per org. | gate: src/lib/repos/Repos.test.ts | serves: W11
-- W13 [approved, must] A failed clone says why (credentials, not found, network, disk), is remembered across views, and can be retried one by one, all at once, or over SSH; Clone all stops on a failure every repo would share; a clone is made in a `.octoloco-partial` sibling and renamed, so the real path is never half-made, and leftovers are removed at start. | gate: src-tauri/src/git/clone.rs | serves: W11
+- W13 [approved, must] A failed clone says why (credentials, not found, network, disk), is remembered across views, and can be retried one by one, all at once, or over HTTPS (SSH is tried first); Clone all stops on a failure every repo would share; a clone is made in a `.octoloco-partial` sibling and renamed, so the real path is never half-made, and leftovers are removed at start. | gate: src-tauri/src/git/clone.rs | serves: W11
 
 ## U · UI
 - U1 [approved, must] Inbox view with Needs me, Pinned, Waiting and Done sections, reason chips and keyboard navigation. | gate: review

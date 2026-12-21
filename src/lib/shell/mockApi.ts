@@ -111,8 +111,10 @@ export interface MockApi extends Api {
   emitWorktreeProgress(p: WorktreeProgress_Deserialize): void;
   repos: RepoInfo_Serialize[];
   cloneRepoCalls: number[];
-  /** The repo ids cloned over SSH. */
+  /** The repo ids cloned over SSH (the default). */
   cloneRepoSshCalls: number[];
+  /** The repo ids cloned over HTTPS. */
+  cloneRepoHttpsCalls: number[];
   cancelCloneRepoCalls: number[];
   /** What cloneRepo resolves to; the default maps the repo to its clone target. */
   cloneRepoImpl: (repoId: number) => Promise<{ ok: string } | { error: RepoCommandError | "Unknown" }>;
@@ -534,6 +536,7 @@ export function mockApi(
     repos: [],
     cloneRepoCalls: [],
     cloneRepoSshCalls: [],
+    cloneRepoHttpsCalls: [],
     cancelCloneRepoCalls: [],
     cloneRepoImpl: async (repoId) => {
       const r = m.repos.find((x) => x.repo_id === repoId);
@@ -544,9 +547,9 @@ export function mockApi(
     async listRepos() {
       return { ok: m.repos.map((r) => ({ ...r })) };
     },
-    async cloneRepo(repoId, ssh = false) {
+    async cloneRepo(repoId, ssh = true) {
       m.cloneRepoCalls.push(repoId);
-      if (ssh) m.cloneRepoSshCalls.push(repoId);
+      (ssh ? m.cloneRepoSshCalls : m.cloneRepoHttpsCalls).push(repoId);
       return m.cloneRepoImpl(repoId);
     },
     async cancelCloneRepo(repoId) {

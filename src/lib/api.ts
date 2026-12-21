@@ -158,7 +158,7 @@ export interface Api {
   setRepoLocalPath(repoId: number, path: string): Promise<Result<null, ClonesError>>;
   /** Every repo of the enabled orgs with its clone state (the Repos view). */
   listRepos(): Promise<Result<RepoInfo_Serialize[], RepoCommandError>>;
-  /** Clones a repo to <root>/<org>/<repo>; progress arrives on onRepoClone. Returns the clone's path. */
+  /** Clones a repo to <root>/<org>/<repo>, over SSH unless `ssh` is false (HTTPS); progress arrives on onRepoClone. Returns the clone's path. */
   cloneRepo(repoId: number, ssh?: boolean): Promise<Result<string, RepoCommandError>>;
   /** Cancels the clone in flight for `repoId`; the partial folder is removed. */
   cancelCloneRepo(repoId: number): Promise<Result<null, never>>;
@@ -298,7 +298,7 @@ export const tauriApi: Api = {
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),
   launchWorktree: (path, target) => call(() => commands.launchWorktree(path, target), LAUNCH_CODES),
   listRepos: () => call(() => commands.listRepos(), REPO_CODES),
-  cloneRepo: (repoId, ssh = false) => call(() => commands.cloneRepo(repoId, ssh), REPO_CODES),
+  cloneRepo: (repoId, ssh = true) => call(() => commands.cloneRepo(repoId, ssh), REPO_CODES),
   cancelCloneRepo: (repoId) => call(async () => (await commands.cancelCloneRepo(repoId), null), []),
   onRepoClone: (cb) => events.reposClone.listen((e) => cb(e.payload)),
   onWorktreeProgress: (cb) => events.worktreeProgress.listen((e) => cb(e.payload)),

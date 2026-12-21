@@ -52,7 +52,7 @@
     /** Why "Clone them" stopped early (credentials, disk), or null. */
     cloneStopped?: string | null;
     onclonepending?: () => void;
-    /** Retry the failed clones; `ssh` clones them over SSH. */
+    /** Retry the failed clones: over SSH, or over HTTPS when `ssh` is false. */
     onretryfailed?: (ssh: boolean) => void;
     onrecheck?: () => void;
     ontoggleorg?: (login: string, on: boolean) => void;
@@ -172,8 +172,8 @@
                 {#each cloneFailed as f (f.name)}<li><code>{f.name}</code> {f.reason}</li>{/each}
               </ul>
               <span class="row">
-                <button type="button" data-testid="wizard-retry-failed" onclick={() => onretryfailed(false)}>Retry failed</button>
-                <button type="button" data-testid="wizard-retry-ssh" onclick={() => onretryfailed(true)}>Retry over SSH</button>
+                <button type="button" data-testid="wizard-retry-failed" onclick={() => onretryfailed(true)}>Retry failed</button>
+                <button type="button" data-testid="wizard-retry-https" onclick={() => onretryfailed(false)}>Retry over HTTPS</button>
                 <span class="note">You can also continue and clone from Repos later.</span>
               </span>
             </div>

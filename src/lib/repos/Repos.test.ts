@@ -54,12 +54,12 @@ describe("Repos view", () => {
     await screen.findByRole("button", { name: "Clone acme/api" });
   });
 
-  it("a failed clone shows a reason and the gh command to run by hand", async () => {
+  it("a failed clone shows a reason and the git command to run by hand", async () => {
     const api = setup([repo(1, "acme", "api")]);
     api.cloneRepoImpl = async () => ({ error: "CloneFailed" });
     await fireEvent.click(await screen.findByRole("button", { name: "Clone acme/api" }));
     expect((await screen.findByRole("alert")).textContent).toContain("could not clone");
-    expect(screen.getByText("api").closest("li")!.textContent).toContain("gh repo clone acme/api /code/acme/api");
+    expect(screen.getByText("api").closest("li")!.textContent).toContain("git clone git@github.com:acme/api.git /code/acme/api");
   });
 
   it("Clone all clones the org's uncloned, non-archived repos one after another", async () => {
@@ -95,23 +95,35 @@ describe("Repos view: failed clones", () => {
     expect(screen.getByRole("button", { name: "Retry acme/api" })).toBeTruthy();
   });
 
-  it("Try SSH retries one repo over SSH; it is not offered for a network failure", async () => {
+  it("clones over SSH by default, and Clone all does too", async () => {
+    const api = setup([repo(1, "acme", "api"), repo(2, "acme", "web"), repo(3, "acme", "cli")]);
+    api.cloneRepoImpl = async (id) => ({ ok: `/code/acme/${id}` });
+    await fireEvent.click(await screen.findByRole("button", { name: "Clone acme/api" }));
+    await waitFor(() => expect(api.cloneRepoSshCalls).toEqual([1]));
+    await fireEvent.click(await screen.findByRole("button", { name: "Clone all (2)" }));
+    await waitFor(() => expect(api.cloneRepoSshCalls).toEqual([1, 2, 3]));
+    expect(api.cloneRepoHttpsCalls).toEqual([]);
+  });
+
+  it("Try HTTPS retries one repo over HTTPS; it is not offered for a network failure", async () => {
     const api = setup([repo(1, "acme", "api"), repo(2, "acme", "web")]);
     api.cloneRepoImpl = async (id) => ({ error: id === 1 ? "CloneAuth" : "CloneNetwork" });
     await fireEvent.click(await screen.findByRole("button", { name: "Clone acme/api" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Clone acme/web" }));
     await screen.findByRole("button", { name: "Retry acme/web" });
-    expect(screen.queryByRole("button", { name: "Retry acme/web over SSH" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry acme/web over HTTPS" })).toBeNull();
     api.cloneRepoImpl = async (id) => ({ ok: `/code/acme/${id}` });
-    await fireEvent.click(screen.getByRole("button", { name: "Retry acme/api over SSH" }));
-    await waitFor(() => expect(api.cloneRepoSshCalls).toEqual([1]));
+    await fireEvent.click(screen.getByRole("button", { name: "Retry acme/api over HTTPS" }));
+    await waitFor(() => expect(api.cloneRepoHttpsCalls).toEqual([1]));
+    // The first clones, and a plain Retry, went over SSH.
+    expect(api.cloneRepoSshCalls).toEqual([1, 2]);
   });
 
   it("Clone all stops on the first auth failure and says what to do; other failures do not stop it", async () => {
     const api = setup([repo(1, "acme", "a"), repo(2, "acme", "b"), repo(3, "acme", "c")]);
     api.cloneRepoImpl = async () => ({ error: "CloneAuth" });
     await fireEvent.click(await screen.findByRole("button", { name: "Clone all (3)" }));
-    await waitFor(() => expect(screen.getByTestId("batch-stopped").textContent).toContain("gh auth setup-git"));
+    await waitFor(() => expect(screen.getByTestId("batch-stopped").textContent).toContain("SSH key"));
     expect(api.cloneRepoCalls).toEqual([1]);
 
     cloneFailures.set({});
@@ -121,14 +133,14 @@ describe("Repos view: failed clones", () => {
     await waitFor(() => expect(api2.cloneRepoCalls).toEqual([11, 12]));
   });
 
-  it("Retry failed retries every failed repo, over SSH when asked", async () => {
+  it("Retry failed retries every failed repo over SSH; over HTTPS when asked", async () => {
     const api = setup([repo(1, "acme", "a"), repo(2, "acme", "b")]);
     api.cloneRepoImpl = async () => ({ error: "CloneFailed" });
     await fireEvent.click(await screen.findByRole("button", { name: "Clone all (2)" }));
     await waitFor(() => expect(screen.getByTestId("failed-bar").textContent).toContain("2 clones failed"));
     api.cloneRepoImpl = async (id) => ({ ok: `/code/${id}` });
-    await fireEvent.click(screen.getByRole("button", { name: "Retry failed over SSH" }));
-    await waitFor(() => expect(api.cloneRepoSshCalls).toEqual([1, 2]));
+    await fireEvent.click(screen.getByRole("button", { name: "Retry failed over HTTPS" }));
+    await waitFor(() => expect(api.cloneRepoHttpsCalls).toEqual([1, 2]));
     await waitFor(() => expect(screen.queryByTestId("failed-bar")).toBeNull());
   });
 

@@ -52,6 +52,7 @@ pub fn classify(stderr: &str) -> CloneError {
         "could not read password",
         "terminal prompts disabled",
         "permission denied (publickey)",
+        "host key verification failed",
         "invalid username or password",
         "error: 401",
     ]) {
@@ -326,6 +327,7 @@ mod tests {
                 Auth,
             ),
             ("git@github.com: Permission denied (publickey).", Auth),
+            ("Host key verification failed.", Auth),
             (
                 "remote: Repository not found.\nfatal: repository 'https://github.com/a/b.git/' not found",
                 NotFound,

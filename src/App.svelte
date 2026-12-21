@@ -136,8 +136,8 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   }
   let wizardFailed = $state<Array<{ id: number; name: string; reason: string }>>([]);
   let wizardStopped = $state<string | null>(null);
-  /** Clone the repos with open PRs (or just the failed ones again, over SSH if asked). */
-  async function clonePending(onlyFailed = false, ssh = false) {
+  /** Clone the repos with open PRs over SSH, or over HTTPS when `ssh` is false (or just the failed ones again). */
+  async function clonePending(onlyFailed = false, ssh = true) {
     const rp = await api.listRepos();
     if (!("ok" in rp)) return;
     const failedIds = new Set(wizardFailed.map((f) => f.id));

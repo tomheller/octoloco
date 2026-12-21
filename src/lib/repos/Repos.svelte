@@ -7,7 +7,7 @@
   import type { Api } from "../api";
   import type { RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize } from "../bindings";
   import Icon from "../shell/Icon.svelte";
-  import { batchAdvice, clearFailure, cloneFailures, isFailure, MESSAGES, recordFailure, sshMightHelp, stopsBatch } from "./failures";
+  import { batchAdvice, clearFailure, cloneFailures, isFailure, MESSAGES, recordFailure, httpsMightHelp, stopsBatch } from "./failures";
 
   let {
     api,
@@ -64,7 +64,7 @@
   const cloneable = (rs: Row[]) => rs.filter((r) => !r.local_path && !r.is_archived && running[r.repo_id] === undefined);
 
   /** Clones one repo; resolves to the failure code, or null when it worked or was cancelled. */
-  async function clone(r: Row, ssh = false): Promise<RepoCommandError | "Unknown" | null> {
+  async function clone(r: Row, ssh = true): Promise<RepoCommandError | "Unknown" | null> {
     if (running[r.repo_id] !== undefined) return null;
     running[r.repo_id] = "Starting…";
     clearFailure(r.repo_id);
@@ -101,7 +101,7 @@
     void api.cancelCloneRepo(r.repo_id);
   }
 
-  /** Retry every repo that failed, over SSH when asked. */
+  /** Retry every repo that failed, over HTTPS when `ssh` is false. */
   async function retryFailed(ssh: boolean) {
     batchStopped = null;
     const failed = (repos ?? []).filter((r) => !r.local_path && $cloneFailures[r.repo_id] !== undefined);
@@ -148,8 +148,8 @@
     {#if failedCount > 0}
       <div class="failed-bar" data-testid="failed-bar">
         <span>{failedCount} clone{failedCount === 1 ? "" : "s"} failed.</span>
-        <button type="button" disabled={allRunning !== null} onclick={() => retryFailed(false)}>Retry failed</button>
-        <button type="button" disabled={allRunning !== null} onclick={() => retryFailed(true)}>Retry failed over SSH</button>
+        <button type="button" disabled={allRunning !== null} onclick={() => retryFailed(true)}>Retry failed</button>
+        <button type="button" disabled={allRunning !== null} onclick={() => retryFailed(false)}>Retry failed over HTTPS</button>
       </div>
     {/if}
     {#each orgs as [org, rs] (org)}
@@ -179,7 +179,7 @@
                   <span class="prog" data-testid="clone-progress">{running[r.repo_id]}</span>
                 {:else if $cloneFailures[r.repo_id]}
                   <span class="err" role="alert">{MESSAGES[$cloneFailures[r.repo_id]]}</span>
-                  <code class="path">gh repo clone {r.full_name} {r.clone_target}</code>
+                  <code class="path">git clone git@github.com:{r.full_name}.git {r.clone_target}</code>
                 {:else}
                   <code class="path dim">{r.clone_target}</code>
                 {/if}
@@ -191,8 +191,8 @@
                   <button type="button" onclick={() => cancelOne(r)}>Cancel</button>
                 {:else if $cloneFailures[r.repo_id]}
                   <button type="button" class="primary" aria-label={`Retry ${r.full_name}`} onclick={() => clone(r)}>Retry</button>
-                  {#if sshMightHelp($cloneFailures[r.repo_id])}
-                    <button type="button" aria-label={`Retry ${r.full_name} over SSH`} onclick={() => clone(r, true)}>Try SSH</button>
+                  {#if httpsMightHelp($cloneFailures[r.repo_id])}
+                    <button type="button" aria-label={`Retry ${r.full_name} over HTTPS`} onclick={() => clone(r, false)}>Try HTTPS</button>
                   {/if}
                 {:else}
                   <button type="button" class="primary" aria-label={`Clone ${r.full_name}`} onclick={() => clone(r)}>Clone</button>
