@@ -265,7 +265,7 @@ async fn the_sweep_run_row_keeps_the_first_failure_across_accounts() {
 }
 
 #[tokio::test]
-async fn after_a_gh_auth_switch_the_old_accounts_data_is_not_fetched_with_the_new_one() {
+async fn after_a_gh_auth_switch_the_old_account_is_read_with_its_own_token() {
     use crate::sync::scope::{Scope, covers};
     let db = fixture("switch");
     // gh is now active as someone else; tom (not an enabled extra) owns acme/PR_AAAA.
@@ -280,20 +280,28 @@ async fn after_a_gh_auth_switch_the_old_accounts_data_is_not_fetched_with_the_ne
         unreachable: vec![],
         active: Some("someone-else"),
     });
-    // acme is tom's org: refused, and no call is made as the current gh account.
+    // acme is tom's org: read as tom, never with the current gh account.
     let acme = enabled_orgs(&db)
         .unwrap()
         .into_iter()
         .find(|o| o.login == "acme")
         .unwrap();
-    assert!(r.sync_org(&db, &acme).await.is_err());
+    let _ = r.sync_org(&db, &acme).await;
+    assert!(calls(&log).iter().any(|(w, _)| w == "tom"));
     assert!(
         calls(&log).iter().all(|(w, _)| w != "primary"),
         "{:?}",
         calls(&log)
     );
-    // Detail fetches nothing for tom's PR with the primary client either.
+    // Detail reads tom's PR as tom, and never with the primary client.
     let _ = r.sync_details(&db, "2026-01-01T00:00:00Z").await.unwrap();
+    assert!(
+        calls(&log)
+            .iter()
+            .any(|(w, what)| w == "tom" && what.contains("PR_AAAA")),
+        "{:?}",
+        calls(&log)
+    );
     assert!(
         calls(&log)
             .iter()
@@ -310,6 +318,62 @@ async fn after_a_gh_auth_switch_the_old_accounts_data_is_not_fetched_with_the_ne
         Ok(())
     })
     .unwrap();
+}
+
+#[tokio::test]
+async fn an_inactive_account_that_is_not_logged_in_is_skipped_never_run_as_the_active_one() {
+    let db = fixture("switch-nologin");
+    let log: Log = Default::default();
+    let r = Routed(Src {
+        log: log.clone(),
+        unreachable: vec!["tom"],
+        active: Some("tom-work"),
+    });
+    let acme = enabled_orgs(&db)
+        .unwrap()
+        .into_iter()
+        .find(|o| o.login == "acme")
+        .unwrap();
+    assert!(r.sync_org(&db, &acme).await.is_err());
+    let run = r.sync_details(&db, "2026-01-01T00:00:00Z").await.unwrap();
+    assert!(
+        calls(&log).iter().all(|(w, _)| w != "primary"),
+        "{:?}",
+        calls(&log)
+    );
+    assert!(
+        run.batches.iter().any(|b| b.result.is_err()),
+        "the unreadable account is reported"
+    );
+}
+
+#[tokio::test]
+async fn the_repo_catalog_reads_the_main_account_when_gh_is_active_as_another() {
+    let db = fixture("catalog-switch");
+    let log: Log = Default::default();
+    let src = Src {
+        log: log.clone(),
+        unreachable: vec![],
+        active: Some("tom-work"),
+    };
+    let _ = crate::commands::repo_catalog::refresh_catalog_routed(&src, &db).await;
+    let who: Vec<String> = calls(&log).into_iter().map(|(w, _)| w).collect();
+    assert!(who.iter().any(|w| w == "tom"), "{who:?}");
+    assert!(who.iter().any(|w| w == "tom-work"), "{who:?}");
+    assert!(who.iter().all(|w| w != "primary"), "{who:?}");
+    // And an account that cannot be read is skipped, not served by the active one.
+    let log: Log = Default::default();
+    let src = Src {
+        log: log.clone(),
+        unreachable: vec!["tom"],
+        active: Some("tom-work"),
+    };
+    let _ = crate::commands::repo_catalog::refresh_catalog_routed(&src, &db).await;
+    assert!(
+        calls(&log)
+            .iter()
+            .all(|(w, _)| w != "primary" && w != "tom")
+    );
 }
 
 #[tokio::test]

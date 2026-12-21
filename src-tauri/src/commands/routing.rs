@@ -1,7 +1,10 @@
-//! Runs each sync step as the account that owns the data. Accounts that are
-//! not enabled extras use the primary client (gh's active account, as
-//! before); each enabled extra gets a client carrying its own token, read
-//! fresh for the call and kept in memory only.
+//! Runs each sync step as the account that owns the data. An account that is
+//! not an enabled extra uses the primary client while gh is active as it;
+//! when gh is active as someone else it is read with its own token instead
+//! (so `gh auth switch` never hides the main account), and each enabled extra
+//! always gets a client carrying its own token. Tokens are read fresh for the
+//! call and kept in memory only; an account whose token cannot be read is
+//! skipped, never run as another account.
 
 use crate::commands::sync::{DetailSyncer, OrgSyncer, SweepSyncer};
 use crate::db::{Db, DbError};
@@ -137,6 +140,64 @@ pub fn primary_may_serve(active: Option<&str>, account_login: &str) -> bool {
     active.is_none_or(|a| a.eq_ignore_ascii_case(account_login))
 }
 
+/// The client for an org of an account that is not an enabled extra: the
+/// primary client when gh is active as that account (or the active account is
+/// unknown), else that account's own token. Errors when the token cannot be
+/// read, so the org is skipped rather than read as another account.
+pub async fn client_for_unenabled<S: ClientSource>(
+    src: &S,
+    active: Option<&str>,
+    login: &str,
+) -> Result<S::Client, GhError> {
+    if primary_may_serve(active, login) {
+        Ok(src.primary())
+    } else {
+        src.for_account(login).await
+    }
+}
+
+/// Accounts that are not enabled extras, are not the one gh is active as, and
+/// own an enabled org: `(account id, login)`. They are read with their own
+/// token. Empty when the active account is unknown (the primary client then
+/// serves every such account, as before).
+fn others(db: &Db, active: Option<&str>) -> Result<Vec<(i64, String)>, DbError> {
+    let Some(active) = active else {
+        return Ok(Vec::new());
+    };
+    let rows = db.read(|c| {
+        let mut st = c.prepare(
+            "SELECT a.id, a.login FROM account a WHERE a.enabled = 0
+             AND EXISTS (SELECT 1 FROM org o WHERE o.account_id = a.id AND o.enabled = 1)
+             ORDER BY a.id",
+        )?;
+        let rows = st
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    })?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, l)| !l.eq_ignore_ascii_case(active))
+        .collect())
+}
+
+/// Every account read with its own token for detail and sweep: the enabled
+/// extras (`Scope::Account`), then the other logged-in accounts that own
+/// enabled orgs (`Scope::ActiveOnly`, the same "not an enabled extra" slice
+/// the primary client reads for the active account).
+fn token_targets(db: &Db, active: Option<&str>) -> Result<Vec<(Scope, String)>, DbError> {
+    let mut v: Vec<(Scope, String)> = extras(db)?
+        .into_iter()
+        .map(|(id, l)| (Scope::Account(id), l))
+        .collect();
+    v.extend(
+        others(db, active)?
+            .into_iter()
+            .map(|(id, l)| (Scope::ActiveOnly(id), l)),
+    );
+    Ok(v)
+}
+
 /// The enabled extra accounts: `(account id, login)`.
 fn extras(db: &Db) -> Result<Vec<(i64, String)>, DbError> {
     Ok(db
@@ -155,13 +216,12 @@ impl<S: ClientSource> OrgSyncer for Routed<S> {
                 crate::sync::discovery::sync_org(&c, db, org).await
             }
             Some((_, login, false)) => {
-                // Not an enabled extra: only gh's active account may be read
-                // with the primary client. After a `gh auth switch` elsewhere,
-                // this org's account is no longer the one gh would use.
-                if !primary_may_serve(active_login(&self.0).await.as_deref(), &login) {
-                    return Err(GhError::NotAuthenticated.into());
-                }
-                crate::sync::discovery::sync_org(&self.0.primary(), db, org).await
+                // Not an enabled extra: gh's active account is read with the
+                // primary client; after a `gh auth switch` elsewhere this org's
+                // account is read with its own token (or skipped if it has none).
+                let active = active_login(&self.0).await;
+                let c = client_for_unenabled(&self.0, active.as_deref(), &login).await?;
+                crate::sync::discovery::sync_org(&c, db, org).await
             }
             None => crate::sync::discovery::sync_org(&self.0.primary(), db, org).await,
         }
@@ -171,12 +231,13 @@ impl<S: ClientSource> OrgSyncer for Routed<S> {
 impl<S: ClientSource> DetailSyncer for Routed<S> {
     async fn sync_details(&self, db: &Db, now: &str) -> Result<DetailRun, DbError> {
         let hook = crate::inbox::recompute_hook;
-        let scope = primary_scope(db, active_login(&self.0).await.as_deref())?;
+        let active = active_login(&self.0).await;
+        let scope = primary_scope(db, active.as_deref())?;
         let mut run = sync_details_scoped(&self.0.primary(), db, &[], now, hook, scope).await?;
-        for (id, login) in extras(db)? {
+        for (scope, login) in token_targets(db, active.as_deref())? {
             match self.0.for_account(&login).await {
                 Ok(c) => {
-                    let r = sync_details_scoped(&c, db, &[], now, hook, Scope::Account(id)).await?;
+                    let r = sync_details_scoped(&c, db, &[], now, hook, scope).await?;
                     run.batches.extend(r.batches);
                     run.skipped.extend(r.skipped);
                 }
@@ -194,12 +255,13 @@ impl<S: ClientSource> DetailSyncer for Routed<S> {
 impl<S: ClientSource> SweepSyncer for Routed<S> {
     async fn sweep(&self, db: &Db, now: &str) -> Result<SweepRun, DbError> {
         let hook = crate::inbox::recompute_hook;
-        let scope = primary_scope(db, active_login(&self.0).await.as_deref())?;
+        let active = active_login(&self.0).await;
+        let scope = primary_scope(db, active.as_deref())?;
         let mut run = sweep_closures_scoped(&self.0.primary(), db, now, hook, scope).await?;
-        for (id, login) in extras(db)? {
+        for (scope, login) in token_targets(db, active.as_deref())? {
             match self.0.for_account(&login).await {
                 Ok(c) => {
-                    let r = sweep_closures_scoped(&c, db, now, hook, Scope::Account(id)).await?;
+                    let r = sweep_closures_scoped(&c, db, now, hook, scope).await?;
                     run.batches.extend(r.batches);
                     run.skipped.extend(r.skipped);
                 }

@@ -62,10 +62,13 @@ pub async fn refresh_catalog_routed<S: ClientSource>(src: &S, db: &Db) -> usize 
                 Ok(c) => refresh_org(&c, db, &org).await,
                 Err(_) => false,
             },
-            Ok(Some((_, login, false)))
-                if !crate::commands::routing::primary_may_serve(active.as_deref(), &login) =>
-            {
-                false
+            Ok(Some((_, login, false))) => {
+                match crate::commands::routing::client_for_unenabled(src, active.as_deref(), &login)
+                    .await
+                {
+                    Ok(c) => refresh_org(&c, db, &org).await,
+                    Err(_) => false,
+                }
             }
             _ => refresh_org(&src.primary(), db, &org).await,
         };

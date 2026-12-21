@@ -63,7 +63,17 @@ pub async fn refresh_teams_routed<S: ClientSource>(src: &S, db: &Db) -> usize {
                 (None, Some(m)) => m.eq_ignore_ascii_case(&a.login),
                 (None, None) => true,
             };
-            mine && refresh_my_teams(&src.primary(), &mut cache).await.is_ok()
+            if mine {
+                refresh_my_teams(&src.primary(), &mut cache).await.is_ok()
+            } else if active.is_some() {
+                // gh is active as someone else: read this account with its own token.
+                match src.for_account(&a.login).await {
+                    Ok(c) => refresh_my_teams(&c, &mut cache).await.is_ok(),
+                    Err(_) => false,
+                }
+            } else {
+                false
+            }
         };
         if fetched && cache.stored {
             ok += 1;
@@ -190,10 +200,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn after_a_gh_switch_the_old_account_is_not_read_with_the_new_one() {
+    async fn after_a_gh_switch_the_old_account_is_read_with_its_own_token_not_the_new_ones() {
         let (db, dir) = db("switch");
         let log: Arc<Mutex<Vec<String>>> = Default::default();
-        // gh is now active as someone else: tom (not an extra) must not be refreshed.
+        // gh is now active as someone else: tom (not an extra) is read as tom, never as someone else.
         let n = refresh_teams_routed(
             &Src {
                 active: Some("someone"),
@@ -202,9 +212,10 @@ mod tests {
             &db,
         )
         .await;
-        assert_eq!(n, 1, "stored accounts");
-        assert!(!log.lock().unwrap().contains(&"primary".to_string()));
-        assert!(teams_of(&db, "tom").is_empty());
+        assert_eq!(n, 2, "stored accounts");
+        let who = log.lock().unwrap().clone();
+        assert!(!who.contains(&"primary".to_string()), "{who:?}");
+        assert!(who.contains(&"tom".to_string()), "{who:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
