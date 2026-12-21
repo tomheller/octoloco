@@ -57,7 +57,8 @@ impl Fixture {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let dir = std::fs::canonicalize(&dir).unwrap();
+        // Without the \\?\ prefix: git reads that as a host name when it is a remote.
+        let dir = crate::platform::plain_path(std::fs::canonicalize(&dir).unwrap());
         let remote = dir.join("remote.git");
         let seed = dir.join("seed");
         let clone = dir.join("clone");

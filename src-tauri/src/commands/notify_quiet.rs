@@ -233,9 +233,11 @@ mod command_tests {
 
     fn temp_db(tag: &str) -> TempDb {
         let dir = std::env::temp_dir().join(format!(
-            "octoloco-n14-{tag}-{}-{:?}",
+            "octoloco-n14-{tag}-{}-{}",
             std::process::id(),
             SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let db = Db::open(&dir.join("t.db")).unwrap();

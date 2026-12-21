@@ -1,0 +1,6 @@
+# Source files are checked out with LF on every platform: tests compare them
+# byte for byte with freshly generated output (the IPC bindings).
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
