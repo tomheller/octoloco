@@ -214,14 +214,66 @@ fn find_clones(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Clones in a code root, looking only where the app's layout puts them:
+/// directly in `root` (`root/<repo>`) and in `root/<org>` for the given orgs
+/// (`root/<org>/<repo>`). Every other folder is left alone, so a large
+/// projects folder is not walked.
+fn find_org_clones(root: &Path, orgs: &[String], out: &mut Vec<PathBuf>) {
+    if is_clone(root) {
+        out.push(root.to_path_buf());
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    for d in dirs {
+        let is_org = d
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| orgs.iter().any(|o| o.eq_ignore_ascii_case(n)));
+        if is_clone(&d) {
+            out.push(d);
+        } else if is_org {
+            find_clones(&d, 1, out);
+        }
+    }
+}
+
 /// Scans `roots` and maps each github.com `owner/name` to its clones.
 pub fn scan_roots(roots: &[PathBuf], extra_env: &[(OsString, OsString)]) -> ScanReport {
+    scan_paths(roots, &[], &[], extra_env)
+}
+
+/// [`scan_roots`] for `roots` (looked through two levels deep) plus
+/// `org_roots`, which are only searched in their `<org>` folders for `orgs`
+/// and for clones directly inside them.
+pub fn scan_paths(
+    roots: &[PathBuf],
+    org_roots: &[PathBuf],
+    orgs: &[String],
+    extra_env: &[(OsString, OsString)],
+) -> ScanReport {
     let mut clones = Vec::new();
-    for root in roots {
+    for (root, by_org) in roots
+        .iter()
+        .map(|r| (r, false))
+        .chain(org_roots.iter().map(|r| (r, true)))
+    {
         let Ok(root) = root.canonicalize() else {
             continue;
         };
-        if root.is_dir() {
+        if !root.is_dir() {
+            continue;
+        }
+        if by_org {
+            find_org_clones(&root, orgs, &mut clones);
+        } else {
             find_clones(&root, 0, &mut clones);
         }
     }
@@ -335,23 +387,25 @@ pub fn scan_clone_roots_env(
     conn: &Connection,
     extra_env: &[(OsString, OsString)],
 ) -> DbResult<ScanReport> {
-    scan_clone_roots_with(conn, &[], extra_env)
+    scan_clone_roots_with(conn, &[], &[], extra_env)
 }
 
-/// [`scan_clone_roots_env`] that also scans `extra_roots` (the code root the
-/// app clones into), then forgets clones whose folder is gone.
+/// [`scan_clone_roots_env`] that also scans `code_roots` (the folder the app
+/// clones into), but only in the folders of `orgs` (the enabled ones) and
+/// directly inside it, then forgets clones whose folder is gone.
 pub fn scan_clone_roots_with(
     conn: &Connection,
-    extra_roots: &[PathBuf],
+    code_roots: &[PathBuf],
+    orgs: &[String],
     extra_env: &[(OsString, OsString)],
 ) -> DbResult<ScanReport> {
-    let mut roots = clone_roots(conn)?;
-    for r in extra_roots {
-        if !roots.contains(r) {
-            roots.push(r.clone());
-        }
-    }
-    let mut report = scan_roots(&roots, extra_env);
+    let roots = clone_roots(conn)?;
+    let code_roots: Vec<PathBuf> = code_roots
+        .iter()
+        .filter(|r| !roots.contains(r))
+        .cloned()
+        .collect();
+    let mut report = scan_paths(&roots, &code_roots, orgs, extra_env);
     report.updated = apply_matches(conn, &report.found)? + forget_missing(conn)?;
     Ok(report)
 }

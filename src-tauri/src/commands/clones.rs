@@ -66,7 +66,12 @@ pub fn scan_clones_with(
     let code = crate::commands::repos::code_root(db).ok();
     let extra: Vec<std::path::PathBuf> = code.into_iter().collect();
     db.write(|c| {
-        let report = clone_scan::scan_clone_roots_with(c, &extra, extra_env)?;
+        // Only the enabled orgs' folders are looked through in the code root.
+        let orgs = c
+            .prepare("SELECT login FROM org WHERE enabled = 1")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        let report = clone_scan::scan_clone_roots_with(c, &extra, &orgs, extra_env)?;
         let mut st = c.prepare("SELECT full_name FROM repo")?;
         let names = st
             .query_map([], |r| r.get::<_, String>(0))?

@@ -165,7 +165,12 @@ fn w15_a_clone_in_the_code_root_is_found_without_being_a_clone_root() {
     git_repo(&code.join("acme/web"), "https://github.com/Acme/Web.git");
     assert_eq!(local_path(&f.db, 1), None);
     f.db.write(|c| {
-        let r = clone_scan::scan_clone_roots_with(c, std::slice::from_ref(&code), &env())?;
+        let r = clone_scan::scan_clone_roots_with(
+            c,
+            std::slice::from_ref(&code),
+            &["acme".into()],
+            &env(),
+        )?;
         assert_eq!(r.updated, 2);
         Ok(())
     })
@@ -187,7 +192,12 @@ fn w15_a_deleted_clone_is_no_longer_shown_as_cloned_and_returns_when_restored() 
     git_repo(&code.join("acme/api"), "git@github.com:acme/api.git");
     let scan = |db: &Db| {
         db.write(|c| {
-            clone_scan::scan_clone_roots_with(c, std::slice::from_ref(&code), &env())?;
+            clone_scan::scan_clone_roots_with(
+                c,
+                std::slice::from_ref(&code),
+                &["acme".into()],
+                &env(),
+            )?;
             Ok(())
         })
         .unwrap();
@@ -237,4 +247,47 @@ fn w15_the_summary_explains_a_scan_that_found_nothing() {
     );
     let all = format!("{got:?}");
     assert!(!all.contains("secret") && !all.contains("me:"), "{all}");
+}
+
+#[test]
+fn w15_the_code_root_is_only_searched_in_enabled_org_folders() {
+    let f = fx("only-enabled");
+    let code = f.dir.join("code");
+    git_repo(&code.join("acme/api"), "git@github.com:acme/api.git");
+    git_repo(
+        &code.join("other/unlisted"),
+        "git@github.com:other/unlisted.git",
+    );
+    git_repo(&code.join("loose"), "git@github.com:acme/web.git");
+    git_repo(&code.join("misc/deep"), "git@github.com:acme/cli.git");
+    f.db.write(|c| {
+        let r = clone_scan::scan_clone_roots_with(
+            c,
+            std::slice::from_ref(&code),
+            &["ACME".into()],
+            &env(),
+        )?;
+        // acme/api (in the org folder) and acme/web (directly in the root) are found;
+        // the other org's folder and an unrelated folder are never entered.
+        assert_eq!(r.clones, 2);
+        assert_eq!(r.found.keys().collect::<Vec<_>>(), ["acme/api", "acme/web"]);
+        Ok(())
+    })
+    .unwrap();
+    assert!(local_path(&f.db, 1).is_some() && local_path(&f.db, 2).is_some());
+    assert_eq!(local_path(&f.db, 3), None);
+}
+
+#[test]
+fn w15_with_no_enabled_org_only_clones_directly_in_the_root_count() {
+    let f = fx("no-orgs");
+    let code = f.dir.join("code");
+    git_repo(&code.join("acme/api"), "git@github.com:acme/api.git");
+    git_repo(&code.join("web"), "git@github.com:acme/web.git");
+    f.db.write(|c| {
+        let r = clone_scan::scan_clone_roots_with(c, std::slice::from_ref(&code), &[], &env())?;
+        assert_eq!(r.found.keys().collect::<Vec<_>>(), ["acme/web"]);
+        Ok(())
+    })
+    .unwrap();
 }
