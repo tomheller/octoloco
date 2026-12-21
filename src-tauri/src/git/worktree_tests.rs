@@ -162,6 +162,8 @@ fn w1_creates_the_pr_worktree_under_the_root_and_leaves_the_main_tree_alone() {
     assert!(!f.clone.join("pr.txt").exists());
 }
 
+// The odd folder name holds characters Windows does not allow in a file name.
+#[cfg(unix)]
 #[test]
 fn w1_paths_are_passed_as_arguments_never_through_a_shell() {
     let f = fixture("argv");
@@ -175,6 +177,8 @@ fn w1_paths_are_passed_as_arguments_never_through_a_shell() {
     }
 }
 
+// Uses a literal Unix home (`/home/u`), which is not absolute on Windows.
+#[cfg(unix)]
 #[test]
 fn w1_root_from_settings_expands_home_and_refuses_relative_roots() {
     let home = Path::new("/home/u");

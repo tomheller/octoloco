@@ -49,7 +49,7 @@ impl Fixture {
         let dir = std::env::temp_dir().join(format!("octoloco-wt210-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let dir = std::fs::canonicalize(&dir).unwrap();
+        let dir = crate::platform::plain_path(std::fs::canonicalize(&dir).unwrap());
         let (remote, seed, clone) = (dir.join("remote.git"), dir.join("seed"), dir.join("clone"));
         let root = dir.join("worktrees");
         sh(&dir, &["init", "-q", "--bare", "-b", "main", "remote.git"]);

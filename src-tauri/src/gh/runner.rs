@@ -416,6 +416,8 @@ mod tests {
 
     /// A real child with an injected parent environment: overrides are
     /// removed, plain-output variables forced, the user's own auth passes.
+    // Runs the Unix `env` program; on Windows the `env` found is Git's, which adds variables of its own.
+    #[cfg(unix)]
     #[tokio::test]
     async fn injected_parent_env_is_filtered() {
         let mut parent = vec![

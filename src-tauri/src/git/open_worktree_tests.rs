@@ -33,7 +33,7 @@ fn w4_c1_opens_the_pr_head_under_the_default_layout() {
     assert!(w.path.join("pr7.txt").is_file());
     let list = sh_git(&f.clone, &["worktree", "list", "--porcelain"]);
     assert!(
-        list.contains(&format!("worktree {}", want.display())),
+        list.contains(&format!("worktree {}", want.display()).replace('\\', "/")),
         "{list}"
     );
     // The main clone's working tree, HEAD and branch are untouched (W1).
@@ -57,6 +57,8 @@ fn worktrees_sit_next_to_the_clone_in_a_dot_worktrees_folder() {
     );
 }
 
+// The layout is rendered under a literal Unix root (`/w`), which is not absolute on Windows.
+#[cfg(unix)]
 #[test]
 fn w4_c1_layout_and_root_rendering() {
     let root = Path::new("/w");

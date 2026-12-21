@@ -100,7 +100,10 @@ fn w5_c2_a_deleted_or_git_removed_worktree_is_marked_removed() {
     // Removed through git: git no longer lists it at all.
     let f = Fixture::new("rec-git-removed");
     let w = open_in_worktree(&f.conn, PR_ID, NOW).unwrap();
-    sh_git(&f.clone, &["worktree", "remove", w.path.to_str().unwrap()]);
+    sh_git(
+        &f.clone,
+        &["worktree", "remove", "--force", w.path.to_str().unwrap()],
+    );
     assert_eq!(reconcile_worktrees(&f.conn, BOOT), Ok(report(0, 1, 0)));
     assert_eq!(f.rows()[0].4.as_deref(), Some(BOOT));
 }
@@ -148,7 +151,7 @@ fn w5_c2_worktrees_no_row_records_are_left_alone() {
     assert!(own.join("README.md").is_file());
     let list = sh_git(&f.clone, &["worktree", "list", "--porcelain"]);
     assert!(
-        list.contains(&format!("worktree {}", own.display())),
+        list.contains(&format!("worktree {}", own.display()).replace('\\', "/")),
         "{list}"
     );
 }

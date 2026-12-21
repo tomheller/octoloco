@@ -31,13 +31,17 @@ fn sh(dir: &std::path::Path, args: &[&str]) {
 }
 
 fn setup(tag: &str) -> T {
-    let dir = std::fs::canonicalize({
-        let d = std::env::temp_dir().join(format!("octoloco-repos-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    })
-    .unwrap();
+    // Without Windows' \\?\ prefix: git reads that as a host name when it is a remote.
+    let dir = crate::platform::plain_path(
+        std::fs::canonicalize({
+            let d =
+                std::env::temp_dir().join(format!("octoloco-repos-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            d
+        })
+        .unwrap(),
+    );
     let remote = dir.join("remote.git");
     sh(&dir, &["init", "-q", "--bare", "-b", "main", "remote.git"]);
     sh(&dir, &["init", "-q", "-b", "main", "seed"]);

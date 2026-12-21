@@ -79,7 +79,7 @@ pub fn parse_porcelain(text: &str) -> Vec<Listed> {
 
 /// The path as git would print it: symlinks resolved when it exists.
 fn canon(p: &str) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p))
+    crate::platform::plain_path(std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p)))
 }
 
 struct Row {

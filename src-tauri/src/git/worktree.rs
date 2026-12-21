@@ -164,8 +164,12 @@ fn check_ref(r: &str) -> WorktreeResult<()> {
     Ok(())
 }
 
+/// The path with symlinks resolved, in the plain form git accepts (on Windows
+/// `canonicalize` returns a `\\?\` verbatim path, which `git worktree add` refuses).
 fn canonical(p: &Path) -> WorktreeResult<PathBuf> {
-    p.canonicalize().map_err(|_| WorktreeError::Io)
+    p.canonicalize()
+        .map(crate::platform::plain_path)
+        .map_err(|_| WorktreeError::Io)
 }
 
 /// The clone's main working tree, canonical.
@@ -329,7 +333,7 @@ pub fn remove_worktree(git: &Git, clone: &Path, root: &Path, path: &Path) -> Wor
     let linked = list_worktrees(git, clone)?
         .into_iter()
         .skip(1)
-        .filter_map(|p| p.canonicalize().ok())
+        .filter_map(|p| p.canonicalize().ok().map(crate::platform::plain_path))
         .any(|p| p == path_c);
     if !linked {
         return Err(WorktreeError::NotAWorktree);

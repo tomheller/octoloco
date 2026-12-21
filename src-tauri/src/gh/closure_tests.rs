@@ -914,14 +914,18 @@ async fn h2_c3_fake_gh_failures_map_to_typed_errors() {
         }
         assert_eq!(fake.calls(), vec![expected_argv(&[OPEN])], "{tag}");
     }
-    // No gh on PATH at all.
-    let empty = std::env::temp_dir().join(format!("octoloco-no-gh-{}", std::process::id()));
-    std::fs::create_dir_all(&empty).unwrap();
-    let env: HashMap<OsString, OsString> =
-        [(OsString::from("PATH"), OsString::from(empty.as_os_str()))].into();
-    let got = fetch_closures(&PathClient { env }, &[OPEN]).await;
-    let _ = std::fs::remove_dir(&empty);
-    assert_eq!(got, Err(GhError::GhMissing));
+    // No gh on PATH at all. (Windows also looks in the parent's PATH, where the
+    // runner has gh, so an empty PATH cannot make it vanish there.)
+    #[cfg(unix)]
+    {
+        let empty = std::env::temp_dir().join(format!("octoloco-no-gh-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let env: HashMap<OsString, OsString> =
+            [(OsString::from("PATH"), OsString::from(empty.as_os_str()))].into();
+        let got = fetch_closures(&PathClient { env }, &[OPEN]).await;
+        let _ = std::fs::remove_dir(&empty);
+        assert_eq!(got, Err(GhError::GhMissing));
+    }
 }
 
 // --- H2 clause 1 (#75): on a non-zero gh exit the partial-body path accepts only a JSON object carrying an errors array; any other JSON object (errors absent, null, a string or an object) is a typed failure from stderr, never data ---

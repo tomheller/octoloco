@@ -265,14 +265,19 @@ async fn h1_c2_real_client_failures_are_typed() {
             _ => assert_eq!(got, Err(want), "{tag}"),
         }
     }
-    // No gh on PATH at all.
-    let empty = std::env::temp_dir().join(format!("octoloco-no-gh-client-{}", std::process::id()));
-    std::fs::create_dir_all(&empty).unwrap();
-    let env: HashMap<OsString, OsString> =
-        [(OsString::from("PATH"), OsString::from(empty.as_os_str()))].into();
-    let got = EnvClient { env }.viewer().await;
-    let _ = std::fs::remove_dir(&empty);
-    assert_eq!(got, Err(GhError::GhMissing));
+    // No gh on PATH at all. (Windows also looks in the parent's PATH, where the
+    // runner has gh, so an empty PATH cannot make it vanish there.)
+    #[cfg(unix)]
+    {
+        let empty =
+            std::env::temp_dir().join(format!("octoloco-no-gh-client-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let env: HashMap<OsString, OsString> =
+            [(OsString::from("PATH"), OsString::from(empty.as_os_str()))].into();
+        let got = EnvClient { env }.viewer().await;
+        let _ = std::fs::remove_dir(&empty);
+        assert_eq!(got, Err(GhError::GhMissing));
+    }
 }
 
 // --- H1 clause 3 (#87): the fixture client reads the sanitized fixtures, and a missing or invalid one is a typed GhError ---

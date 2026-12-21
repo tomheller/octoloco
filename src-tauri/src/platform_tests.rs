@@ -27,7 +27,10 @@ fn with_dirs_appends_missing_dirs_after_the_existing_ones() {
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/bin"),
     ];
-    let got = with_dirs(Some(&os("/usr/bin:/bin")), &extra);
+    let got = with_dirs(
+        Some(&std::env::join_paths(["/usr/bin", "/bin"]).unwrap()),
+        &extra,
+    );
     let dirs: Vec<PathBuf> = std::env::split_paths(&got).collect();
     assert_eq!(
         dirs,
