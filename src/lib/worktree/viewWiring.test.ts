@@ -7,8 +7,8 @@ import { mockApi } from "../shell/mockApi";
 import type { WorktreesApi } from "./wiring";
 
 const WT = [
-  { id: 1, pr_id: "PR_A", path: "/wt/acme/web/pr-11", branch: "octoloco/pr-11", head_sha: "aaa", created_at: "2026-12-01T00:00:00Z", pr_closed: false, managed: true },
-  { id: 2, pr_id: null, path: "/wt/acme/api/pr-12", branch: "octoloco/pr-12", head_sha: "bbb", created_at: "2026-12-01T00:00:00Z", pr_closed: false, managed: true },
+  { id: 1, pr_id: "PR_A", path: "/wt/acme/web/pr-11", branch: "octoloco/pr-11", head_sha: "aaa", created_at: "2026-12-01T00:00:00Z", pr_closed: false, managed: true, repo: "acme/web", contributed: false },
+  { id: 2, pr_id: null, path: "/wt/acme/api/pr-12", branch: "octoloco/pr-12", head_sha: "bbb", created_at: "2026-12-01T00:00:00Z", pr_closed: false, managed: true, repo: "acme/web", contributed: false },
 ];
 
 function doubles(refuse?: string) {

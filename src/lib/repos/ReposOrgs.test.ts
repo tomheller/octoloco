@@ -9,7 +9,7 @@ import Repos from "./Repos.svelte";
 
 const repo = (id: number, org: string, name: string): RepoInfo_Serialize => ({
   repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false,
-  local_path: null, clone_target: `/code/${org}/${name}`, open_prs: 0,
+  local_path: null, clone_target: `/code/${org}/${name}`, open_prs: 0, pushed_at: null, contributed: false,
 });
 const org = (login: string, status: RepoOrg["status"] = "Loaded", over: Partial<RepoOrg> = {}): RepoOrg => ({ login, enabled: true, status, error: null, ...over });
 

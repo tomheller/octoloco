@@ -39,7 +39,7 @@ api.planReviewSessionImpl = async (budget: number) => {
   for (const r of work) { const e = est(r) + 1; if (used + e <= budget * 0.85) { used += e; items.push({ ...mk(r), why: [`about ${est(r)} min for ~${(r.additions ?? 0) + (r.deletions ?? 0)} lines`, "you were asked by name"] }); } else left_out.push({ ...mk(r), cause: e > budget ? "TooBig" : "NoRoom" }); }
   return { ok: { budget_min: budget, speed: 1, planned_min: used, items, left_out } };
 };
-const RP = (id: number, org: string, name: string, over: any = {}) => ({ repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false, local_path: null, clone_target: `/home/tom/code/${org}/${name}`, open_prs: 0, ...over });
+const RP = (id: number, org: string, name: string, over: any = {}) => ({ repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false, local_path: null, clone_target: `/home/tom/code/${org}/${name}`, open_prs: 0, pushed_at: ago(24 * id), contributed: id < 3, ...over });
 api.repos = [RP(1, "acme", "api", { local_path: "/home/tom/code/acme/api", open_prs: 5 }), RP(2, "acme", "web", { open_prs: 2 }), RP(3, "acme", "infra"), RP(4, "acme", "legacy-billing", { is_archived: true }), RP(5, "lumen", "docs"), RP(6, "lumen", "sdk", { local_path: "/home/tom/code/lumen/sdk" })];
 api.db = [["acme", true], ["globex", true], ["lumen", true], ["initech", false]].map(([login, enabled]) => ({ login, enabled, personal: false }));
 api.repoOrgs = api.db.map((o: any) => ({ login: o.login, enabled: o.enabled, status: o.login === "globex" ? "Failed" : "Loaded", error: o.login === "globex" ? "Forbidden" : null }));
@@ -52,7 +52,7 @@ if (q.get("empty")) {
   api.db = api.db.map((o: any) => ({ ...o, enabled: o.enabled && !off }));
   api.repoOrgs = api.db.map((o: any) => ({ login: o.login, enabled: o.enabled, status: "NotLoaded", error: null }));
 }
-const WT = (id: number, path: string, branch: string, over: any = {}) => ({ id, pr_id: null, path, branch, head_sha: "a".repeat(40), created_at: ago(9), pr_closed: false, managed: true, ...over });
+const WT = (id: number, path: string, branch: string, over: any = {}) => ({ id, pr_id: null, path, branch, head_sha: "a".repeat(40), created_at: ago(9), pr_closed: false, managed: true, repo: "acme/api", contributed: true, ...over });
 const trees = q.get("empty") ? [] : [WT(1, "/home/tom/code/acme/api.worktrees/pr-87", "octoloco/pr-87"), WT(2, "/home/tom/code/acme/api.worktrees/pr-12", "octoloco/pr-12", { pr_closed: true }), WT(3, "/home/tom/code/acme/api-spike", "spike/cache", { managed: false })];
 const worktreesApi = { list: async () => trees, scan: async () => ({ clones: 2, found: trees.length, added: 0, removed: 0, unreadable: 0 }), remove: async () => {} };
 api.accounts = multi ? [

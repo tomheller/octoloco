@@ -521,7 +521,7 @@ export function mockApi(
     },
     cancelOpenWorktreeCalls: [],
     openWorktreeImpl: async (prId) => ({
-      ok: { id: 1, pr_id: prId, path: `/wt/${prId}`, branch: "octoloco/pr-1", head_sha: "abc", created_at: CHECKED_AT, pr_closed: false, managed: true },
+      ok: { id: 1, pr_id: prId, path: `/wt/${prId}`, branch: "octoloco/pr-1", head_sha: "abc", created_at: CHECKED_AT, pr_closed: false, managed: true, repo: "acme/web", contributed: false },
     }),
     async openWorktree(prId) {
       m.openWorktreeCalls.push(prId);

@@ -10,6 +10,8 @@
   import { describeScan } from "./scanNote";
   import type { AccountInfo, RepoOrg, ScanSummary } from "../bindings";
   import EmptyState from "../ui/EmptyState.svelte";
+  import Select from "../ui/Select.svelte";
+  import { recall, remember, REPO_SHOW, REPO_SORT, showRepo, sortRepos } from "./listing";
   import { catalogReason, namesOf } from "./orgNotes";
   import { batchAdvice, clearFailure, cloneFailures, isFailure, MESSAGES, recordFailure, httpsMightHelp, stopsBatch } from "./failures";
 
@@ -37,6 +39,10 @@
   let repos = $state<Row[] | null>(null);
   let failed = $state(false);
   let filter = $state("");
+  let show = $state(recall("octoloco.repos.show", REPO_SHOW));
+  let sort = $state(recall("octoloco.repos.sort", REPO_SORT));
+  /** A search or a "show" choice: only what matches is listed. */
+  const narrowed = $derived(filter.trim() !== "" || show !== "all");
   /** repo_id -> last progress line, while a clone runs. */
   let running = $state<Record<number, string>>({});
   let batchStopped = $state<string | null>(null);
@@ -151,14 +157,18 @@
 
   const visible = $derived.by(() => {
     const q = filter.trim().toLowerCase();
-    return (repos ?? []).filter((r) => q === "" || r.full_name.toLowerCase().includes(q));
+    return sortRepos(
+      (repos ?? []).filter((r) => showRepo(r, show) && (q === "" || r.full_name.toLowerCase().includes(q))),
+      sort,
+    );
   });
   const orgs = $derived.by(() => {
     const m = new Map<string, Row[]>();
     // Every enabled org has its place, with or without repos; a filter shows only matches.
-    if (!searching) for (const o of enabledOrgs) m.set(o.login, []);
+    if (!narrowed) for (const o of enabledOrgs) m.set(o.login, []);
     for (const r of visible) m.set(r.org, [...(m.get(r.org) ?? []), r]);
-    return [...m];
+    // Orgs stay in name order whatever their repos are sorted by.
+    return [...m].sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: "base" }));
   });
   const cloneable = (rs: Row[]) => rs.filter((r) => !r.local_path && !r.is_archived && running[r.repo_id] === undefined);
 
@@ -236,7 +246,11 @@
     {#if rescan}
       <button type="button" class="link" data-testid="repos-rescan" disabled={scanning} onclick={() => sync(true, true)}>{scanning ? "Scanning…" : "Rescan folders"}</button>
     {/if}
-    <input class="filter" type="search" placeholder="Filter repos" aria-label="Filter repos" bind:value={filter} />
+    <span class="controls">
+      <Select label="Show" bind:value={show} options={REPO_SHOW} onchange={(v) => remember("octoloco.repos.show", v)} />
+      <Select label="Sort by" bind:value={sort} options={REPO_SORT} onchange={(v) => remember("octoloco.repos.sort", v)} />
+      <input class="filter" type="search" placeholder="Filter repos" aria-label="Filter repos" bind:value={filter} />
+    </span>
   </div>
 
   {#if failed}
@@ -261,16 +275,20 @@
         <button type="button" disabled={allRunning !== null} onclick={() => retryFailed(false)}>Retry failed over HTTPS</button>
       </div>
     {/if}
+    {#if narrowed && orgs.length === 0}
+      <p class="muted" data-testid="repos-none">No repo matches.{show === "contributed" ? " GitHub lists only recent contributions, read with the repo lists; Refresh from GitHub reads them again." : ""}</p>
+    {/if}
     {#each orgs as [org, rs] (org)}
       {@const todo = cloneable(rs).length}
       {@const st = statusOf.get(org.toLowerCase())}
+      {@const whole = (repos ?? []).filter((r) => r.org === org)}
       <div class="org" data-testid="repos-org" data-org={org}>
         <div class="org-h">
           <button type="button" class="fold-btn" aria-expanded={isOpen(org)} aria-controls={`repos-${org}`} disabled={searching} onclick={() => toggleOrg(org)}>
             <span class="chev" class:open={isOpen(org)} aria-hidden="true"><Icon name="chevron" size={12} /></span>
             <h3>{org}</h3>
           </button>
-          <span class="sub">{#if rs.length > 0}{rs.filter((r) => r.local_path).length} of {rs.length} cloned{/if}{#if st?.status === "Loading" && rs.length > 0} · refreshing…{/if}</span>
+          <span class="sub">{#if whole.length > 0}{whole.filter((r) => r.local_path).length} of {whole.length} cloned{/if}{#if st?.status === "Loading" && rs.length > 0} · refreshing…{/if}</span>
           {#if todo > 0}
             <button type="button" class="ghost" disabled={allRunning !== null} onclick={() => cloneAll(org, rs)}>
               {allRunning === org ? "Cloning…" : `Clone all (${todo})`}
@@ -347,10 +365,11 @@
 
 <style>
   .repos { padding: var(--s-5) var(--s-7); font: var(--t-body); color: var(--text); max-width: 960px; overflow: auto; }
-  .head { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
+  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
   h2 { margin: 0; font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; }
   .sub, .muted { color: var(--muted); }
-  .filter { margin-left: auto; height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); min-width: 220px; }
+  .controls { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+  .filter { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); min-width: 220px; }
   .org { margin-bottom: var(--s-5); }
   .org-h { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-2); }
   h3 { margin: 0; font: var(--t-heading); }

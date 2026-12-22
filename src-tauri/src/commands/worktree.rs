@@ -121,6 +121,10 @@ pub struct WorktreeInfo {
     /// It sits in a folder Octoloco puts worktrees in, so it may be removed
     /// here; one the user made elsewhere is only listed (W16).
     pub managed: bool,
+    /// The repo it belongs to, "org/name".
+    pub repo: String,
+    /// The account that syncs that repo's org recently contributed to it (S27).
+    pub contributed: bool,
 }
 
 /// What a scan for worktrees found (W16).
@@ -202,6 +206,8 @@ fn info(
         created_at: row.2,
         pr_closed: false,
         managed: true,
+        repo: String::new(),
+        contributed: false,
     }
 }
 
@@ -226,7 +232,7 @@ pub fn list_worktrees_with(db: &Db) -> Result<Vec<WorktreeInfo>, WorktreeCommand
         let mut st = c.prepare(
             "SELECT w.id, w.pr_id, w.path, COALESCE(w.branch, ''), COALESCE(w.head_sha, ''), w.created_at,
                     COALESCE(p.closed_at IS NOT NULL OR p.merged_at IS NOT NULL, 0),
-                    r.local_path
+                    r.local_path, r.full_name, r.contributed
                FROM worktree w JOIN repo r ON r.id = w.repo_id LEFT JOIN pull_request p ON p.node_id = w.pr_id
               WHERE w.removed_at IS NULL ORDER BY w.id",
         )?;
@@ -238,6 +244,8 @@ pub fn list_worktrees_with(db: &Db) -> Result<Vec<WorktreeInfo>, WorktreeCommand
                 (r.get(3)?, r.get(4)?, r.get(5)?),
             );
             w.pr_closed = r.get(6)?;
+            w.repo = r.get(8)?;
+            w.contributed = r.get(9)?;
             let clone: Option<String> = r.get(7)?;
             w.managed = is_managed(
                 &w,
@@ -304,16 +312,21 @@ fn load_pr(conn: &Connection, pr_id: &str) -> Result<PrInfo, WorktreeCommandErro
 fn existing(db: &Db, pr_id: &str) -> Result<Option<WorktreeInfo>, WorktreeCommandError> {
     let found = db.read(|c| {
         Ok(c.query_row(
-            "SELECT id, path, COALESCE(branch, ''), COALESCE(head_sha, ''), created_at
-               FROM worktree WHERE pr_id = ?1 AND removed_at IS NULL ORDER BY id DESC LIMIT 1",
+            "SELECT w.id, w.path, COALESCE(w.branch, ''), COALESCE(w.head_sha, ''), w.created_at,
+                    r.full_name, r.contributed
+               FROM worktree w JOIN repo r ON r.id = w.repo_id
+              WHERE w.pr_id = ?1 AND w.removed_at IS NULL ORDER BY w.id DESC LIMIT 1",
             [pr_id],
             |r| {
-                Ok(info(
+                let mut w = info(
                     r.get(0)?,
                     Some(pr_id.to_string()),
                     r.get(1)?,
                     (r.get(2)?, r.get(3)?, r.get(4)?),
-                ))
+                );
+                w.repo = r.get(5)?;
+                w.contributed = r.get(6)?;
+                Ok(w)
             },
         )
         .optional()?)
@@ -400,7 +413,7 @@ pub fn open_worktree_with(
     let head = git(&made, &["rev-parse", "HEAD"])?.trim().to_string();
     let made = crate::platform::plain_path(std::fs::canonicalize(&made).unwrap_or(made));
     let path_s = made.to_string_lossy().into_owned();
-    let id: i64 = db.write(|c| {
+    db.write(|c| {
         Ok(c.query_row(
             "INSERT INTO worktree (repo_id, pr_id, path, branch, head_sha, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -409,16 +422,11 @@ pub fn open_worktree_with(
                head_sha = excluded.head_sha, created_at = excluded.created_at, removed_at = NULL
              RETURNING id",
             params![pr.repo_id, pr_id, path_s, branch, head, now],
-            |r| r.get(0),
+            |r| r.get::<_, i64>(0),
         )?)
     })?;
     on_event(event(pr_id, WorktreeStep::Done, Some(&made), None));
-    Ok(info(
-        id,
-        Some(pr_id.to_string()),
-        path_s,
-        (branch, head, now.to_string()),
-    ))
+    existing(db, pr_id)?.ok_or(WorktreeCommandError::NotFound)
 }
 
 /// Removes recorded worktree `id`. Refused with `NotConfirmed` unless

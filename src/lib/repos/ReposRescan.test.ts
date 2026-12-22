@@ -9,7 +9,7 @@ import { describeScan } from "./scanNote";
 
 const repo = (id: number, name: string, local: string | null = null): RepoInfo_Serialize => ({
   repo_id: id, org: "acme", name, full_name: `acme/${name}`, default_branch: "main", is_archived: false,
-  local_path: local, clone_target: `/code/acme/${name}`, open_prs: 0,
+  local_path: local, clone_target: `/code/acme/${name}`, open_prs: 0, pushed_at: null, contributed: false,
 });
 
 /** Waits until the opening scan has finished (the button is enabled again). */

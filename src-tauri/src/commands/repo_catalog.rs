@@ -5,7 +5,7 @@
 //! just enabled is read at once. A failing org never stops the others, and its
 //! reason is kept for the view. PR sync never depends on any of it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -19,7 +19,7 @@ use crate::commands::routing::{ClientSource, SystemClients, active_login, client
 use crate::db::{Db, discovery::RepoRow};
 use crate::events::{EventSink, SyncErrorCode, TauriSink};
 use crate::gh::client::GhClient;
-use crate::gh::repos::org_repos;
+use crate::gh::repos::{contributed_repos, org_repos};
 use crate::sync::discovery::{EnabledOrg, enabled_orgs};
 
 /// Repo lists change rarely; re-read a loaded org at most this often.
@@ -104,10 +104,20 @@ impl CatalogState {
 }
 
 /// Reads one org's repos as `c` and stores them.
-async fn refresh_org<C: GhClient>(c: &C, db: &Db, org: &EnabledOrg) -> Result<(), SyncErrorCode> {
+async fn refresh_org<C: GhClient>(
+    c: &C,
+    db: &Db,
+    org: &EnabledOrg,
+    seen: &mut Contributed,
+    account: &str,
+) -> Result<(), SyncErrorCode> {
     let all = org_repos(c, &org.login)
         .await
         .map_err(|e| SyncErrorCode::from(&e))?;
+    let pushed: Vec<(String, Option<String>)> = all
+        .iter()
+        .map(|r| (r.node_id.clone(), r.pushed_at.clone()))
+        .collect();
     let rows: Vec<RepoRow> = all
         .into_iter()
         .filter(|r| r.owner.eq_ignore_ascii_case(&org.login))
@@ -120,8 +130,26 @@ async fn refresh_org<C: GhClient>(c: &C, db: &Db, org: &EnabledOrg) -> Result<()
         })
         .collect();
     db.upsert_repo_catalog(org.id, &rows)
+        .map_err(|_| SyncErrorCode::Database)?;
+    // Only a filter and a sort order hang on this: a failure keeps the old
+    // marks and the repo list still counts as read.
+    if !seen.contains_key(account) {
+        let found = contributed_repos(c).await;
+        if let Err(e) = &found {
+            tracing::warn!(
+                code = SyncErrorCode::from(e).as_str(),
+                "contributed repos could not be read"
+            );
+        }
+        seen.insert(account.to_string(), found.ok());
+    }
+    let contributed = seen.get(account).and_then(Option::as_ref);
+    db.set_repo_activity(org.id, &pushed, contributed)
         .map_err(|_| SyncErrorCode::Database)
 }
+
+/// Each account's contributed repos, read once per refresh; `None` if it failed.
+type Contributed = HashMap<String, Option<HashSet<String>>>;
 
 /// [`refresh_org`] with the org read as the account that owns it.
 async fn refresh_org_routed<S: ClientSource>(
@@ -129,17 +157,19 @@ async fn refresh_org_routed<S: ClientSource>(
     db: &Db,
     active: Option<&str>,
     org: &EnabledOrg,
+    seen: &mut Contributed,
 ) -> Result<(), SyncErrorCode> {
-    let client = match db
+    let owner = db
         .org_account(org.id)
-        .map_err(|_| SyncErrorCode::Database)?
-    {
+        .map_err(|_| SyncErrorCode::Database)?;
+    let account = owner.as_ref().map(|o| o.1.clone()).unwrap_or_default();
+    let client = match owner {
         Some((_, login, true)) => src.for_account(&login).await,
         Some((_, login, false)) => client_for_unenabled(src, active, &login).await,
         None => Ok(src.primary()),
     }
     .map_err(|e| SyncErrorCode::from(&e))?;
-    refresh_org(&client, db, org).await
+    refresh_org(&client, db, org, seen, &account).await
 }
 
 /// Refreshes every enabled org that is due (all of them with `force`), each
@@ -169,8 +199,9 @@ pub async fn refresh_catalog<S: ClientSource, K: EventSink>(
     due.iter().for_each(emit);
     let active = active_login(src).await;
     let mut ok = 0;
+    let mut seen = Contributed::new();
     for org in &due {
-        let result = refresh_org_routed(src, db, active.as_deref(), org).await;
+        let result = refresh_org_routed(src, db, active.as_deref(), org, &mut seen).await;
         if let Err(code) = result {
             tracing::warn!(org = %org.login, code = code.as_str(), "repo list could not be read");
         } else {
@@ -350,7 +381,7 @@ mod tests {
         assert_eq!(names(&db), ["acme/api", "acme/web", "acme/zeta"]);
         assert_eq!(
             c.calls.lock().unwrap().as_slice(),
-            ["org=acme", "org=acme,after=Y3Vyc29yOnYyOpK-YXBp_w=="]
+            ["org=acme", "org=acme,after=Y3Vyc29yOnYyOpK-YXBp_w==", ""]
         );
         // A second refresh is idempotent.
         let c2 = fake(vec![page(&["api", "web", "zeta"], None)]);
@@ -397,7 +428,7 @@ mod tests {
         .unwrap();
         let c = fake(vec![page(&[], None)]);
         assert_eq!(run(&c, &db, &st, false).await, 1);
-        assert_eq!(c.calls.lock().unwrap().as_slice(), ["org=lumen"]);
+        assert_eq!(c.calls.lock().unwrap().as_slice(), ["org=lumen", ""]);
         let status: Vec<_> = list_repo_orgs_with(&db, &st)
             .unwrap()
             .into_iter()
@@ -428,5 +459,33 @@ mod tests {
         assert!(st.begin(1, t + MIN_GAP, false));
         st.finish(1, t, None);
         assert!(st.begin(1, t, true), "forced");
+    }
+
+    #[tokio::test]
+    async fn contributed_marks_are_stored_and_survive_a_refused_query() {
+        let (db, path) = db_with_org();
+        let st = CatalogState::default();
+        let mut repos = page(&["api", "web"], None);
+        repos["data"]["repositoryOwner"]["repositories"]["nodes"][0]["pushedAt"] =
+            json!("2026-12-01T10:00:00Z");
+        let mine = json!({"data": {"viewer": {"repositoriesContributedTo": {
+            "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [{"id": "R_api"}]}}}});
+        run(&fake(vec![repos.clone(), mine]), &db, &st, true).await;
+        let read = || {
+            db.read(|c| {
+                Ok(c.query_row(
+                    "SELECT group_concat(name || ':' || contributed || ':' || COALESCE(pushed_at, '-'))
+                       FROM (SELECT * FROM repo ORDER BY name)",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )?)
+            })
+            .unwrap()
+        };
+        assert_eq!(read(), "api:1:2026-12-01T10:00:00Z,web:0:-");
+        assert_eq!(run(&fake(vec![repos]), &db, &st, true).await, 1);
+        assert_eq!(read(), "api:1:2026-12-01T10:00:00Z,web:0:-");
+        drop(db);
+        let _ = std::fs::remove_file(path);
     }
 }

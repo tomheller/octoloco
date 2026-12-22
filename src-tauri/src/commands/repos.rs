@@ -36,6 +36,10 @@ pub struct RepoInfo {
     pub clone_target: String,
     /// Open PRs the user has in this repo (any bucket).
     pub open_prs: i32,
+    /// When it was last pushed to, as GitHub reports it.
+    pub pushed_at: Option<String>,
+    /// The account that syncs its org recently contributed to it (S27).
+    pub contributed: bool,
 }
 
 /// Why a repo command failed; never includes a path or git's text.
@@ -117,7 +121,8 @@ pub fn list_repos_with(db: &Db) -> Result<Vec<RepoInfo>, RepoCommandError> {
         let mut st = c.prepare(
             "SELECT r.id, o.login, r.name, r.full_name, r.default_branch, r.is_archived,
                     r.local_path,
-                    (SELECT COUNT(*) FROM pull_request p WHERE p.repo_id = r.id AND p.state = 'OPEN')
+                    (SELECT COUNT(*) FROM pull_request p WHERE p.repo_id = r.id AND p.state = 'OPEN'),
+                    r.pushed_at, r.contributed
                FROM repo r JOIN org o ON o.id = r.org_id
               WHERE o.enabled = 1
               ORDER BY lower(o.login), lower(r.name)",
@@ -132,6 +137,8 @@ pub fn list_repos_with(db: &Db) -> Result<Vec<RepoInfo>, RepoCommandError> {
                 r.get::<_, bool>(5)?,
                 r.get::<_, Option<String>>(6)?,
                 r.get::<_, i64>(7)?,
+                r.get::<_, Option<String>>(8)?,
+                r.get::<_, bool>(9)?,
             ))
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -139,7 +146,18 @@ pub fn list_repos_with(db: &Db) -> Result<Vec<RepoInfo>, RepoCommandError> {
     Ok(rows
         .into_iter()
         .map(
-            |(id, org, name, full_name, default_branch, is_archived, local, prs)| {
+            |(
+                id,
+                org,
+                name,
+                full_name,
+                default_branch,
+                is_archived,
+                local,
+                prs,
+                pushed_at,
+                contributed,
+            )| {
                 let target = root.join(&org).join(&name);
                 RepoInfo {
                     repo_id: i32::try_from(id).unwrap_or(i32::MAX),
@@ -151,6 +169,8 @@ pub fn list_repos_with(db: &Db) -> Result<Vec<RepoInfo>, RepoCommandError> {
                     is_archived,
                     local_path: local.filter(|p| !p.is_empty()),
                     open_prs: i32::try_from(prs).unwrap_or(i32::MAX),
+                    pushed_at,
+                    contributed,
                 }
             },
         )

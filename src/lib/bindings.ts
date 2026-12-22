@@ -863,6 +863,10 @@ export type RepoInfo_Deserialize = {
 	clone_target: string,
 	/**  Open PRs the user has in this repo (any bucket). */
 	open_prs: number,
+	/**  When it was last pushed to, as GitHub reports it. */
+	pushed_at?: string | null,
+	/**  The account that syncs its org recently contributed to it (S27). */
+	contributed: boolean,
 };
 
 /**  One repo of an enabled org. */
@@ -879,6 +883,10 @@ export type RepoInfo_Serialize = {
 	clone_target: string,
 	/**  Open PRs the user has in this repo (any bucket). */
 	open_prs: number,
+	/**  When it was last pushed to, as GitHub reports it. */
+	pushed_at: string | null,
+	/**  The account that syncs its org recently contributed to it (S27). */
+	contributed: boolean,
 };
 
 /**  Why a repo mute command failed; never includes a supplied value. */
@@ -1478,6 +1486,10 @@ export type WorktreeInfo_Deserialize = {
 	 *  here; one the user made elsewhere is only listed (W16).
 	 */
 	managed: boolean,
+	/**  The repo it belongs to, "org/name". */
+	repo: string,
+	/**  The account that syncs that repo's org recently contributed to it (S27). */
+	contributed: boolean,
 };
 
 /**  One recorded worktree as the UI shows it. */
@@ -1495,6 +1507,10 @@ export type WorktreeInfo_Serialize = {
 	 *  here; one the user made elsewhere is only listed (W16).
 	 */
 	managed: boolean,
+	/**  The repo it belongs to, "org/name". */
+	repo: string,
+	/**  The account that syncs that repo's org recently contributed to it (S27). */
+	contributed: boolean,
 };
 
 /**  `worktree://progress`: real-time progress of one `open_worktree`. */

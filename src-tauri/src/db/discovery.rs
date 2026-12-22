@@ -6,6 +6,7 @@
 //! types; no gh types.
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use std::collections::HashSet;
 
 use super::writers::now_iso;
 use super::{Db, DbError, DbResult};
@@ -424,7 +425,42 @@ pub fn upsert_repo_catalog(
     Ok(())
 }
 
+/// Stores each repo's last push and, when the list of contributed repos could
+/// be read, which of the org's repos are on it. `None` keeps the old marks.
+pub fn set_repo_activity(
+    conn: &Connection,
+    org_id: i64,
+    pushed: &[(String, Option<String>)],
+    contributed: Option<&HashSet<String>>,
+) -> DbResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    for (node_id, at) in pushed {
+        tx.execute(
+            "UPDATE repo SET pushed_at = ?3 WHERE org_id = ?1 AND node_id = ?2",
+            params![org_id, node_id, at],
+        )?;
+        if let Some(set) = contributed {
+            tx.execute(
+                "UPDATE repo SET contributed = ?3 WHERE org_id = ?1 AND node_id = ?2",
+                params![org_id, node_id, set.contains(node_id)],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 impl Db {
+    /// [`set_repo_activity`] through the writer connection.
+    pub fn set_repo_activity(
+        &self,
+        org_id: i64,
+        pushed: &[(String, Option<String>)],
+        contributed: Option<&HashSet<String>>,
+    ) -> DbResult<()> {
+        self.write(|c| set_repo_activity(c, org_id, pushed, contributed))
+    }
+
     /// Writes an org's repo catalog through the writer connection.
     pub fn upsert_repo_catalog(&self, org_id: i64, repos: &[RepoRow]) -> DbResult<()> {
         let now = now_iso();

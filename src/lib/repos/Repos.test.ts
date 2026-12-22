@@ -7,7 +7,7 @@ import Repos from "./Repos.svelte";
 
 const repo = (id: number, org: string, name: string, extra: Partial<RepoInfo_Serialize> = {}): RepoInfo_Serialize => ({
   repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false,
-  local_path: null, clone_target: `/code/${org}/${name}`, open_prs: 0, ...extra,
+  local_path: null, clone_target: `/code/${org}/${name}`, open_prs: 0, pushed_at: null, contributed: false, ...extra,
 });
 
 function setup(repos: RepoInfo_Serialize[]) {

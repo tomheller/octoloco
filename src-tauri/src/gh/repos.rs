@@ -10,6 +10,7 @@ use super::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::HashSet;
 
 /// Repos per page (GitHub's maximum for connections).
 pub const REPOS_PAGE_SIZE: usize = 100;
@@ -20,8 +21,14 @@ pub const REPOS_QUERY: &str = "query($org: String!, $after: String) { \
 repositoryOwner(login: $org) { \
 repositories(first: 100, after: $after, ownerAffiliations: OWNER, orderBy: {field: NAME, direction: ASC}) { \
 pageInfo { hasNextPage endCursor } \
-nodes { id name isArchived defaultBranchRef { name } owner { login } } \
+nodes { id name isArchived pushedAt defaultBranchRef { name } owner { login } } \
 } } }";
+
+/// The repos the signed-in account recently contributed to; ids only.
+pub const CONTRIBUTED_QUERY: &str = "query($after: String) { viewer { \
+repositoriesContributedTo(first: 100, after: $after, includeUserRepositories: true, \
+contributionTypes: [COMMIT, PULL_REQUEST, PULL_REQUEST_REVIEW, ISSUE]) { \
+pageInfo { hasNextPage endCursor } nodes { id } } } }";
 
 /// One repository of the org.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +38,7 @@ pub struct CatalogRepo {
     pub name: String,
     pub default_branch: Option<String>,
     pub is_archived: bool,
+    pub pushed_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +72,7 @@ struct Node {
     id: String,
     name: String,
     is_archived: bool,
+    pushed_at: Option<String>,
     default_branch_ref: Option<Branch>,
     owner: Owner,
 }
@@ -107,6 +116,7 @@ pub fn parse_page(v: &Value) -> Result<RepoPage, GhError> {
             name: n.name,
             default_branch: n.default_branch_ref.map(|b| b.name),
             is_archived: n.is_archived,
+            pushed_at: n.pushed_at,
         });
     }
     Ok(RepoPage { repos, next })
@@ -136,6 +146,56 @@ pub async fn org_repos<C: GhClient>(c: &C, org: &str) -> Result<Vec<CatalogRepo>
     }
     Err(GhError::Parse(format!(
         "repo list exceeded {MAX_REPO_PAGES} pages"
+    )))
+}
+
+#[derive(Deserialize)]
+struct ContribEnvelope {
+    data: ContribData,
+}
+#[derive(Deserialize)]
+struct ContribData {
+    viewer: ContribViewer,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContribViewer {
+    repositories_contributed_to: ContribConn,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContribConn {
+    page_info: PageInfo,
+    nodes: Vec<Option<ContribNode>>,
+}
+#[derive(Deserialize)]
+struct ContribNode {
+    id: String,
+}
+
+/// Node ids of the repos the client's account recently contributed to.
+pub async fn contributed_repos<C: GhClient>(c: &C) -> Result<HashSet<String>, GhError> {
+    let mut out = HashSet::new();
+    let mut after: Option<String> = None;
+    for _ in 0..MAX_REPO_PAGES {
+        let vars: Vec<(&str, &str)> = after.as_deref().map(|a| ("after", a)).into_iter().collect();
+        let v = c.graphql(CONTRIBUTED_QUERY, &vars).await?;
+        let conn = ContribEnvelope::deserialize(&v)
+            .map_err(|e| GhError::Parse(e.to_string()))?
+            .data
+            .viewer
+            .repositories_contributed_to;
+        out.extend(conn.nodes.into_iter().flatten().map(|n| n.id));
+        match (conn.page_info.has_next_page, conn.page_info.end_cursor) {
+            (false, _) => return Ok(out),
+            (true, Some(n)) if cursor_ok(&n) && after.as_deref() != Some(n.as_str()) => {
+                after = Some(n);
+            }
+            (true, _) => return Err(GhError::Parse("page cursor did not advance".into())),
+        }
+    }
+    Err(GhError::Parse(format!(
+        "contributed list exceeded {MAX_REPO_PAGES} pages"
     )))
 }
 
@@ -182,6 +242,9 @@ mod tests {
     #[test]
     fn the_query_is_read_only() {
         assert!(!REPOS_QUERY.to_ascii_lowercase().contains("mutation"));
+        assert!(!CONTRIBUTED_QUERY.to_ascii_lowercase().contains("mutation"));
+        let args = crate::gh::client::graphql_args(CONTRIBUTED_QUERY, &[]);
+        crate::gh::allowlist::check(&args).unwrap();
         let args = crate::gh::client::graphql_args(REPOS_QUERY, &[("org", "acme")]);
         crate::gh::allowlist::check(&args).unwrap();
     }

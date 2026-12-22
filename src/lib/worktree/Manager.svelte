@@ -4,7 +4,9 @@
   // the removal is refused when the worktree has uncommitted changes (W2).
   import Icon from "../shell/Icon.svelte";
   import EmptyState from "../ui/EmptyState.svelte";
-  type Recorded = { id: number; path: string; branch: string; head_sha: string; pr_closed?: boolean; managed?: boolean };
+  import Select from "../ui/Select.svelte";
+  import { recall, remember, showTree, sortTrees, TREE_SHOW, TREE_SORT } from "../repos/listing";
+  type Recorded = { id: number; path: string; branch: string; head_sha: string; pr_closed?: boolean; managed?: boolean; repo?: string; contributed?: boolean; created_at?: string };
 
   let {
     worktrees = [],
@@ -42,11 +44,16 @@
   }
 
   let filter = $state("");
+  let show = $state(recall("octoloco.worktrees.show", TREE_SHOW));
+  let sort = $state(recall("octoloco.worktrees.sort", TREE_SORT));
   const shown = $derived(
-    worktrees.filter((w) => {
-      const q = filter.trim().toLowerCase();
-      return q === "" || `${w.path} ${w.branch}`.toLowerCase().includes(q);
-    }),
+    sortTrees(
+      worktrees.filter((w) => {
+        const q = filter.trim().toLowerCase();
+        return showTree(w, show) && (q === "" || `${w.repo ?? ""} ${w.path} ${w.branch}`.toLowerCase().includes(q));
+      }),
+      sort,
+    ),
   );
   // W6: worktrees of merged or closed PRs are offered for cleanup, all at once
   // after one confirmation; each still gets the clean-status check (W2).
@@ -122,7 +129,11 @@
       <button type="button" class="btn sm" data-testid="worktree-scan" disabled={scanning} onclick={scan}>{scanning ? "Scanning…" : "Rescan folders"}</button>
     {/if}
     {#if worktrees.length > 0}
-      <input class="filter" type="search" placeholder="Filter worktrees" aria-label="Filter worktrees" bind:value={filter} />
+      <span class="controls">
+        <Select label="Show" bind:value={show} options={TREE_SHOW} onchange={(v) => remember("octoloco.worktrees.show", v)} />
+        <Select label="Sort by" bind:value={sort} options={TREE_SORT} onchange={(v) => remember("octoloco.worktrees.sort", v)} />
+        <input class="filter" type="search" placeholder="Filter worktrees" aria-label="Filter worktrees" bind:value={filter} />
+      </span>
     {/if}
   </header>
   {#if scanNote}<p class="empty" role="status" data-testid="worktree-scan-note">{scanNote}</p>{/if}
@@ -151,7 +162,7 @@
           <span class="ic"><Icon name="worktree" size={15} /></span>
           <span class="what">
             <code title={wt.path}>{relToRoot(wt.path, root)}</code>
-            <span class="branch">{wt.branch || "no branch (detached)"}</span>
+            <span class="branch">{wt.repo ? `${wt.repo} · ` : ""}{wt.branch || "no branch (detached)"}</span>
           </span>
           {#if wt.pr_closed}<span class="pill" data-testid="worktree-closed">PR merged or closed</span>{/if}
           <span class="acts">
@@ -174,7 +185,7 @@
         </li>
       {/each}
     </ul>
-    {#if shown.length === 0}<p class="empty">No worktree matches "{filter.trim()}".</p>{/if}
+    {#if shown.length === 0}<p class="empty">No worktree matches{filter.trim() ? ` "${filter.trim()}"` : ""}.</p>{/if}
   {/if}
 
   {#if message}
@@ -184,10 +195,11 @@
 
 <style>
   .worktree-manager { padding: var(--s-5) var(--s-7); font: var(--t-body); color: var(--text); max-width: 960px; }
-  .head { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
+  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
   h2 { margin: 0; font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; }
   .sub { color: var(--muted); }
-  .filter { margin-left: auto; height: 30px; width: 220px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
+  .controls { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+  .filter { height: 30px; width: 220px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
   .cleanup { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
   .empty { color: var(--muted); }
   ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--border); }

@@ -8,7 +8,7 @@ import Repos from "./Repos.svelte";
 
 const repo = (id: number, org: string, name: string): RepoInfo_Serialize => ({
   repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false,
-  local_path: null, clone_target: `/code/${org}/${name}`, open_prs: 0,
+  local_path: null, clone_target: `/code/${org}/${name}`, open_prs: 0, pushed_at: null, contributed: false,
 });
 const ALL = [repo(1, "acme", "api"), repo(2, "acme", "web"), repo(3, "lumen", "docs"), repo(4, "zeta", "tools")];
 
