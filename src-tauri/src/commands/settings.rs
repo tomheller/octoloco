@@ -18,6 +18,7 @@ pub struct SettingsView {
     pub worktree_root: String,
     pub muted_bots: Vec<String>,
     pub ignored_checks: Vec<String>,
+    pub hide_drafts: bool,
     pub editor: String,
     pub terminal: String,
 }
@@ -32,6 +33,7 @@ impl Default for SettingsView {
             worktree_root: d3.worktree_root,
             muted_bots: d3.muted_bots,
             ignored_checks: d3.ignored_checks,
+            hide_drafts: d3.hide_drafts,
             editor: String::new(),
             terminal: String::new(),
         }
@@ -93,6 +95,7 @@ pub fn get_settings_with(db: &Db) -> Result<SettingsView, SettingsError> {
             worktree_root: d3.worktree_root,
             muted_bots: d3.muted_bots,
             ignored_checks: d3.ignored_checks,
+            hide_drafts: d3.hide_drafts,
             editor: load_command(connection, "editor")?,
             terminal: load_command(connection, "terminal")?,
         })
@@ -116,6 +119,7 @@ pub fn set_settings_with(db: &Db, settings: &SettingsView) -> Result<(), Setting
                 worktree_root: settings.worktree_root.clone(),
                 muted_bots: settings.muted_bots.clone(),
                 ignored_checks: settings.ignored_checks.clone(),
+                hide_drafts: settings.hide_drafts,
             },
         )?;
         save_command(connection, "editor", &settings.editor)?;

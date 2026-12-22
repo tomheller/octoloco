@@ -1057,6 +1057,7 @@ export type SettingsView = {
 	worktree_root: string,
 	muted_bots: string[],
 	ignored_checks: string[],
+	hide_drafts: boolean,
 	editor: string,
 	terminal: string,
 };

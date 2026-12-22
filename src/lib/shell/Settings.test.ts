@@ -88,6 +88,7 @@ describe("U17 settings screen", () => {
       worktree_root: "/w",
       muted_bots: ["a[bot]", "b[bot]"],
       ignored_checks: [],
+      hide_drafts: false,
       editor: "vim",
       terminal: "kitty",
     });

@@ -66,6 +66,7 @@ export const SETTINGS_DEFAULT: SettingsView = {
   worktree_root: "~/code",
   muted_bots: ["dependabot[bot]"],
   ignored_checks: [],
+  hide_drafts: false,
   editor: "code",
   terminal: "alacritty",
 };

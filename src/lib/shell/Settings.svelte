@@ -22,6 +22,7 @@
     ghPhase = "idle",
     formatTime,
     updater = null,
+    onSaved,
   }: {
     /** The in-app updater; without one the About card is left out. */
     updater?: Updater | null;
@@ -29,6 +30,8 @@
     gh?: GhResultIn | null;
     ghPhase?: GhPhase;
     formatTime?: (ms: number) => string;
+    /** Called after a save, so lists that depend on a setting reload. */
+    onSaved?: () => void;
   } = $props();
 
   // U34: theme choices apply to data-theme at once; no restart or Save needed.
@@ -69,6 +72,7 @@
   let worktreeRoot = $state("");
   let mutedBots = $state("");
   let ignoredChecks = $state("");
+  let hideDrafts = $state(false);
   let editor = $state("");
   let terminal = $state("");
   // What the database holds: the Test button runs the saved command, so it is
@@ -149,6 +153,7 @@
     worktreeRoot = s.worktree_root;
     mutedBots = s.muted_bots.join("\n");
     ignoredChecks = s.ignored_checks.join("\n");
+    hideDrafts = s.hide_drafts;
     editor = s.editor;
     terminal = s.terminal;
     savedEditor = s.editor;
@@ -234,6 +239,7 @@
         .split("\n")
         .map((c) => c.trim())
         .filter((c) => c !== ""),
+      hide_drafts: hideDrafts,
       editor,
       terminal,
     };
@@ -242,6 +248,7 @@
       if ("ok" in r) {
         savedEditor = editor;
         savedTerminal = terminal;
+        onSaved?.();
       }
       message =
         "ok" in r
@@ -336,6 +343,10 @@
         <div class="srow stack">
           <div class="lab"><label for="s-bots" class="name">Muted bots (one per line)</label><p class="help">Activity from these accounts never brings a pull request back.</p></div>
           <div class="ctl wide"><textarea id="s-bots" class="txt mono" rows="3" bind:value={mutedBots} disabled={!loaded}></textarea></div>
+        </div>
+        <div class="srow">
+          <div class="lab"><label for="s-drafts" class="name">Hide draft pull requests</label><p class="help">Drafts, yours included, leave the lists and their counts. Pinned ones stay.</p></div>
+          <div class="ctl"><input id="s-drafts" class="switch" type="checkbox" bind:checked={hideDrafts} disabled={!loaded} /></div>
         </div>
         <div class="srow stack">
           <div class="lab"><label for="s-checks" class="name">Checks that don't count as CI failing (one per line)</label><p class="help">For checks that stay red until someone reviews, such as an owners check. Use the job name or "workflow / job"; * matches anything. Applies from the next sync.</p></div>

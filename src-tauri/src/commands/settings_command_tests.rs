@@ -37,6 +37,7 @@ fn settings_commands_read_defaults_and_round_trip_d3_editor_and_terminal_values(
         worktree_root: "/tmp/worktrees".into(),
         muted_bots: vec!["ci-bot".into()],
         ignored_checks: vec!["owners".into()],
+        hide_drafts: true,
         editor: "code --wait".into(),
         terminal: "kitty --single-instance".into(),
     };

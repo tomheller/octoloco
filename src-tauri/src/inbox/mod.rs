@@ -37,3 +37,7 @@ pub use derive::{Bucket, Derived, Me, Reason, Role, derive};
 pub use query::{InboxBucket, InboxCounts, InboxFilter, InboxItem, inbox_counts, inbox_list};
 pub use snooze::wake_expired_snoozes;
 pub use store::{recompute_derived, recompute_hook, recompute_hook_at};
+
+#[cfg(test)]
+#[path = "hide_drafts_tests.rs"]
+mod hide_drafts_tests;

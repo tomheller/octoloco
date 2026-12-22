@@ -186,6 +186,8 @@ fn all_items(conn: &mut Connection, me: &str) -> DbResult<Vec<InboxItem>> {
              JOIN repo r ON r.id = pr.repo_id AND r.is_ignored = 0 AND r.is_archived = 0
              LEFT JOIN pr_local_state l ON l.pr_id = pr.node_id
              WHERE pr.state = 'OPEN' AND d.bucket <> 'IGNORED'
+               AND (pr.is_draft = 0 OR COALESCE(l.pinned, 0) = 1
+                    OR (SELECT value FROM setting WHERE key = 'hide_drafts') IS NOT 'true')
              ORDER BY COALESCE(l.pinned, 0) DESC, d.urgency DESC,
                       pr.remote_updated_at DESC, pr.node_id",
         )?;

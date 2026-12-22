@@ -719,7 +719,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       onPickOrgs={() => (view = "orgs")}
     />
   {:else if view === "settings"}
-    <Settings {api} {gh} {ghPhase} {formatTime} {updater} />
+    <Settings {api} {gh} {ghPhase} {formatTime} {updater} onSaved={() => void inbox.refresh().catch(() => {})} />
   {:else if view === "repos"}
     <Repos {api} {accounts} onOpenSettings={() => (view = "settings")} onPickOrgs={() => (view = "orgs")} rescan={() => scanClones()} />
   {:else if view === "worktrees"}

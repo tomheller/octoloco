@@ -444,6 +444,7 @@ fn d6_settings_save_and_load() {
         worktree_root: "/tmp/wt".into(),
         muted_bots: vec!["renovate[bot]".into()],
         ignored_checks: Vec::new(),
+        hide_drafts: false,
     };
     save(&c, &s).unwrap();
     assert_eq!(load(&c).unwrap(), s);

@@ -16,6 +16,8 @@ pub struct Settings {
     pub muted_bots: Vec<String>,
     /// S25: check names (`*` allowed) that never make a PR's CI red.
     pub ignored_checks: Vec<String>,
+    /// S26: keep draft PRs out of the lists and counts (pinned ones stay).
+    pub hide_drafts: bool,
 }
 
 impl Default for Settings {
@@ -27,6 +29,7 @@ impl Default for Settings {
             worktree_root: "~/code".to_string(),
             muted_bots: Vec::new(),
             ignored_checks: Vec::new(),
+            hide_drafts: false,
         }
     }
 }
@@ -87,6 +90,7 @@ pub fn load(conn: &Connection) -> DbResult<Settings> {
         worktree_root: get_json(conn, "worktree_root")?.unwrap_or(d.worktree_root),
         muted_bots: load_muted_bots(conn)?.unwrap_or(d.muted_bots),
         ignored_checks: get_json(conn, "ignored_checks")?.unwrap_or(d.ignored_checks),
+        hide_drafts: get_json(conn, "hide_drafts")?.unwrap_or(d.hide_drafts),
     })
 }
 
@@ -104,7 +108,8 @@ pub fn save(conn: &Connection, s: &Settings) -> DbResult<()> {
         .map(|c| c.trim())
         .filter(|c| !c.is_empty())
         .collect();
-    set_json(conn, "ignored_checks", &checks)
+    set_json(conn, "ignored_checks", &checks)?;
+    set_json(conn, "hide_drafts", &s.hide_drafts)
 }
 
 #[cfg(test)]
@@ -133,6 +138,7 @@ mod tests {
             worktree_root: "/w".into(),
             muted_bots: vec!["ci-bot".into()],
             ignored_checks: vec!["Owners / *".into()],
+            hide_drafts: true,
         };
         save(&conn, &s).unwrap();
         save(&conn, &s).unwrap();
