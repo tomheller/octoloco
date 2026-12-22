@@ -46,7 +46,7 @@ fn fx(tag: &str) -> Fx {
     let dir = std::env::temp_dir().join(format!("octoloco-w3c-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = crate::platform::plain_path(dir.canonicalize().unwrap());
     let db = Db::open(&dir.join("t.db")).unwrap();
     db.write(|c| {
         c.execute_batch(
@@ -175,7 +175,7 @@ fn w15_a_clone_in_the_code_root_is_found_without_being_a_clone_root() {
         Ok(())
     })
     .unwrap();
-    let want = code.join("acme/api").canonicalize().unwrap();
+    let want = crate::platform::plain_path(code.join("acme/api").canonicalize().unwrap());
     assert_eq!(local_path(&f.db, 1).as_deref(), want.to_str());
     assert!(local_path(&f.db, 2).is_some());
     assert_eq!(

@@ -42,7 +42,7 @@ fn repo(dir: &Path, remotes: &[(&str, &str)]) -> PathBuf {
     for (name, url) in remotes {
         git(dir, &["remote", "add", name, url]);
     }
-    dir.canonicalize().unwrap()
+    crate::platform::plain_path(dir.canonicalize().unwrap())
 }
 
 struct Tmp(PathBuf);
@@ -55,7 +55,7 @@ fn tmp(tag: &str) -> Tmp {
     let p = std::env::temp_dir().join(format!("octoloco-i85-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
-    Tmp(p.canonicalize().unwrap())
+    Tmp(crate::platform::plain_path(p.canonicalize().unwrap()))
 }
 
 /// A migrated DB with repos `acme/widget`, `acme/gadget`, `Other/Thing`.
