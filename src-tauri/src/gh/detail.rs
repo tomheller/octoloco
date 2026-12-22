@@ -42,11 +42,11 @@ pub fn node_id_ok(id: &str) -> bool {
 /// or other caller value ever appears in it.
 pub const DETAIL_FRAGMENT: &str = "fragment PrDetail on PullRequest { \
 id number updatedAt headRefOid \
-reviews(first: 50) { nodes { id state submittedAt \
+reviews(last: 50) { nodes { id state submittedAt \
 author { __typename login } commit { oid } } } \
-reviewThreads(first: 50) { nodes { id path line isResolved isOutdated \
-comments(first: 20) { nodes { id bodyText url createdAt author { __typename login } } } } } \
-comments(first: 50) { nodes { id bodyText url createdAt author { __typename login } } } \
+reviewThreads(last: 50) { nodes { id path line isResolved isOutdated \
+comments(first: 100) { nodes { id bodyText url createdAt author { __typename login } } } } } \
+comments(last: 50) { nodes { id bodyText url createdAt author { __typename login } } } \
 files(first: 100) { totalCount nodes { path additions deletions changeType } } \
 commits(last: 1) { nodes { commit { oid statusCheckRollup { \
 contexts(first: 100) { nodes { __typename \
@@ -544,7 +544,37 @@ fn parse_err<T>(msg: String) -> Result<T, GhError> {
 /// for, a missing, null or inconsistent `files` node, an unexpected extra
 /// alias, or any wrong shape is `Parse`.
 pub fn parse_batch(ids: &[&str], v: &Value) -> Result<Vec<PrDetail>, GhError> {
-    if let Some(errs) = v.get("errors").and_then(Value::as_array) {
+    parse_batch_skipping(ids, v, &HashSet::new())
+}
+
+/// The aliases a partial answer lacks because the PR is gone or hidden from
+/// this account; `None` when any error is about something else.
+fn unavailable(v: &Value) -> Option<HashSet<String>> {
+    let errors = v.get("errors")?.as_array()?;
+    let data = v.get("data")?.as_object()?;
+    errors
+        .iter()
+        .map(|e| {
+            let kind = e.get("type")?.as_str()?;
+            let path = e.get("path")?.as_array()?;
+            let alias = path.first()?.as_str()?;
+            (matches!(kind, "NOT_FOUND" | "FORBIDDEN")
+                && path.len() == 1
+                && data.get(alias)?.is_null())
+            .then(|| alias.to_string())
+        })
+        .collect()
+}
+
+/// [`parse_batch`] without the aliases in `skip`.
+fn parse_batch_skipping(
+    ids: &[&str],
+    v: &Value,
+    skip: &HashSet<String>,
+) -> Result<Vec<PrDetail>, GhError> {
+    if skip.is_empty()
+        && let Some(errs) = v.get("errors").and_then(Value::as_array)
+    {
         return Err(GhError::GraphQl(
             errs.iter().map(|e| e.to_string()).collect(),
         ));
@@ -559,6 +589,9 @@ pub fn parse_batch(ids: &[&str], v: &Value) -> Result<Vec<PrDetail>, GhError> {
     let mut out = Vec::with_capacity(ids.len());
     for (i, id) in ids.iter().enumerate() {
         let a = alias(i);
+        if skip.contains(&a) {
+            continue;
+        }
         let node = match data.get(&a) {
             None => return parse_err(format!("PR {id} ({a}) missing from response")),
             Some(Value::Null) => return parse_err(format!("PR {id} ({a}) is null")),
@@ -577,10 +610,95 @@ pub fn parse_batch(ids: &[&str], v: &Value) -> Result<Vec<PrDetail>, GhError> {
     Ok(out)
 }
 
+/// gh's words for a PR that is gone or hidden from this account.
+fn about_one_pr(e: &GhError) -> bool {
+    let text = match e {
+        GhError::Network(m) => m.to_ascii_lowercase(),
+        GhError::GraphQl(m) => m.join(" ").to_ascii_lowercase(),
+        _ => return false,
+    };
+    ["could not resolve", "saml", "not accessible"]
+        .iter()
+        .any(|w| text.contains(w))
+}
+
 /// Fetch one batch: validate the ids, send one query, parse every alias.
 /// An invalid batch is refused before `gh` is called.
 pub async fn fetch_batch<C: GhClient>(c: &C, ids: &[&str]) -> Result<Vec<PrDetail>, GhError> {
     let (query, vars) = batch_request(ids)?;
     let refs: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    parse_batch(ids, &c.graphql(&query, &refs).await?)
+    let strict = match c.graphql(&query, &refs).await {
+        Ok(v) => parse_batch(ids, &v),
+        Err(e) => Err(e),
+    };
+    let e = match strict {
+        Ok(prs) => return Ok(prs),
+        Err(e) if about_one_pr(&e) => e,
+        Err(e) => return Err(e),
+    };
+    // One PR that is gone or hidden fails the whole answer: ask again for
+    // what can be read and keep the rest.
+    let Ok(v) = c.graphql_partial(&query, &refs).await else {
+        return Err(e);
+    };
+    match unavailable(&v) {
+        Some(skip) if !skip.is_empty() => parse_batch_skipping(ids, &v, &skip),
+        _ => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod unavailable_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// `gh api graphql` with one PR gone: it fails, but a partial read works.
+    struct OneGone(Value);
+    impl GhClient for OneGone {
+        async fn auth_status(&self) -> Result<String, GhError> {
+            Err(GhError::GhMissing)
+        }
+        async fn viewer(&self) -> Result<Value, GhError> {
+            Err(GhError::GhMissing)
+        }
+        async fn graphql(&self, _: &str, _: &[(&str, &str)]) -> Result<Value, GhError> {
+            Err(GhError::Network("gh: could not resolve to a node".into()))
+        }
+        async fn graphql_partial(&self, _: &str, _: &[(&str, &str)]) -> Result<Value, GhError> {
+            Ok(self.0.clone())
+        }
+        async fn rate_limit(&self) -> Result<Value, GhError> {
+            Err(GhError::GhMissing)
+        }
+        async fn my_teams(&self, _: u32) -> Result<Value, GhError> {
+            Err(GhError::GhMissing)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_batch_of_only_gone_prs_stores_nothing_and_succeeds() {
+        let gone = OneGone(
+            json!({"data": {"p0": null}, "errors": [{"type": "NOT_FOUND", "path": ["p0"]}]}),
+        );
+        assert_eq!(fetch_batch(&gone, &["PR_a"]).await.map(|v| v.len()), Ok(0));
+    }
+
+    #[test]
+    fn only_gone_or_hidden_prs_may_be_skipped() {
+        let v = json!({"data": {"p0": null, "p1": {}}, "errors": [{"type": "NOT_FOUND", "path": ["p0"]}]});
+        assert_eq!(unavailable(&v), Some(HashSet::from(["p0".to_string()])));
+        for e in [
+            json!({"type": "RATE_LIMITED"}),
+            json!({"type": "NOT_FOUND", "path": ["p1"]}),
+            json!({"type": "FORBIDDEN", "path": ["p0", "files"]}),
+        ] {
+            let v = json!({"data": {"p0": null, "p1": {}}, "errors": [e]});
+            assert_eq!(unavailable(&v), None);
+        }
+        let ok = parse_batch_skipping(&["PR_a"], &v, &HashSet::from(["p0".to_string()]));
+        assert!(
+            ok.is_err(),
+            "an alias that was not asked for is still refused"
+        );
+    }
 }
