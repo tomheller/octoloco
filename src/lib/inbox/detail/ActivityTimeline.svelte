@@ -1,7 +1,7 @@
 <script lang="ts">
   // Activity timeline (U9 part 2, item 117): the PR's stored events and
-  // submitted reviews, oldest first, one TimelineItem per entry, with a
-  // divider before what is new since the user last looked (DESIGN.md).
+  // submitted reviews, newest first, one TimelineItem per entry, with a
+  // divider between what is new since the user last looked and the rest.
   import type { Event, Review } from "../../bindings";
   import DetailSection from "./DetailSection.svelte";
   import TimelineItem from "./TimelineItem.svelte";
@@ -20,8 +20,9 @@
     now?: number;
   } = $props();
 
-  const entries = $derived(timelineEntries(events, reviews));
-  const firstNew = $derived.by(() => {
+  const entries = $derived(timelineEntries(events, reviews).reverse());
+  /** The oldest of the new events; the divider goes right under it. */
+  const lastNew = $derived.by(() => {
     const n = typeof newEvents === "number" && newEvents > 0 ? Math.floor(newEvents) : 0;
     return n === 0 ? null : (timelineEntries(events, []).slice(-n)[0]?.key ?? null);
   });
@@ -31,10 +32,10 @@
   {#if entries.length}
     <ol class="timeline" data-testid="detail-timeline">
       {#each entries as entry, i (entry.key)}
-        {#if entry.key === firstNew && i > 0}
-          <li class="divider" data-testid="timeline-new"><span>New since you last looked</span></li>
-        {/if}
         <TimelineItem {entry} {now} />
+        {#if entry.key === lastNew && i < entries.length - 1}
+          <li class="divider" data-testid="timeline-new"><span>New since you last looked ↑</span></li>
+        {/if}
       {/each}
     </ol>
   {:else}

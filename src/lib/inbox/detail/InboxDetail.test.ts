@@ -83,13 +83,13 @@ describe("U9 clause 1 (#117): Overview renders the stored summary", () => {
 
 // --- clause 2: Activity timeline ---
 describe("U9 clause 2 (#117): the Activity timeline lists events and reviews in time order", () => {
-  it("one timeline item per stored event and submitted review, oldest first", async () => {
+  it("one timeline item per stored event and submitted review, newest first", async () => {
     await loaded();
     const items = within(screen.getByTestId("detail-timeline")).getAllByTestId("timeline-item");
-    expect(items.map((i) => i.dataset.key)).toEqual(["event:E1", "review:R1", "event:E2", "event:E3"]);
-    expect(items[0].textContent).toContain("review requested");
-    expect(items[1].textContent).toContain("reviewed: changes requested");
-    expect(items[1].querySelector("time")?.getAttribute("datetime")).toBe("2026-11-18T12:00:00Z");
+    expect(items.map((i) => i.dataset.key)).toEqual(["event:E3", "event:E2", "review:R1", "event:E1"]);
+    expect(items[3].textContent).toContain("review requested");
+    expect(items[2].textContent).toContain("reviewed: changes requested");
+    expect(items[2].querySelector("time")?.getAttribute("datetime")).toBe("2026-11-18T12:00:00Z");
   });
 
   it("bot events are marked compact with a BOT tag; human ones are not", async () => {

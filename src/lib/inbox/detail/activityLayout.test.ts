@@ -23,10 +23,10 @@ describe("activity timeline layout", () => {
     expect(timeAgo("2026-11-18T11:59:30Z", NOW)).toBe("just now");
   });
 
-  it("draws a line before the events that are new since the last look", () => {
+  it("lists newest first, with a line under what is new since the last look", () => {
     render(ActivityTimeline, { props: { events: [ev("a", "09"), ev("b", "10"), ev("c", "11")], newEvents: 2, now: NOW } });
     const rows = [...screen.getByTestId("detail-timeline").children].map((r) => (r as HTMLElement).dataset.key ?? "new");
-    expect(rows).toEqual(["event:a", "new", "event:b", "event:c"]);
+    expect(rows).toEqual(["event:c", "event:b", "new", "event:a"]);
   });
 
   it("draws no line when nothing is new, or everything is", () => {
