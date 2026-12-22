@@ -241,7 +241,7 @@ describe("U4 clause 2 (#72): selection stays on the same PR (node_id) when rows 
 const HEADER = 32;
 
 function inbox(rows: Partial<Record<Bucket, InboxRow[]>>): InboxItem[] {
-  const vm = inboxViewModel({ tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0 } as never, rows });
+  const vm = inboxViewModel({ tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0, snoozed: 0 } as never, rows });
   return inboxItems(vm.sections, { row: ROW, header: HEADER });
 }
 

@@ -22,7 +22,7 @@ const SETTINGS = { worktree_root: "/home/me/code" };
 async function ready() {
   const api = mockApi();
   api.settings = { ...api.settings, ...SETTINGS };
-  api.inbox = { rows: { NeedsMe: [A], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+  api.inbox = { rows: { NeedsMe: [A], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
   render(App, { api });
   await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));
   await fireEvent.keyDown(window, { key: "j" });

@@ -60,7 +60,7 @@ describe("W10: locate clone wiring in the open flow", () => {
     const api = mockApi();
     api.settings = { ...api.settings, worktree_root: "/home/me/worktrees" };
     const row = inboxRow({ node_id: "PR_A", repo_id: 7, number: 11, title: "Fix login redirect", repo_full_name: "acme/web" });
-    api.inbox = { rows: { NeedsMe: [row], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: [row], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     let first = true;
     api.openWorktreeImpl = async (prId) => {
       if (first) {
@@ -89,7 +89,7 @@ describe("W10: locate clone wiring in the open flow", () => {
     const api = mockApi();
     api.settings = { ...api.settings, worktree_root: "/home/me/code" };
     const row = inboxRow({ node_id: "PR_A", repo_id: 7, number: 11, title: "Fix login redirect", repo_full_name: "acme/web" });
-    api.inbox = { rows: { NeedsMe: [row], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: [row], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     api.repos = [{ repo_id: 7, org: "acme", name: "web", full_name: "acme/web", default_branch: "main", is_archived: false, local_path: null, clone_target: "/home/me/code/acme/web", open_prs: 1, pushed_at: null, contributed: false }];
     let first = true;
     api.openWorktreeImpl = async (prId) => {

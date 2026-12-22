@@ -316,6 +316,7 @@ const ONLY_K1: InboxCounts = InboxCounts {
     pinned: 1,
     waiting: 0,
     done: 0,
+    snoozed: 0,
 };
 
 #[test]

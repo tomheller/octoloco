@@ -2,6 +2,7 @@
 //! which account owns each org. Opt-in: only gh's active account syncs until
 //! another is enabled here.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,51 @@ pub struct AccountInfo {
     pub signed_in: bool,
     /// Orgs this account owns.
     pub orgs: Vec<String>,
+    /// Why the last org lookup as this account failed.
+    pub error: Option<OrgsError>,
+}
+
+/// The setting that keeps [`AccountInfo::error`], by lower-case login.
+const ERRORS_KEY: &str = "account_errors";
+
+/// Which accounts' last org lookup failed, and how.
+pub fn account_errors(db: &Db) -> HashMap<String, OrgsError> {
+    db.read(|c| {
+        use rusqlite::OptionalExtension;
+        Ok(c.query_row(
+            "SELECT value FROM setting WHERE key = ?1",
+            [ERRORS_KEY],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?)
+    })
+    .ok()
+    .flatten()
+    .and_then(|v| serde_json::from_str(&v).ok())
+    .unwrap_or_default()
+}
+
+/// Records how `login`'s org lookup went; `None` clears an earlier failure.
+pub fn set_account_error(db: &Db, login: &str, error: Option<OrgsError>) {
+    let mut all = account_errors(db);
+    match error {
+        Some(e) => all.insert(login.to_ascii_lowercase(), e),
+        None => all.remove(&login.to_ascii_lowercase()),
+    };
+    let Ok(value) = serde_json::to_string(&all) else {
+        return;
+    };
+    let saved = db.write(|c| {
+        c.execute(
+            "INSERT INTO setting (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [ERRORS_KEY, value.as_str()],
+        )?;
+        Ok(())
+    });
+    if let Err(e) = saved {
+        tracing::warn!(error = %e, "account errors could not be saved");
+    }
 }
 
 fn db_err(e: DbError) -> OrgsError {
@@ -38,6 +84,8 @@ fn db_err(e: DbError) -> OrgsError {
 pub fn merge_accounts(auth_status: &str, db: &Db) -> Result<Vec<AccountInfo>, OrgsError> {
     let signed = parse_accounts(auth_status);
     let stored = db.list_accounts().map_err(db_err)?;
+    let errors = account_errors(db);
+    let error_of = |login: &str| errors.get(&login.to_ascii_lowercase()).copied();
     let mut out: Vec<AccountInfo> = signed
         .iter()
         .map(|s| {
@@ -50,6 +98,7 @@ pub fn merge_accounts(auth_status: &str, db: &Db) -> Result<Vec<AccountInfo>, Or
                 enabled: row.is_some_and(|r| r.enabled),
                 signed_in: true,
                 orgs: row.map(|r| r.orgs.clone()).unwrap_or_default(),
+                error: row.filter(|r| r.enabled).and_then(|_| error_of(&s.login)),
             }
         })
         .collect();
@@ -61,6 +110,7 @@ pub fn merge_accounts(auth_status: &str, db: &Db) -> Result<Vec<AccountInfo>, Or
                 enabled: r.enabled,
                 signed_in: false,
                 orgs: r.orgs.clone(),
+                error: error_of(&r.login).filter(|_| r.enabled),
             });
         }
     }
@@ -236,5 +286,25 @@ mod tests {
                 .enabled
         );
         assert!(db.set_org_account("nope", "tom").is_err());
+    }
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    #[test]
+    fn u57_a_failed_org_lookup_shows_on_its_enabled_account_until_it_works() {
+        let dir = std::env::temp_dir().join(format!("octoloco-accerr-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("t.db")).unwrap();
+        db.set_account_enabled("Work", true).unwrap();
+        set_account_error(&db, "Work", Some(OrgsError::Forbidden));
+        let error = |db: &Db| merge_accounts("", db).unwrap()[0].error;
+        assert_eq!(error(&db), Some(OrgsError::Forbidden));
+        set_account_error(&db, "work", None);
+        assert_eq!(error(&db), None);
+        drop(db);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

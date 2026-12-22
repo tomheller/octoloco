@@ -53,6 +53,7 @@ const tally = (over: Partial<InboxTally> = {}): InboxTally => ({
   pinned: 0,
   waiting: 0,
   done: 0,
+  snoozed: 0,
   ...over,
 });
 
@@ -60,13 +61,13 @@ const tally = (over: Partial<InboxTally> = {}): InboxTally => ({
 describe("U1 clause 1 (#63): sections", () => {
   it("clause 1: sections come in order Needs me, Pinned, Waiting, Done", () => {
     const vm = inboxViewModel({ tally: tally() });
-    expect(vm.sections.map((s) => s.bucket)).toEqual(["NeedsMe", "Pinned", "Waiting", "Done"]);
-    expect(vm.sections.map((s) => s.title)).toEqual(["Needs me", "Pinned", "Waiting", "Done"]);
-    expect(SECTION_ORDER).toEqual(["NeedsMe", "Pinned", "Waiting", "Done"]);
+    expect(vm.sections.map((s) => s.bucket)).toEqual(["NeedsMe", "Pinned", "Waiting", "Done", "Snoozed"]);
+    expect(vm.sections.map((s) => s.title)).toEqual(["Needs me", "Pinned", "Waiting", "Done", "Snoozed"]);
+    expect(SECTION_ORDER).toEqual(["NeedsMe", "Pinned", "Waiting", "Done", "Snoozed"]);
   });
 
   it("clause 1: each section count equals its tally field", () => {
-    const t = tally({ needs_me: 3, pinned: 2, waiting: 7, done: 11 });
+    const t = tally({ needs_me: 3, pinned: 2, waiting: 7, done: 11, snoozed: 0 });
     const rows: Partial<Record<Bucket, InboxRow_Serialize[]>> = {
       NeedsMe: [row(1, "REVIEW_REQUESTED"), row(2, "CI_FAILING"), row(3, "MENTIONED")],
       Pinned: [row(4, "DRAFT", "WAITING"), row(1, "REVIEW_REQUESTED")],
@@ -74,20 +75,20 @@ describe("U1 clause 1 (#63): sections", () => {
       Done: Array.from({ length: 11 }, (_, i) => row(20 + i, "READY_TO_MERGE")),
     };
     const vm = inboxViewModel({ tally: t, rows });
-    expect(vm.sections.map((s) => s.count)).toEqual([3, 2, 7, 11]);
-    expect(vm.sections.map((s) => s.rows.length)).toEqual([3, 2, 7, 11]);
+    expect(vm.sections.map((s) => s.count)).toEqual([3, 2, 7, 11, 0]);
+    expect(vm.sections.map((s) => s.rows.length)).toEqual([3, 2, 7, 11, 0]);
     expect(vm.sections[0].rows.map((r) => r.chip.label)).toEqual(["Review requested", "CI failing", "Mentioned"]);
   });
 
   it("clause 1: Waiting and Done are collapsed by default, Needs me and Pinned open", () => {
-    const vm = inboxViewModel({ tally: tally({ needs_me: 1, pinned: 1, waiting: 1, done: 1 }) });
+    const vm = inboxViewModel({ tally: tally({ needs_me: 1, pinned: 1, waiting: 1, done: 1, snoozed: 0 }) });
     const collapsed = Object.fromEntries(vm.sections.map((s) => [s.bucket, s.collapsed]));
-    expect(collapsed).toEqual({ NeedsMe: false, Pinned: false, Waiting: true, Done: true });
+    expect(collapsed).toEqual({ NeedsMe: false, Pinned: false, Waiting: true, Done: true, Snoozed: true });
   });
 
   it("clause 1: missing buckets in rows yield empty row lists, counts still from the tally", () => {
     const vm = inboxViewModel({ tally: tally({ waiting: 4 }), rows: { NeedsMe: [] } });
-    expect(vm.sections.map((s) => s.rows.length)).toEqual([0, 0, 0, 0]);
+    expect(vm.sections.map((s) => s.rows.length)).toEqual([0, 0, 0, 0, 0]);
     expect(vm.sections[2].count).toBe(4);
   });
 
@@ -109,8 +110,8 @@ describe("U1 clause 1 (#63): sections", () => {
   });
 
   it("clause 1: malformed tally values are clamped to whole numbers >= 0", () => {
-    const vm = inboxViewModel({ tally: { needs_me: -2, pinned: 2.7, waiting: Number.NaN, done: Infinity } });
-    expect(vm.sections.map((s) => s.count)).toEqual([0, 2, 0, 0]);
+    const vm = inboxViewModel({ tally: { needs_me: -2, pinned: 2.7, waiting: Number.NaN, done: Infinity, snoozed: 0 } });
+    expect(vm.sections.map((s) => s.count)).toEqual([0, 2, 0, 0, 0]);
   });
 });
 

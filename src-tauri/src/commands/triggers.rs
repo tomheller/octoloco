@@ -5,6 +5,9 @@
 //! The scheduler, clock, sleeper and spawner are injected: tests drive all
 //! of it with fakes, never real sleeps, windows or gh.
 
+use crate::commands::routing::ClientSource;
+use crate::gh::check::{RateSample, parse_rate_limits};
+use crate::gh::client::GhClient;
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -221,6 +224,8 @@ pub struct AppSyncRunner {
     pub catalog: Arc<crate::commands::repo_catalog::CatalogState>,
     /// Throttles the per-account team refresh that precedes a run.
     pub teams: crate::commands::teams::TeamsClock,
+    /// The rate limits read after the last run.
+    pub rates: std::sync::Mutex<Vec<RateSample>>,
     /// Emits through Tauri; refreshes the tray after `sync://done`.
     pub sink: crate::commands::tray::TrayRefreshSink<
         crate::commands::notify_sound::SoundSink<
@@ -261,8 +266,37 @@ impl SyncRunner for AppSyncRunner {
             &self.sink,
         )
         .await;
+        let samples = rate_samples(&SystemClients, &self.db).await;
+        *self.rates.lock().unwrap_or_else(|e| e.into_inner()) = samples;
         Ok(())
     }
+
+    fn rate_samples(&self) -> Vec<RateSample> {
+        self.rates.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+/// Every syncing account's GraphQL and core limits; asking costs no quota.
+/// One that cannot be read is left out.
+async fn rate_samples<S: ClientSource>(src: &S, db: &Db) -> Vec<RateSample> {
+    let mut clients = vec![src.primary()];
+    for a in db.list_accounts().unwrap_or_default() {
+        if a.enabled
+            && let Ok(c) = src.for_account(&a.login).await
+        {
+            clients.push(c);
+        }
+    }
+    let mut out = Vec::new();
+    for c in clients {
+        if let Ok(v) = c.rate_limit().await
+            && let Ok(samples) = parse_rate_limits(&v)
+        {
+            // REST search has its own tiny limit and is never used.
+            out.extend(samples.into_iter().filter(|s| s.resource != "search"));
+        }
+    }
+    out
 }
 
 /// Builds a scheduler with the system-clock snooze waker on `db` attached,

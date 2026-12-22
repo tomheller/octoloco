@@ -128,6 +128,11 @@ pub fn snooze_with(db: &Db, pr_id: &str, until: &str) -> Result<UndoToken, Dispo
     run(db, |c| inbox::snooze(c, pr_id, until))
 }
 
+/// Ends `pr_id`'s snooze.
+pub fn unsnooze_with(db: &Db, pr_id: &str) -> Result<UndoToken, DispositionError> {
+    run(db, |c| inbox::unsnooze(c, pr_id))
+}
+
 /// Pins `pr_id`.
 pub fn pin_with(db: &Db, pr_id: &str) -> Result<UndoToken, DispositionError> {
     run(db, |c| inbox::pin(c, pr_id))
@@ -149,6 +154,13 @@ pub fn undo_with(db: &Db, token: UndoToken) -> Result<UndoToken, DispositionErro
 #[specta::specta]
 pub fn mark_done(db: State<'_, Arc<Db>>, pr_id: String) -> Result<UndoToken, DispositionError> {
     mark_done_with(&db, &pr_id)
+}
+
+/// Ends a PR's snooze (database only; never starts gh).
+#[tauri::command]
+#[specta::specta]
+pub fn unsnooze(db: State<'_, Arc<Db>>, pr_id: String) -> Result<UndoToken, DispositionError> {
+    unsnooze_with(&db, &pr_id)
 }
 
 /// Snoozes a PR until `until` (database only; never starts gh).

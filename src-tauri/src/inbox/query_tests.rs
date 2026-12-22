@@ -283,6 +283,7 @@ fn i1_c2_closed_and_ignored_prs_stay_out_with_new_columns_stored() {
             pinned: 0,
             waiting: 0,
             done: 0,
+            snoozed: 0,
         }
     );
 }
@@ -697,6 +698,7 @@ fn i9_counts_agree_with_the_lists_for_every_bucket() {
             pinned: l[1].len(),
             waiting: l[2].len(),
             done: l[3].len(),
+            snoozed: c.snoozed,
         }
     );
     assert_eq!(
@@ -706,6 +708,7 @@ fn i9_counts_agree_with_the_lists_for_every_bucket() {
             pinned: 5,
             waiting: 3,
             done: 3,
+            snoozed: 2,
         }
     );
 }

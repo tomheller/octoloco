@@ -13,6 +13,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// What asked for a sync.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,12 +184,27 @@ impl SnoozeWaker {
 pub trait SyncRunner: Send + Sync {
     type Error: Send;
     fn run(&self) -> impl Future<Output = Result<(), Self::Error>> + Send;
+    /// The rate limits as the last run left them; none if it did not look.
+    fn rate_samples(&self) -> Vec<RateSample> {
+        Vec::new()
+    }
 }
 
 struct State {
     base_interval: Duration,
     last_start: Option<Duration>,
     backoff: Backoff,
+    /// When a back-off ends: the limit's reset, on the scheduler's clock.
+    backoff_until: Option<Duration>,
+}
+
+impl State {
+    fn backoff_at(&self, now: Duration) -> Backoff {
+        match self.backoff_until {
+            Some(t) if now >= t => Backoff::Normal,
+            _ => self.backoff,
+        }
+    }
 }
 
 /// Single-flight scheduler: at most one sync runs at any time.
@@ -222,6 +238,7 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
                 base_interval,
                 last_start: None,
                 backoff: Backoff::Normal,
+                backoff_until: None,
             }),
             waker: None,
             due: Mutex::new(Vec::new()),
@@ -269,11 +286,27 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
 
     /// Feeds fresh rate-limit samples (gh sampling / `rate_limit_log`).
     pub fn observe_rate_limits(&self, samples: &[RateSample]) {
-        self.lock().backoff = backoff_from(samples);
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        // The latest reset among the samples that ask for a back-off. A sample
+        // without one holds until fresh samples replace it.
+        let reset = samples
+            .iter()
+            .filter(|s| backoff_for(s.remaining, s.limit) != Backoff::Normal)
+            .map(|s| s.reset)
+            .max()
+            .filter(|r| *r > 0);
+        let now = self.clock.now();
+        let mut s = self.lock();
+        s.backoff = backoff_from(samples);
+        s.backoff_until =
+            reset.map(|r| now + Duration::from_secs(u64::from(r).saturating_sub(wall).max(60)));
     }
 
     pub fn backoff(&self) -> Backoff {
-        self.lock().backoff
+        let now = self.clock.now();
+        self.lock().backoff_at(now)
     }
 
     pub fn is_running(&self) -> bool {
@@ -283,14 +316,14 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
     /// Current interval after back-off; `None` while paused.
     pub fn current_interval(&self) -> Option<Duration> {
         let s = self.lock();
-        effective_interval(s.base_interval, s.backoff)
+        effective_interval(s.base_interval, s.backoff_at(self.clock.now()))
     }
 
     /// When the next interval tick is due; `None` while paused. Never run
     /// means due now.
     pub fn next_due(&self) -> Option<Duration> {
         let s = self.lock();
-        let iv = effective_interval(s.base_interval, s.backoff)?;
+        let iv = effective_interval(s.base_interval, s.backoff_at(self.clock.now()))?;
         Some(match s.last_start {
             None => self.clock.now(),
             Some(t) => t.saturating_add(iv),
@@ -311,7 +344,7 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
         {
             let mut s = self.lock();
             let now = self.clock.now();
-            let Some(iv) = effective_interval(s.base_interval, s.backoff) else {
+            let Some(iv) = effective_interval(s.base_interval, s.backoff_at(now)) else {
                 return Err(Refused::Paused);
             };
             if t == Trigger::Interval
@@ -323,6 +356,10 @@ impl<C: Clock, R: SyncRunner> Scheduler<C, R> {
             s.last_start = Some(now);
         }
         let out = self.runner.run().await;
+        let samples = self.runner.rate_samples();
+        if !samples.is_empty() {
+            self.observe_rate_limits(&samples);
+        }
         drop(guard);
         Ok(out)
     }

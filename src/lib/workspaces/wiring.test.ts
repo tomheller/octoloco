@@ -18,7 +18,7 @@ async function ready() {
     7: [{ repo_id: 1, full_name: "acme/web", muted: false }],
     8: [{ repo_id: 2, full_name: "acme/api", muted: false }],
   };
-  api.inbox = { rows: { NeedsMe: [WEB, API], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 } };
+  api.inbox = { rows: { NeedsMe: [WEB, API], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
   render(App, { api });
   await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
   return api;

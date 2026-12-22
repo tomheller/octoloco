@@ -345,3 +345,19 @@ fn all_five_commands_are_registered_and_in_the_committed_bindings() {
     }
     assert_eq!(fresh_ts, committed, "run UPDATE_BINDINGS=1 cargo test");
 }
+
+/// U57: a snooze can be ended at once, and that can be undone.
+#[test]
+fn u57_unsnooze_brings_it_back_and_undo_snoozes_it_again() {
+    let t = temp_db("unsnooze");
+    snooze_with(&t.db, PR, T_UNTIL).unwrap();
+    let before = unsnooze_with(&t.db, PR).unwrap();
+    assert_eq!(before.disposition, "SNOOZED");
+    assert_eq!(stored(&t.db).unwrap().disposition, "INBOX");
+    assert_eq!(stored(&t.db).unwrap().snoozed_until, None);
+    undo_with(&t.db, before).unwrap();
+    assert_eq!(
+        stored(&t.db).unwrap().snoozed_until.as_deref(),
+        Some(T_UNTIL)
+    );
+}

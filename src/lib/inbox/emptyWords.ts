@@ -25,6 +25,11 @@ const BUCKETS: Record<InboxBucketView, { icon: string; title: string; body: stri
     title: "Nothing is waiting on others",
     body: "PRs where the next step is someone else's show up here, such as yours that wait for a review or for CI. They move to the inbox when it is your turn.",
   },
+  Snoozed: {
+    icon: "snooze",
+    title: "Nothing snoozed",
+    body: "Snooze a PR to set it aside until later: select it and press s. It comes back on time, or sooner if someone acts on it.",
+  },
   Done: {
     icon: "check",
     title: "Nothing done yet",

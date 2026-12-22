@@ -172,7 +172,7 @@ describe("U9 (#117): the pane loads through the App's Api wrapper", () => {
   it("opening a PR in the App calls api.getPrDetail with its id and shows the stored title", async () => {
     const api = mockApi();
     const r = inboxRow({ node_id: "PR_D", title: "Row title" });
-    api.inbox = { rows: { NeedsMe: [r] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: [r] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     api.getPrDetailImpl = async () => ({ ok: detail() });
     render(App, { api });
     await waitFor(() => expect(screen.queryAllByRole("option").length).toBe(1));

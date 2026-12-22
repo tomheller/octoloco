@@ -86,6 +86,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::detail::get_pr_detail,
             commands::disposition::mark_done,
             commands::disposition::snooze,
+            commands::disposition::unsnooze,
             commands::disposition::pin,
             commands::disposition::unpin,
             commands::disposition::undo,
@@ -212,6 +213,7 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         sweep: SweepPhase::new(commands::routing::Routed(commands::routing::SystemClients)),
         catalog,
         teams: commands::teams::TeamsClock::default(),
+        rates: Default::default(),
         sink: commands::tray::TrayRefreshSink {
             // N14: a new Needs-me item plays the alert sound; N10 also
             // raises the native notification for it.

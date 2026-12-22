@@ -53,6 +53,8 @@ pub enum RepoCommandError {
     /// The repo is already cloned, or something else is at the target.
     Exists,
     Cancelled,
+    /// A clone of this repo is running already.
+    CloneRunning,
     GitMissing,
     /// git could not clone it for a reason it did not make clear.
     CloneFailed,
@@ -295,8 +297,8 @@ pub async fn clone_repo(
     repo_id: i32,
     ssh: bool,
 ) -> Result<String, RepoCommandError> {
-    let flag = Arc::new(AtomicBool::new(false));
-    cancels.insert(cancel_key(repo_id), Arc::clone(&flag))?;
+    // A second clone would remove the first one's half-made folder.
+    let flag = cancels.claim(cancel_key(repo_id))?;
     let db = Arc::clone(&db);
     // An org of an enabled extra account clones as that account (https only;
     // SSH uses the user's keys). The token stays in memory for this call.

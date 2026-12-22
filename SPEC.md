@@ -161,6 +161,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U54 [approved, must] A click on an org in the sidebar narrows the inbox to that org through its `org:` filter (visible as a pill, removed by a second click) and shows the inbox; each org shows how many of its PRs need me, and the inbox counts follow the filter. | gate: src/lib/shell/orgNav.test.ts | serves: U14
 - U55 [approved, must] Leaving Settings with unsaved changes, by any route, asks to save, discard or keep editing; a save that is refused keeps the page up. Settings that apply at once never ask. | gate: src/lib/shell/settingsLeave.test.ts | serves: U17
 - U56 [approved, must] Repos can be shown as all, cloned, not cloned or contributed to, and sorted by name, last push or open PRs; worktrees as all, contributed to, of a merged or closed PR or made by me, and sorted by recently added, repo or branch. The choices are remembered. The Activity tab lists newest first.
+- U57 [approved, must] Snoozed in the sidebar lists the snoozed PRs with their count, each can be brought back at once, and they show nowhere else. An account whose orgs could not be read says so, with why, in Settings and on Repos. One repo is cloned once at a time.
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs

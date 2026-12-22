@@ -15,7 +15,7 @@ async function ready(setup: (api: ReturnType<typeof mockApi>) => void = () => {}
   const api = mockApi();
   apiRef = api;
   setup(api);
-  api.inbox = { rows: { NeedsMe: [A, B], Pinned: [], Waiting: [W], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 1, done: 0 } };
+  api.inbox = { rows: { NeedsMe: [A, B], Pinned: [], Waiting: [W], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 1, done: 0, snoozed: 0 } };
   render(App, { api });
   await waitFor(() => expect(screen.queryByTestId("inbox-loading")).toBeNull());
   await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));

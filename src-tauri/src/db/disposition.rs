@@ -175,6 +175,15 @@ pub fn snooze(conn: &mut Connection, pr_id: &str, until: &str) -> DbResult<Local
     })
 }
 
+/// Brings a snoozed `pr_id` back now.
+pub fn unsnooze(conn: &mut Connection, pr_id: &str) -> DbResult<LocalSnapshot> {
+    check_pr(pr_id)?;
+    apply(conn, pr_id, |s| {
+        s.disposition = Disposition::Inbox;
+        s.snoozed_until = None;
+    })
+}
+
 /// Pins (`true`) or unpins (`false`) `pr_id`.
 pub fn set_pinned(conn: &mut Connection, pr_id: &str, pinned: bool) -> DbResult<LocalSnapshot> {
     check_pr(pr_id)?;

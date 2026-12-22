@@ -186,9 +186,15 @@ where
         .into_iter()
         .filter(|a| a.enabled)
     {
-        if let Ok(c) = src.for_account(&a.login).await {
-            let _ = refresh_account_with(db, &c).await;
+        // A failure never stops the others, but the account says so.
+        let result = match src.for_account(&a.login).await {
+            Ok(c) => refresh_account_with(db, &c).await.map(drop),
+            Err(e) => Err(gh_err(e)),
+        };
+        if let Err(e) = result {
+            tracing::warn!(account = %a.login, error = ?e, "orgs could not be read");
         }
+        crate::commands::accounts::set_account_error(db, &a.login, result.err());
     }
     match primary {
         Ok(_) => list_orgs_with(db, &RealGhClient),

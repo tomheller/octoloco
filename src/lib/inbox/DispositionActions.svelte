@@ -12,7 +12,7 @@
     now = Date.now(),
   }: {
     row: InboxRow;
-    api: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo">;
+    api: Pick<Api, "markDone" | "snooze" | "unsnooze" | "pin" | "unpin" | "undo">;
     refresh?: () => Promise<void>;
     now?: number;
   } = $props();
@@ -98,6 +98,9 @@
 
 <section class="actions" aria-label="Local PR actions" data-testid="disposition-actions">
   <button type="button" class="btn primary" disabled={busy} onclick={markDone} data-testid="mark-done">Mark done</button>
+  {#if row.disposition === "SNOOZED"}
+    <button type="button" class="btn" disabled={busy} onclick={() => run(() => api.unsnooze(row.node_id), "Back in the inbox.")} data-testid="unsnooze">Unsnooze</button>
+  {/if}
   <button type="button" class="btn" disabled={busy} bind:this={snoozeBtn} aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)} data-testid="snooze">
     Snooze
   </button>

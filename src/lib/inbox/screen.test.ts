@@ -6,7 +6,7 @@ import { inboxRow } from "./fixtures";
 import { ciGlyph, diffParts, formatAge, reviewGlyph } from "./rowMeta";
 import { applyLoad, createInboxScreen, inboxErrorMessage, INBOX_ERROR_MESSAGES, INITIAL_INBOX_STATE, loadInbox } from "./screen";
 
-const TALLY = { needs_me: 1, pinned: 0, waiting: 0, done: 0 };
+const TALLY = { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 };
 
 function api() {
   const m = mockApi();
@@ -19,7 +19,7 @@ describe("U1 clause 1 (#73): loadInbox", () => {
   it("clause 1: lists each bucket with no repo filter and reads the tally, through the wrapper only", async () => {
     const m = api();
     const r = await loadInbox(m);
-    expect(m.calls.inboxList.map(([b]) => b).sort()).toEqual(["Done", "NeedsMe", "Pinned", "Waiting"]);
+    expect(m.calls.inboxList.map(([b]) => b).sort()).toEqual(["Done", "NeedsMe", "Pinned", "Snoozed", "Waiting"]);
     expect(m.calls.inboxList.every(([, repo]) => repo === null)).toBe(true);
     expect(m.calls.inboxCounts).toBe(1);
     expect("ok" in r && r.ok.rows.NeedsMe.map((x) => x.node_id)).toEqual(["PR_1"]);

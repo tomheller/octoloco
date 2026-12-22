@@ -28,8 +28,8 @@ const needs = [
   R(639, "READY_TO_MERGE", "NEEDS_ME", "Fix off-by-one in pagination", "acme/api", "tomheller", 120, { review_decision: "APPROVED", additions: 6, deletions: 6 }),
 ];
 const wait = [R(201, "AWAITING_REVIEWERS", "WAITING", "Split the invoice export job", "acme/api", "tomheller", 20), R(202, "DRAFT", "WAITING", "Spike: offline mode for the editor", "acme/web", "tomheller", 70, { is_draft: true })];
-api.inbox = { rows: { NeedsMe: q.get("zero") ? [] : needs, Pinned: [], Waiting: wait, Done: [R(301, "REVIEW_REQUESTED", "NEEDS_ME", "Add dark mode toggle", "acme/web", "priya-r", 200)] },
-  tally: { needs_me: q.get("zero") ? 0 : needs.length, pinned: 0, waiting: 2, done: 1 } };
+api.inbox = { rows: { NeedsMe: q.get("zero") ? [] : needs, Pinned: [], Waiting: wait, Snoozed: [{ ...R(188, "REVIEW_REQUESTED", "NEEDS_ME", "Upgrade the build image", "acme/api", "marcus-b", 90), disposition: "SNOOZED", visible: false }], Done: [R(301, "REVIEW_REQUESTED", "NEEDS_ME", "Add dark mode toggle", "acme/web", "priya-r", 200)] },
+  tally: { needs_me: q.get("zero") ? 0 : needs.length, pinned: 0, waiting: 2, done: 1, snoozed: 1 } };
 // Dev-only stand-in for the Rust planner: review work, 3 + lines/40 minutes, greedy within 85%.
 api.planReviewSessionImpl = async (budget: number) => {
   const work = needs.filter((r) => ["REVIEW_REQUESTED", "RE_REVIEW_REQUESTED", "NEW_COMMITS_SINCE_MY_REVIEW", "READY_TO_MERGE"].includes(r.reason));
@@ -46,7 +46,7 @@ api.repoOrgs = api.db.map((o: any) => ({ login: o.login, enabled: o.enabled, sta
 api.status = { ok: [{ scope: "discovery:acme", last_started: ago(1), last_success: ago(1), last_error: null }] };
 if (q.get("empty")) {
   const off = q.get("empty") === "orgs";
-  api.inbox = { rows: { NeedsMe: [], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0 } };
+  api.inbox = { rows: { NeedsMe: [], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
   api.repos = [];
   api.status = { ok: [] };
   api.db = api.db.map((o: any) => ({ ...o, enabled: o.enabled && !off }));
@@ -110,7 +110,7 @@ if (q.get("stress")) {
   const many = Array.from({ length: 600 }, (_, i) => R(1000 + i, reasons[i % reasons.length], "NEEDS_ME", title(i), repos[i % 3], i % 5 === 0 ? "author-" + LONG : "user" + i, i % 200,
     { additions: i * 37, deletions: i * 11, ci_state: ["SUCCESS", "FAILURE", "PENDING", null][i % 4] }));
   const waits = Array.from({ length: 150 }, (_, i) => R(5000 + i, "AWAITING_REVIEWERS", "WAITING", title(i + 3), repos[i % 3], "me", i));
-  api.inbox = { rows: { NeedsMe: many, Pinned: [], Waiting: waits, Done: [] }, tally: { needs_me: many.length, pinned: 0, waiting: waits.length, done: 0 } };
+  api.inbox = { rows: { NeedsMe: many, Pinned: [], Waiting: waits, Done: [] }, tally: { needs_me: many.length, pinned: 0, waiting: waits.length, done: 0, snoozed: 0 } };
   api.repos = Array.from({ length: 400 }, (_, i) => RP(100 + i, i % 9 === 0 ? "very-long-organisation-name-incorporated" : "org" + (i % 30), (i % 5 === 0 ? LONG.repeat(2) : "repo-") + i, { open_prs: i % 13, local_path: i % 4 === 0 ? "/home/tom/code/" + LONG.repeat(3) + i : null, is_archived: i % 11 === 0 }));
   api.db = Array.from({ length: 60 }, (_, i) => ({ login: i === 0 ? "tomheller" : i % 4 === 0 ? "very-long-organisation-name-incorporated-" + i : "org-" + i, enabled: i % 2 === 0, personal: i === 0 }));
   api.workspaces = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, name: i % 3 === 0 ? "Workspace " + LONG.repeat(2) + i : "Workspace " + i }));

@@ -628,3 +628,15 @@ mod reminder_tick {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// A pause ends when the limit resets, even though no sync ran to say so.
+#[test]
+fn a_rate_limit_pause_ends_at_the_reset() {
+    let (s, clock) = sched(FakeRunner::default());
+    let mut spent = sample(1, 5000);
+    spent.reset = 1;
+    s.observe_rate_limits(&[spent]);
+    assert_eq!(s.backoff(), Backoff::Paused);
+    clock.0.fetch_add(3600, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(s.backoff(), Backoff::Normal);
+}

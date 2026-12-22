@@ -14,7 +14,7 @@ async function renderRows(bucket: "NEEDS_ME" | "WAITING") {
   const rows = SHOWN.map((reason, i) => inboxRow({ node_id: `PR_${i}`, number: i + 1, title: `PR ${i}`, reason, bucket }));
   const api = mockApi();
   const key = bucket === "NEEDS_ME" ? "NeedsMe" : "Waiting";
-  api.inbox = { rows: { [key]: rows }, tally: { needs_me: bucket === "NEEDS_ME" ? rows.length : 0, pinned: 0, waiting: bucket === "WAITING" ? rows.length : 0, done: 0 } };
+  api.inbox = { rows: { [key]: rows }, tally: { needs_me: bucket === "NEEDS_ME" ? rows.length : 0, pinned: 0, waiting: bucket === "WAITING" ? rows.length : 0, done: 0, snoozed: 0 } };
   const store = createInboxScreen(api);
   await store.refresh();
   render(Inbox, { inbox: store.state, now: NOW, viewportHeight: 900 });
@@ -53,7 +53,7 @@ describe("U37: new events since last viewed", () => {
   async function renderWith(n: number | null | undefined) {
     const row = inboxRow({ node_id: "PR_N", title: "Has events", new_events_since_viewed: n });
     const api = mockApi();
-    api.inbox = { rows: { NeedsMe: [row] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: [row] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     const store = createInboxScreen(api);
     await store.refresh();
     render(Inbox, { inbox: store.state, now: NOW, viewportHeight: 900 });
@@ -96,7 +96,7 @@ describe("the review estimate on a row", () => {
   it("shows beside the age for review work and not otherwise", async () => {
     const rows = [inboxRow({ node_id: "PR_a", number: 1, reason: "REVIEW_REQUESTED", est_min: 13 }), inboxRow({ node_id: "PR_b", number: 2, reason: "CI_FAILING", est_min: null })];
     const api = mockApi();
-    api.inbox = { rows: { NeedsMe: rows }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: rows }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     const store = createInboxScreen(api);
     await store.refresh();
     render(Inbox, { inbox: store.state, now: NOW, viewportHeight: 900 });

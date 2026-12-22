@@ -10,10 +10,11 @@
   import { describeScan } from "./scanNote";
   import type { AccountInfo, RepoOrg, ScanSummary } from "../bindings";
   import EmptyState from "../ui/EmptyState.svelte";
+  import { orgsErrorMessage } from "../orgs/picker";
   import Select from "../ui/Select.svelte";
   import { recall, remember, REPO_SHOW, REPO_SORT, showRepo, sortRepos } from "./listing";
   import { catalogReason, namesOf } from "./orgNotes";
-  import { batchAdvice, clearFailure, cloneFailures, isFailure, MESSAGES, recordFailure, httpsMightHelp, stopsBatch } from "./failures";
+  import { batchAdvice, clearFailure, cloneFailures, isFailure, MESSAGES, recordFailure, cloneRunning, httpsMightHelp, stopsBatch } from "./failures";
 
   let {
     api,
@@ -43,8 +44,6 @@
   let sort = $state(recall("octoloco.repos.sort", REPO_SORT));
   /** A search or a "show" choice: only what matches is listed. */
   const narrowed = $derived(filter.trim() !== "" || show !== "all");
-  /** repo_id -> last progress line, while a clone runs. */
-  let running = $state<Record<number, string>>({});
   let batchStopped = $state<string | null>(null);
   let allRunning = $state<string | null>(null);
   let cancelAll = false;
@@ -90,6 +89,7 @@
   const statusOf = $derived(new Map((known ?? []).map((o) => [o.login.toLowerCase(), o])));
   const enabledOrgs = $derived((known ?? []).filter((o) => o.enabled));
   const offOrgs = $derived((known ?? []).filter((o) => !o.enabled).map((o) => o.login));
+  const failedAccounts = $derived(accounts.filter((a) => a.error));
   const offAccounts = $derived(accounts.filter((a) => a.signed_in && !a.active && !a.enabled).map((a) => a.login));
 
   async function load() {
@@ -137,7 +137,7 @@
     let un: (() => void) | undefined;
     let gone = false;
     void api.onRepoClone((p: RepoCloneProgress_Deserialize) => {
-      if (p.step === "Line" && p.line) running[p.repo_id] = p.line;
+      if (p.step === "Line" && p.line) $cloneRunning[p.repo_id] = p.line;
     }).then((u) => (gone ? u() : (un = u)));
     let unCatalog: (() => void) | undefined;
     void api.onRepoCatalog((e) => {
@@ -170,15 +170,16 @@
     // Orgs stay in name order whatever their repos are sorted by.
     return [...m].sort(([a], [b]) => a.localeCompare(b, undefined, { sensitivity: "base" }));
   });
-  const cloneable = (rs: Row[]) => rs.filter((r) => !r.local_path && !r.is_archived && running[r.repo_id] === undefined);
+  const cloneable = (rs: Row[]) => rs.filter((r) => !r.local_path && !r.is_archived && $cloneRunning[r.repo_id] === undefined);
 
   /** Clones one repo; resolves to the failure code, or null when it worked or was cancelled. */
   async function clone(r: Row, ssh = true): Promise<RepoCommandError | "Unknown" | null> {
-    if (running[r.repo_id] !== undefined) return null;
-    running[r.repo_id] = "Starting…";
+    if ($cloneRunning[r.repo_id] !== undefined) return null;
+    $cloneRunning[r.repo_id] = "Starting…";
     clearFailure(r.repo_id);
     const res = await api.cloneRepo(r.repo_id, ssh);
-    delete running[r.repo_id];
+    const { [r.repo_id]: _done, ...rest } = $cloneRunning;
+    $cloneRunning = rest;
     if ("ok" in res) {
       r.local_path = res.ok;
       onchange();
@@ -316,8 +317,8 @@
                 </span>
                 {#if r.local_path}
                   <code class="path" title={r.local_path}>{r.local_path}</code>
-                {:else if running[r.repo_id] !== undefined}
-                  <span class="prog" data-testid="clone-progress">{running[r.repo_id]}</span>
+                {:else if $cloneRunning[r.repo_id] !== undefined}
+                  <span class="prog" data-testid="clone-progress">{$cloneRunning[r.repo_id]}</span>
                 {:else if $cloneFailures[r.repo_id]}
                   <span class="err" role="alert">{MESSAGES[$cloneFailures[r.repo_id]]}</span>
                   <code class="path">git clone git@github.com:{r.full_name}.git {r.clone_target}</code>
@@ -328,7 +329,7 @@
               <span class="acts">
                 {#if r.local_path}
                   <span class="state ok"><Icon name="check" size={13} />Cloned</span>
-                {:else if running[r.repo_id] !== undefined}
+                {:else if $cloneRunning[r.repo_id] !== undefined}
                   <button type="button" onclick={() => cancelOne(r)}>Cancel</button>
                 {:else if $cloneFailures[r.repo_id]}
                   <button type="button" class="primary" aria-label={`Retry ${r.full_name}`} onclick={() => clone(r)}>Retry</button>
@@ -350,11 +351,14 @@
       </p>
     {/each}
   {/if}
-  {#if repos !== null && !searching && (offAccounts.length > 0 || (offOrgs.length > 0 && enabledOrgs.length > 0))}
+  {#if repos !== null && !searching && (failedAccounts.length > 0 || offAccounts.length > 0 || (offOrgs.length > 0 && enabledOrgs.length > 0))}
     <div class="off" data-testid="repos-off">
       {#if offOrgs.length > 0 && enabledOrgs.length > 0}
         <p>Turned off, so not listed: {namesOf(offOrgs)}. {#if onPickOrgs}<button type="button" onclick={() => onPickOrgs()}>Choose orgs</button>{/if}</p>
       {/if}
+      {#each failedAccounts as a (a.login)}
+        <p class="fail" role="alert" data-testid="account-failed">{a.login}'s orgs could not be read, so some may be missing. {orgsErrorMessage(a.error)}</p>
+      {/each}
       {#if offAccounts.length > 0}
         <p>Signed in to gh but not synced, so {offAccounts.length === 1 ? "its" : "their"} orgs are missing: {namesOf(offAccounts)}. {#if onOpenSettings}<button type="button" onclick={() => onOpenSettings()}>Open settings</button>{/if}</p>
       {/if}

@@ -33,6 +33,7 @@ pub enum InboxBucket {
     Pinned,
     Waiting,
     Done,
+    Snoozed,
 }
 
 /// What to list.
@@ -94,6 +95,7 @@ pub struct InboxCounts {
     pub pinned: usize,
     pub waiting: usize,
     pub done: usize,
+    pub snoozed: usize,
 }
 
 /// The lists an item belongs to (pure; one item may be in two, e.g. a
@@ -111,6 +113,9 @@ pub fn buckets_of(item: &InboxItem) -> Vec<InboxBucket> {
     }
     if !item.visible && item.disposition == "DONE" {
         out.push(InboxBucket::Done);
+    }
+    if !item.visible && item.disposition == "SNOOZED" {
+        out.push(InboxBucket::Snoozed);
     }
     out
 }
@@ -222,6 +227,7 @@ pub fn inbox_counts(conn: &mut Connection, me: &str) -> DbResult<InboxCounts> {
                 InboxBucket::Pinned => c.pinned += 1,
                 InboxBucket::Waiting => c.waiting += 1,
                 InboxBucket::Done => c.done += 1,
+                InboxBucket::Snoozed => c.snoozed += 1,
             }
         }
     }

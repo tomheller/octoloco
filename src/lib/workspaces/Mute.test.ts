@@ -80,7 +80,7 @@ describe("U32: mute repos and toggle orgs", () => {
     const kept = inboxRow({ node_id: "PR_KEEP", number: 1, title: "Kept", repo_full_name: "acme/web" });
     const muted = inboxRow({ node_id: "PR_MUTED", number: 2, title: "Muted", repo_full_name: "acme/api" });
     const api = mockApi();
-    api.inbox = { rows: { NeedsMe: [kept, muted], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: [kept, muted], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     const store = createInboxScreen(api);
     await store.refresh();
 
@@ -97,7 +97,7 @@ describe("U32: mute repos and toggle orgs", () => {
     const api = workspace(mockApi());
     const kept = inboxRow({ node_id: "PR_KEEP", number: 1, title: "Kept", repo_full_name: "acme/web" });
     const muted = inboxRow({ node_id: "PR_MUTED", number: 2, title: "Muted", repo_full_name: "acme/api" });
-    api.inbox = { rows: { NeedsMe: [kept, muted], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: [kept, muted], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     render(App, { api });
 
     await waitFor(() => expect(document.querySelector(`[data-key="${rowKey("NeedsMe", "PR_MUTED")}"]`)).not.toBeNull());

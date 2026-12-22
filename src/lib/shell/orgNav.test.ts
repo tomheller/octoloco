@@ -14,7 +14,7 @@ function boot(change: (api: MockApi) => void = () => {}) {
   api.db = ORGS.map((o) => ({ ...o }));
   api.inbox = {
     rows: { NeedsMe: [pr("A", "acme/web"), pr("B", "acme/api"), pr("C", "lumen/sdk")], Pinned: [], Waiting: [], Done: [] },
-    tally: { needs_me: 3, pinned: 0, waiting: 0, done: 0 },
+    tally: { needs_me: 3, pinned: 0, waiting: 0, done: 0, snoozed: 0 },
   };
   change(api);
   render(App, { api, updates: null, worktreesApi: { list: async () => [], remove: async () => {} } });
@@ -90,7 +90,7 @@ describe("U53: empty pages", () => {
   it("without an enabled org the inbox offers Choose orgs", async () => {
     boot((api) => {
       api.db = ORGS.map((o) => ({ ...o, enabled: false }));
-      api.inbox = { rows: { NeedsMe: [], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0 } };
+      api.inbox = { rows: { NeedsMe: [], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     });
     await screen.findByRole("heading", { name: "Pick your orgs" }); // the app starts there
     await nav(/Inbox/);
@@ -102,7 +102,7 @@ describe("U53: empty pages", () => {
 
   it("before the first sync the inbox says so and can start one; after it, it is inbox zero", async () => {
     const api = boot((a) => {
-      a.inbox = { rows: { NeedsMe: [], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0 } };
+      a.inbox = { rows: { NeedsMe: [], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     });
     await waitFor(() => expect(screen.getByTestId("inbox-empty").textContent).toContain("first sync"));
     await fireEvent.click(screen.getByRole("button", { name: "Sync now" }));

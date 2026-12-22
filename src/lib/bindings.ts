@@ -28,7 +28,7 @@ export const commands = {
 	/**  Returns each sync scope's last start, last success and last error code. */
 	syncStatus: (options?: InvokeOptions) => __TAURI_INVOKE<ScopeSyncStatus_Serialize[]>("sync_status", undefined, options),
 	/**  Accounts gh knows plus stored ones, with their flags. */
-	listAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<AccountInfo[]>("list_accounts", undefined, options),
+	listAccounts: (options?: InvokeOptions) => __TAURI_INVOKE<AccountInfo_Serialize[]>("list_accounts", undefined, options),
 	/**  Turns an extra account on or off (opt-in). */
 	setAccountEnabled: (login: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_account_enabled", { login, enabled }, options),
 	/**  Hands an org to another account, for an org two accounts can both see. */
@@ -133,6 +133,8 @@ export const commands = {
 	markDone: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("mark_done", { prId }, options),
 	/**  Snoozes a PR until `until` (database only; never starts gh). */
 	snooze: (prId: string, until: string, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("snooze", { prId, until }, options),
+	/**  Ends a PR's snooze (database only; never starts gh). */
+	unsnooze: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("unsnooze", { prId }, options),
 	/**  Pins a PR (database only; never starts gh). */
 	pin: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("pin", { prId }, options),
 	/**  Unpins a PR (database only; never starts gh). */
@@ -184,7 +186,9 @@ export const events = {
 };
 
 /* Types */
-export type AccountInfo = {
+export type AccountInfo = AccountInfo_Serialize | AccountInfo_Deserialize;
+
+export type AccountInfo_Deserialize = {
 	login: string,
 	/**  gh's active account: always on, no switch. */
 	active: boolean,
@@ -194,10 +198,26 @@ export type AccountInfo = {
 	signed_in: boolean,
 	/**  Orgs this account owns. */
 	orgs: string[],
+	/**  Why the last org lookup as this account failed. */
+	error?: OrgsError | null,
+};
+
+export type AccountInfo_Serialize = {
+	login: string,
+	/**  gh's active account: always on, no switch. */
+	active: boolean,
+	/**  An extra account the user turned on. */
+	enabled: boolean,
+	/**  Still signed in to gh (a stored account may have been signed out). */
+	signed_in: boolean,
+	/**  Orgs this account owns. */
+	orgs: string[],
+	/**  Why the last org lookup as this account failed. */
+	error: OrgsError | null,
 };
 
 /**  Which inbox list to show. */
-export type Bucket = "NeedsMe" | "Pinned" | "Waiting" | "Done";
+export type Bucket = "NeedsMe" | "Pinned" | "Waiting" | "Done" | "Snoozed";
 
 /**  Where one org's repo list stands. */
 export type CatalogStatus = 
@@ -491,6 +511,7 @@ export type InboxTally = {
 	pinned: number,
 	waiting: number,
 	done: number,
+	snoozed: number,
 };
 
 /**  Why `launch_worktree` failed. Codes only: never the command or path. */
@@ -831,7 +852,9 @@ export type RepoCommandError = "UnknownRepo" |
 /**  The configured code root is not usable. */
 "InvalidRoot" | 
 /**  The repo is already cloned, or something else is at the target. */
-"Exists" | "Cancelled" | "GitMissing" | 
+"Exists" | "Cancelled" | 
+/**  A clone of this repo is running already. */
+"CloneRunning" | "GitMissing" | 
 /**  git could not clone it for a reason it did not make clear. */
 "CloneFailed" | 
 /**  git has no usable credentials for GitHub. */

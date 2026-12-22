@@ -171,7 +171,7 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
-    actionsApi?: Pick<Api, "markDone" | "snooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos" | "planReviewSession" | "recordReviewSession">>;
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "unsnooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos" | "planReviewSession" | "recordReviewSession">>;
     refreshInbox?: () => Promise<void>;
   } = $props();
 
@@ -299,7 +299,7 @@
       ? inboxViewModel({
           // The stored tally counts every PR; while a search or org filter is on, count what it leaves.
           tally: filtering
-            ? { needs_me: kept.NeedsMe?.length ?? 0, pinned: kept.Pinned?.length ?? 0, waiting: kept.Waiting?.length ?? 0, done: kept.Done?.length ?? 0 }
+            ? { needs_me: kept.NeedsMe?.length ?? 0, pinned: kept.Pinned?.length ?? 0, waiting: kept.Waiting?.length ?? 0, done: kept.Done?.length ?? 0, snoozed: kept.Snoozed?.length ?? 0 }
             : inbox.data.tally,
           rows: Object.fromEntries(
             Object.entries(kept).map(([b, rs]) => [b, b === "NeedsMe" && !bucketView ? needsFilter(rs) : rs]),
@@ -313,7 +313,8 @@
   const sections = $derived(
     vm
       ? vm.sections
-          .filter((s) => bucketView === null || s.bucket === bucketView)
+          // Snoozed PRs are out of sight until their own list is opened.
+          .filter((s) => (bucketView === null ? s.bucket !== "Snoozed" : s.bucket === bucketView))
           .map((s) => ({
             ...s,
             collapsed: bucketView === s.bucket ? (toggled[s.bucket] ?? false) : (toggled[s.bucket] ?? s.collapsed),

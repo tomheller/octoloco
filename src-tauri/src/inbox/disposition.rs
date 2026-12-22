@@ -57,6 +57,12 @@ pub fn snooze(conn: &mut Connection, pr_id: &str, until: &str) -> DbResult<Undo>
     Ok(undo_for(pr_id, prior))
 }
 
+/// Brings a snoozed `pr_id` back now.
+pub fn unsnooze(conn: &mut Connection, pr_id: &str) -> DbResult<Undo> {
+    let prior = db::unsnooze(conn, pr_id)?;
+    Ok(undo_for(pr_id, prior))
+}
+
 /// Pins `pr_id`.
 pub fn pin(conn: &mut Connection, pr_id: &str) -> DbResult<Undo> {
     let prior = db::set_pinned(conn, pr_id, true)?;

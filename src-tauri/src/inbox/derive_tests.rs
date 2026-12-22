@@ -1356,6 +1356,7 @@ fn i1_c3_inbox_counts_match_the_lists() {
             pinned: 2,
             waiting: 3,
             done: 3,
+            snoozed: 0,
         }
     );
     for (b, n) in [

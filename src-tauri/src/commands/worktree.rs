@@ -170,16 +170,19 @@ pub struct WorktreeProgress {
 pub struct OpenCancels(Mutex<HashMap<String, Arc<AtomicBool>>>);
 
 impl OpenCancels {
-    pub(crate) fn insert(
+    /// A new flag under `key`, refused while one is there.
+    pub(crate) fn claim(
         &self,
         key: String,
-        flag: Arc<AtomicBool>,
-    ) -> Result<(), crate::commands::repos::RepoCommandError> {
-        self.0
-            .lock()
-            .map_err(|_| crate::commands::repos::RepoCommandError::CloneFailed)?
-            .insert(key, flag);
-        Ok(())
+    ) -> Result<Arc<AtomicBool>, crate::commands::repos::RepoCommandError> {
+        use crate::commands::repos::RepoCommandError as E;
+        let mut m = self.0.lock().map_err(|_| E::CloneFailed)?;
+        if m.contains_key(&key) {
+            return Err(E::CloneRunning);
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        m.insert(key, Arc::clone(&flag));
+        Ok(flag)
     }
     pub(crate) fn remove(&self, key: &str) {
         if let Ok(mut m) = self.0.lock() {
@@ -633,3 +636,21 @@ pub fn launch_worktree(
 #[cfg(test)]
 #[path = "worktree_tests.rs"]
 mod worktree_tests;
+
+#[cfg(test)]
+mod cancel_claim_tests {
+    use super::OpenCancels;
+    use crate::commands::repos::RepoCommandError;
+
+    #[test]
+    fn a_running_clone_cannot_be_claimed_twice() {
+        let c = OpenCancels::default();
+        assert!(c.claim("clone:1".into()).is_ok());
+        assert_eq!(
+            c.claim("clone:1".into()).err(),
+            Some(RepoCommandError::CloneRunning)
+        );
+        c.remove("clone:1");
+        assert!(c.claim("clone:1".into()).is_ok());
+    }
+}

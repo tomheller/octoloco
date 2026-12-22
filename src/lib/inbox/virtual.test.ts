@@ -254,18 +254,18 @@ describe("U4 (#72): ids and inbox sections", () => {
 
   it("inboxItems: header per section (not focusable), rows keyed by node_id, collapsed sections show only their header", () => {
     const vm = inboxViewModel({
-      tally: { needs_me: 2, pinned: 0, waiting: 1, done: 0 } as never,
+      tally: { needs_me: 2, pinned: 0, waiting: 1, done: 0, snoozed: 0 } as never,
       rows: {
         NeedsMe: [inboxRow({ node_id: "A", title: "A", bucket: "NEEDS_ME" }), inboxRow({ node_id: "B", title: "B", bucket: "NEEDS_ME" })],
         Waiting: [inboxRow({ node_id: "C", title: "C", bucket: "WAITING" })],
       },
     });
     const its = inboxItems(vm.sections, { row: 52, header: 32 });
-    expect(its.map((i) => i.key)).toEqual(["section:NeedsMe", rowKey("NeedsMe", "A"), rowKey("NeedsMe", "B"), "section:Pinned", "section:Waiting", "section:Done"]);
-    expect(its.map((i) => i.height)).toEqual([32, 52, 52, 32, 32, 32]);
+    expect(its.map((i) => i.key)).toEqual(["section:NeedsMe", rowKey("NeedsMe", "A"), rowKey("NeedsMe", "B"), "section:Pinned", "section:Waiting", "section:Done", "section:Snoozed"]);
+    expect(its.map((i) => i.height)).toEqual([32, 52, 52, 32, 32, 32, 32]);
     const m = buildModel(its, 300);
     expect(m.setsize).toBe(2);
-    expect(m.posinset).toEqual([0, 1, 2, 0, 0, 0]);
+    expect(m.posinset).toEqual([0, 1, 2, 0, 0, 0, 0]);
     expect(moveFocusKey(m, null, 1)).toBe(rowKey("NeedsMe", "A"));
     expect(moveFocusKey(m, rowKey("NeedsMe", "B"), 1)).toBe(rowKey("NeedsMe", "B"));
   });
@@ -274,7 +274,7 @@ describe("U4 (#72): ids and inbox sections", () => {
 // --- U4 clause 3 (#72): row keys are unique per section; a PR in two buckets is two rows ---
 describe("U4 clause 3 (#72): row keys per section, PR id for selection", () => {
   it("clause 3: reviewer repro: P02 in NeedsMe and Pinned gives two distinct keys, one id, both counted in setsize", () => {
-    const vm = inboxViewModel({ tally: { needs_me: 2, pinned: 1, waiting: 0, done: 0 } as never, rows: { NeedsMe: [inboxRow({ node_id: "P02", title: "P02" }), inboxRow({ node_id: "P07", title: "P07" })], Pinned: [inboxRow({ node_id: "P02", title: "P02", pinned: true })] } });
+    const vm = inboxViewModel({ tally: { needs_me: 2, pinned: 1, waiting: 0, done: 0, snoozed: 0 } as never, rows: { NeedsMe: [inboxRow({ node_id: "P02", title: "P02" }), inboxRow({ node_id: "P07", title: "P07" })], Pinned: [inboxRow({ node_id: "P02", title: "P02", pinned: true })] } });
     const its = inboxItems(vm.sections, { row: 52, header: 32 });
     const rowsOnly = its.filter((i) => i.kind === "row");
     expect(rowsOnly.map((i) => i.key)).toEqual(["row:NeedsMe:P02", "row:NeedsMe:P07", "row:Pinned:P02"]);

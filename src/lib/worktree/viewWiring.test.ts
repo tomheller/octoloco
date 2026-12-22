@@ -26,7 +26,7 @@ function doubles(refuse?: string) {
 async function boot(wt: WorktreesApi, state = "OPEN") {
   const api = mockApi();
   const A = inboxRow({ node_id: "PR_A", number: 11, title: "Fix login redirect", repo_full_name: "acme/web" });
-  api.inbox = { rows: { NeedsMe: [A], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+  api.inbox = { rows: { NeedsMe: [A], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
   api.getPrDetail = async () => ({ ok: prDetail({ summary: prSummary({ node_id: "PR_A", state }) }) });
   render(App, { api, worktreesApi: wt });
   await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));

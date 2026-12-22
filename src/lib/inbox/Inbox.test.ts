@@ -42,7 +42,7 @@ const P = inboxRow({
 const W = inboxRow({ node_id: "PR_W", number: 13, title: "Waiting on reviewers", reason: "AWAITING_REVIEWERS", bucket: "WAITING" });
 const D = inboxRow({ node_id: "PR_D", number: 14, title: "Merged last week", reason: "READY_TO_MERGE" });
 
-const TALLY: InboxTally = { needs_me: 5, pinned: 1, waiting: 1, done: 1 };
+const TALLY: InboxTally = { needs_me: 5, pinned: 1, waiting: 1, done: 1, snoozed: 0 };
 
 function seeded(rows: Partial<Record<Bucket, InboxRow_Serialize[]>> = { NeedsMe: [A, P], Pinned: [P], Waiting: [W], Done: [D] }, tally: InboxTally = TALLY): MockApi {
   const api = mockApi();
@@ -118,7 +118,7 @@ describe("U1 clause 1 (#73): Inbox loads each bucket and the tally through the A
     const api = seeded();
     await renderApp(api);
     expect([...api.calls.inboxList].sort()).toEqual(
-      ([["Done", null], ["NeedsMe", null], ["Pinned", null], ["Waiting", null]] as const).map((x) => [...x]),
+      ([["Done", null], ["NeedsMe", null], ["Pinned", null], ["Snoozed", null], ["Waiting", null]] as const).map((x) => [...x]),
     );
     expect(api.calls.inboxCounts).toBe(1);
     expect(api.calls.refresh).toBe(0); // loading the inbox never starts a sync
@@ -140,7 +140,7 @@ describe("U1 clause 1 (#73): Inbox loads each bucket and the tally through the A
     // Waiting and Done start collapsed: their headers show, their rows do not.
     expect(optionKeys()).toEqual([rowKey("NeedsMe", "PR_A"), rowKey("NeedsMe", "PR_P"), rowKey("Pinned", "PR_P")]);
     // A sync-done refresh re-reads the wrapper and shows only the new lists.
-    api.inbox = { rows: { NeedsMe: [A] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: [A] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     api.emitDone(DONE);
     await waitFor(() => expect(optionKeys()).toEqual([rowKey("NeedsMe", "PR_A")]));
     expect(screen.queryByText("Pinned rollout")).toBeNull();
@@ -201,7 +201,7 @@ describe("U1 clause 1 (#73): Inbox loads each bucket and the tally through the A
   });
 
   it("clause 1 (U6): at inbox zero the headline says Inbox zero and the Needs me section shows the empty state", async () => {
-    await renderApp(seeded({ Pinned: [P] }, { needs_me: 0, pinned: 1, waiting: 0, done: 0 }));
+    await renderApp(seeded({ Pinned: [P] }, { needs_me: 0, pinned: 1, waiting: 0, done: 0, snoozed: 0 }));
     expect(screen.getByTestId("inbox-headline").dataset.kind).toBe("inbox-zero");
     expect(screen.getByTestId("inbox-headline").textContent).toBe("Inbox zero");
     const zero = screen.getByTestId("inbox-zero");
@@ -216,7 +216,7 @@ describe("U1 clause 1 (#73): Inbox loads each bucket and the tally through the A
 describe("U8 (#150): resurfaced activity marker", () => {
   it("shows the back marker when the current head differs from the last viewed head", async () => {
     const resurfaced = inboxRow({ node_id: "PR_BACK", head_sha: "new-head", last_viewed_sha: "old-head" });
-    const api = seeded({ NeedsMe: [resurfaced] }, { needs_me: 1, pinned: 0, waiting: 0, done: 0 });
+    const api = seeded({ NeedsMe: [resurfaced] }, { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 });
     await renderApp(api);
     expect(screen.getByTestId("new-activity-marker").textContent).toBe("back · new activity");
   });
@@ -224,7 +224,7 @@ describe("U8 (#150): resurfaced activity marker", () => {
   it("does not show the marker when the head has not changed or was never viewed", async () => {
     const unchanged = inboxRow({ node_id: "PR_SAME", head_sha: "same", last_viewed_sha: "same" });
     const neverViewed = inboxRow({ node_id: "PR_NEW", head_sha: "new", last_viewed_sha: null });
-    const api = seeded({ NeedsMe: [unchanged, neverViewed] }, { needs_me: 2, pinned: 0, waiting: 0, done: 0 });
+    const api = seeded({ NeedsMe: [unchanged, neverViewed] }, { needs_me: 2, pinned: 0, waiting: 0, done: 0, snoozed: 0 });
     await renderApp(api);
     expect(screen.queryByTestId("new-activity-marker")).toBeNull();
   });
@@ -368,7 +368,7 @@ describe("U1 clause 3 (#73): InboxError codes as code-based messages; loading an
   });
 
   it("clause 3: loading shows a loading state, never the empty inbox; an empty load then shows inbox zero", async () => {
-    const api = seeded({}, { needs_me: 0, pinned: 0, waiting: 0, done: 0 });
+    const api = seeded({}, { needs_me: 0, pinned: 0, waiting: 0, done: 0, snoozed: 0 });
     const gate = deferred<void>();
     api.status = { ok: [{ scope: "discovery:acme", last_started: "2026-12-01T00:00:00Z", last_success: "2026-12-01T00:00:01Z", last_error: null }] };
     const counts = api.inboxCountsImpl;
@@ -489,7 +489,7 @@ describe("search suggestions in the inbox", () => {
     const api = mockApi();
     api.inbox = {
       rows: { NeedsMe: [inboxRow({ node_id: "A", author_login: "priyar" }), inboxRow({ node_id: "B", author_login: "carol" })], Pinned: [], Waiting: [], Done: [] },
-      tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 },
+      tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0, snoozed: 0 },
     };
     render(App, { api });
     await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));
@@ -519,7 +519,7 @@ describe("multiple accounts in the inbox", () => {
         Waiting: [],
         Done: [],
       },
-      tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 },
+      tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0, snoozed: 0 },
     };
     return api;
   }
@@ -557,7 +557,7 @@ describe("reason filter", () => {
   it("a switched-on reason whose last row left cannot keep hiding the list", async () => {
     const a = inboxRow({ node_id: "PR_A", reason: "REVIEW_REQUESTED", title: "Alpha" });
     const b = inboxRow({ node_id: "PR_B", reason: "CI_FAILING", title: "Beta" });
-    const mk = (rows: typeof a[]) => ({ status: "ready" as const, error: null, data: { rows: { NeedsMe: rows, Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: rows.length, pinned: 0, waiting: 0, done: 0 } } });
+    const mk = (rows: typeof a[]) => ({ status: "ready" as const, error: null, data: { rows: { NeedsMe: rows, Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: rows.length, pinned: 0, waiting: 0, done: 0, snoozed: 0 } } });
     const view = render(Inbox, { inbox: mk([a, b]) as never, now: Date.UTC(2026, 10, 20), viewportHeight: 600 });
     const chip = within(screen.getByTestId("reason-filters")).getAllByRole("button").find((x) => x.textContent?.includes("Review requested"))!;
     await fireEvent.click(chip);
@@ -573,7 +573,7 @@ describe("quick filter pills", () => {
     inboxRow({ node_id: "PR_B", reason: "CI_FAILING", title: "Beta" }),
     inboxRow({ node_id: "PR_C", reason: "READY_TO_MERGE", title: "Gamma" }),
   ];
-  const mk = (r: typeof rows) => ({ status: "ready" as const, error: null, data: { rows: { NeedsMe: r, Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: r.length, pinned: 0, waiting: 0, done: 0 } } });
+  const mk = (r: typeof rows) => ({ status: "ready" as const, error: null, data: { rows: { NeedsMe: r, Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: r.length, pinned: 0, waiting: 0, done: 0, snoozed: 0 } } });
   const pill = (name: string) => within(screen.getByTestId("quick-filters")).getByRole("button", { name }) as HTMLButtonElement;
 
   it("Reviews, My PRs and CI narrow the list by reason group; the lit one and All clear it", async () => {

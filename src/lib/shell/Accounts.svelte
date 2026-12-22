@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import type { Api } from "../api";
   import type { AccountInfo } from "../bindings";
+  import { orgsErrorMessage } from "../orgs/picker";
   import Select from "../ui/Select.svelte";
 
   let { api, onchange = () => {} }: { api: Api; onchange?: () => void } = $props();
@@ -33,7 +34,15 @@
     // Coming back from the terminal where gh auth login was run re-reads it.
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    // Orgs are read in the background: how it went shows when it ends.
+    let off: (() => void) | undefined;
+    let gone = false;
+    void api.onOrgsRefreshed(() => void load()).then((u) => (gone ? u() : (off = u)));
+    return () => {
+      gone = true;
+      window.removeEventListener("focus", onFocus);
+      off?.();
+    };
   });
 
   async function toggle(a: AccountInfo, on: boolean) {
@@ -82,6 +91,7 @@
             {#if !a.signed_in}<span class="tag warn">Signed out of gh</span>{/if}
           </span>
           <p class="help">{a.orgs.length ? a.orgs.join(", ") : "No orgs yet"}</p>
+          {#if a.error}<p class="err" role="alert" data-testid="account-error">Its orgs could not be read. {orgsErrorMessage(a.error)}</p>{/if}
         </div>
         {#if !a.active}
           <div class="ctl">

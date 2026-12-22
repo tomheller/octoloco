@@ -221,14 +221,15 @@ fn r4_c2_inbox_counts_returns_every_bucket_from_sqlite() {
             needs_me: 2,
             pinned: 1,
             waiting: 1,
-            done: 1
+            done: 1,
+            snoozed: 0,
         }
     );
     let want: InboxTally = t.db.write(|c| inbox::inbox_counts(c, "me")).unwrap().into();
     assert_eq!(got, want, "the inbox module's counts");
     assert_eq!(
         serde_json::to_value(got).unwrap(),
-        serde_json::json!({"needs_me": 2, "pinned": 1, "waiting": 1, "done": 1})
+        serde_json::json!({"needs_me": 2, "pinned": 1, "waiting": 1, "snoozed": 0, "done": 1})
     );
 }
 

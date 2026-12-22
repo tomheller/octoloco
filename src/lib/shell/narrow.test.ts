@@ -61,7 +61,7 @@ describe("U40: 900 px window", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: WIDTH });
     const api = mockApi();
     const row = inboxRow({ node_id: "PR_N", title: "Narrow PR" });
-    api.inbox = { rows: { NeedsMe: [row] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: [row] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     render(App, { api });
     await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));
     expect(screen.getByTestId("detail-slot")).toBeTruthy();

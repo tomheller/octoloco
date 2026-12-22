@@ -24,6 +24,7 @@ pub enum Bucket {
     Pinned,
     Waiting,
     Done,
+    Snoozed,
 }
 
 impl From<Bucket> for InboxBucket {
@@ -33,6 +34,7 @@ impl From<Bucket> for InboxBucket {
             Bucket::Pinned => Self::Pinned,
             Bucket::Waiting => Self::Waiting,
             Bucket::Done => Self::Done,
+            Bucket::Snoozed => Self::Snoozed,
         }
     }
 }
@@ -94,6 +96,7 @@ pub struct InboxTally {
     pub pinned: u32,
     pub waiting: u32,
     pub done: u32,
+    pub snoozed: u32,
 }
 
 /// Why an inbox command failed. Codes only: never SQL text or logins.
@@ -167,6 +170,7 @@ impl From<inbox::InboxCounts> for InboxTally {
             pinned: count(c.pinned),
             waiting: count(c.waiting),
             done: count(c.done),
+            snoozed: count(c.snoozed),
         }
     }
 }

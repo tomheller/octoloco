@@ -6,6 +6,7 @@
   export interface NavCounts {
     inbox: number;
     pinned: number;
+    snoozed?: number;
     waiting: number;
     done: number;
     worktrees?: number | null;
@@ -160,9 +161,7 @@
   const NAV: { label: string; icon: string; view: View | null }[] = [
     { label: "Inbox", icon: "inbox", view: "inbox" },
     { label: "Pinned", icon: "pin", view: "Pinned" },
-    // Snoozed is a disposition rather than an inbox bucket; the current
-    // typed API cannot list it, so keep this design entry inert for now.
-    { label: "Snoozed", icon: "snooze", view: null },
+    { label: "Snoozed", icon: "snooze", view: "Snoozed" },
     { label: "Waiting", icon: "pend", view: "Waiting" },
     { label: "Done", icon: "check", view: "Done" },
     { label: "Repos", icon: "folder", view: "repos" },
@@ -175,6 +174,7 @@
       case "Pinned": return counts.pinned;
       case "Waiting": return counts.waiting;
       case "Done": return counts.done;
+      case "Snoozed": return counts.snoozed ?? null;
       case "Worktrees": return counts.worktrees ?? null;
       default: return null;
     }

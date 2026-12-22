@@ -43,7 +43,7 @@ export interface MockInbox {
   tally: InboxTally;
 }
 
-export const EMPTY_TALLY: InboxTally = { needs_me: 0, pinned: 0, waiting: 0, done: 0 };
+export const EMPTY_TALLY: InboxTally = { needs_me: 0, pinned: 0, waiting: 0, done: 0, snoozed: 0 };
 
 export const GH_OK: GhStatus_Serialize = {
   installed: true,
@@ -198,6 +198,7 @@ export interface MockApi extends Api {
     setPrChecklist: Array<[string, ChecklistEntry[]]>;
     markDone: string[];
     snooze: Array<[string, string]>;
+    unsnooze: string[];
     pin: string[];
     unpin: string[];
     undo: UndoToken_Serialize[];
@@ -258,7 +259,7 @@ export function mockApi(
       return m.setSettingsImpl(copy);
     },
     status: { ok: rows },
-    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0, listSavedFilters: 0, saveSavedFilter: [], removeSavedFilter: [], listWorkspaceRepos: [], setRepoMuted: [] },
+    calls: { checkGh: 0, syncStatus: 0, refresh: 0, listOrgs: 0, refreshOrgs: 0, setOrgEnabled: [], inboxList: [], inboxCounts: 0, getPrDetail: [], getPrNote: [], setPrNote: [], getPrChecklist: [], setPrChecklist: [], markDone: [], snooze: [], unsnooze: [], pin: [], unpin: [], undo: [], setPrReminder: [], clearPrReminder: [], getPrReminder: [], listPrReminders: 0, getGhStatus: 0, refreshGhStatus: 0, listSavedFilters: 0, saveSavedFilter: [], removeSavedFilter: [], listWorkspaceRepos: [], setRepoMuted: [] },
     workspaceRepos: [],
     workspaceReposById: {},
     setRepoMutedImpl: async (repoId, muted) => {
@@ -346,6 +347,10 @@ export function mockApi(
     async snooze(prId, until) {
       m.calls.snooze.push([prId, until]);
       return m.dispositionImpl("snooze", prId, until);
+    },
+    async unsnooze(prId) {
+      m.calls.unsnooze.push(prId);
+      return m.dispositionImpl("unsnooze", prId);
     },
     async pin(prId) {
       m.calls.pin.push(prId);

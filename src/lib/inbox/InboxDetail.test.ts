@@ -88,7 +88,7 @@ describe("U22: stack context in the detail pane", () => {
 
   it("clause 2: activating the parent selects it in the inbox", async () => {
     const api = mockApi();
-    api.inbox = { rows: { NeedsMe: [rows.PR_P, rows.PR_C] }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0 } };
+    api.inbox = { rows: { NeedsMe: [rows.PR_P, rows.PR_C] }, tally: { needs_me: 2, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
     const store = createInboxScreen(api);
     await store.refresh();
     const km = createKeymap({ platform: "other" });

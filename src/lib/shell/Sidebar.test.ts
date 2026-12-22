@@ -33,12 +33,12 @@ describe("U1 sidebar bucket navigation", () => {
     expect(onNavigate.mock.calls).toEqual([["inbox"], ["orgs"], ["status"]]);
   });
 
-  it("leaves the Snoozed design entry inert because no Snoozed bucket API exists", () => {
+  it("opens the Snoozed list (U57)", () => {
     const onNavigate = vi.fn();
     render(Sidebar, { gh, view: "inbox", onNavigate });
 
     fireEvent.click(screen.getByRole("link", { name: "Snoozed" }));
-    expect(onNavigate).not.toHaveBeenCalled();
+    expect(onNavigate).toHaveBeenCalledWith("Snoozed");
   });
 });
 

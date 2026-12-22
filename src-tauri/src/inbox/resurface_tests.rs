@@ -105,6 +105,7 @@ fn assert_p1_hidden(conn: &mut Connection, me: &str, why: &str) {
             pinned: 0,
             waiting: 0,
             done: 1,
+            snoozed: 0,
         },
         "{why}: counts"
     );
@@ -128,6 +129,7 @@ fn assert_p1_back(conn: &mut Connection, me: &str, why: &str) {
             pinned: 0,
             waiting: 0,
             done: 0,
+            snoozed: 0,
         },
         "{why}: counts"
     );
@@ -244,6 +246,7 @@ fn snoozed_pr_stays_hidden_on_my_own_events() {
             pinned: 0,
             waiting: 0,
             done: 0,
+            snoozed: 1,
         }
     );
 }

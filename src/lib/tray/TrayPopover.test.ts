@@ -11,7 +11,7 @@ const rows = [1, 2, 3, 4, 5].map((n) => inboxRow({ node_id: `PR_${n}`, number: n
 function tray(search: string) {
   const api = mockApi();
   api.trayView = { needs_me: 12, rows };
-  api.inbox = { rows: { NeedsMe: [rows[0]], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0 } };
+  api.inbox = { rows: { NeedsMe: [rows[0]], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 1, pinned: 0, waiting: 0, done: 0, snoozed: 0 } };
   const focusMain = vi.fn();
   render(Root, { api, search, focusMain });
   return { api, focusMain };

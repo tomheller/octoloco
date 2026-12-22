@@ -122,6 +122,7 @@ export interface Api {
   markDone(prId: string): Promise<Result<UndoToken_Serialize, DispositionError>>;
   /** Snoozes a PR locally until the supplied UTC time and returns its previous state. */
   snooze(prId: string, until: string): Promise<Result<UndoToken_Serialize, DispositionError>>;
+  unsnooze(prId: string): Promise<Result<UndoToken_Serialize, DispositionError>>;
   /** Pins a PR locally and returns its previous state for undo. */
   pin(prId: string): Promise<Result<UndoToken_Serialize, DispositionError>>;
   /** Removes a local pin and returns its previous state for undo. */
@@ -287,6 +288,7 @@ export const tauriApi: Api = {
   setPrChecklist: (prId, items) => call(() => commands.setPrChecklist(prId, items), LOCAL_REVIEW_CODES),
   markDone: (prId) => call(() => commands.markDone(prId), DISPOSITION_CODES),
   snooze: (prId, until) => call(() => commands.snooze(prId, until), DISPOSITION_CODES),
+  unsnooze: (prId) => call(() => commands.unsnooze(prId), DISPOSITION_CODES),
   pin: (prId) => call(() => commands.pin(prId), DISPOSITION_CODES),
   unpin: (prId) => call(() => commands.unpin(prId), DISPOSITION_CODES),
   undo: (token) => call(() => commands.undo(token), DISPOSITION_CODES),

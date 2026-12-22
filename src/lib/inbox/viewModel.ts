@@ -189,13 +189,14 @@ export function reasonChip(code: unknown): ReasonChip {
 }
 
 /** Section order, top to bottom. */
-export const SECTION_ORDER: readonly Bucket[] = ["NeedsMe", "Pinned", "Waiting", "Done"];
+export const SECTION_ORDER: readonly Bucket[] = ["NeedsMe", "Pinned", "Waiting", "Done", "Snoozed"];
 
 const SECTION_TITLES: Readonly<Record<Bucket, string>> = {
   NeedsMe: "Needs me",
   Pinned: "Pinned",
   Waiting: "Waiting",
   Done: "Done",
+  Snoozed: "Snoozed",
 };
 
 const COLLAPSED_BY_DEFAULT: Readonly<Record<Bucket, boolean>> = {
@@ -203,6 +204,7 @@ const COLLAPSED_BY_DEFAULT: Readonly<Record<Bucket, boolean>> = {
   Pinned: false,
   Waiting: true,
   Done: true,
+  Snoozed: true,
 };
 
 const TALLY_KEY: Readonly<Record<Bucket, keyof InboxTally>> = {
@@ -210,6 +212,7 @@ const TALLY_KEY: Readonly<Record<Bucket, keyof InboxTally>> = {
   Pinned: "pinned",
   Waiting: "waiting",
   Done: "done",
+  Snoozed: "snoozed",
 };
 
 export interface InboxRowView {

@@ -218,7 +218,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       r?.remaining === 0 && (typeof r.reset !== "number" || r.reset * 1000 > now));
   });
   const inboxBucketView = $derived<InboxBucketView | null>(
-    view === "Pinned" || view === "Waiting" || view === "Done" ? view : null,
+    view === "Pinned" || view === "Waiting" || view === "Done" || view === "Snoozed" ? view : null,
   );
   /** Stored orgs as list_orgs last returned them; null until known. */
   let orgs = $state<Org[] | null>(null);
@@ -259,6 +259,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   const dispositionApi = {
     markDone: remember((id: string) => api.markDone(id)),
     snooze: remember((id: string, until: string) => api.snooze(id, until)),
+    unsnooze: remember((id: string) => api.unsnooze(id)),
     pin: remember((id: string) => api.pin(id)),
     unpin: remember((id: string) => api.unpin(id)),
     undo: (t: UndoToken_Serialize) => api.undo(t),
@@ -422,7 +423,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     const rows = Object.fromEntries(
       Object.entries(data.rows).map(([b, rs]) => [b, rs.filter((r) => scope.has(r.repo_id))]),
     ) as typeof data.rows;
-    const tally = { needs_me: rows.NeedsMe.length, pinned: rows.Pinned.length, waiting: rows.Waiting.length, done: rows.Done.length };
+    const tally = { needs_me: rows.NeedsMe.length, pinned: rows.Pinned.length, waiting: rows.Waiting.length, done: rows.Done.length, snoozed: 0 };
     return { ...$inbox, data: { ...data, rows, tally } };
   });
   /** True while the inbox shows a PR in its split view; the left rail shrinks to icons. */
@@ -431,7 +432,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   /** Left-rail badges from the stored tally; Inbox counts Needs me. */
   const navCounts = $derived.by(() => {
     const t = scopedInbox.data?.tally;
-    return t ? { inbox: t.needs_me, pinned: t.pinned, waiting: t.waiting, done: t.done } : null;
+    return t ? { inbox: t.needs_me, pinned: t.pinned, waiting: t.waiting, done: t.done, snoozed: t.snoozed } : null;
   });
   /** Needs-me PRs per org for the sidebar, muted repos left out; the whole inbox, whatever it is filtered to. */
   const orgCounts = $derived.by(() => {
@@ -446,7 +447,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   const setupGap = $derived.by(() => {
     if (anyOrgEnabled(orgs) === false) return "no-orgs" as const;
     const t = $inbox.data?.tally;
-    const empty = t && t.needs_me + t.pinned + t.waiting + t.done === 0;
+    const empty = t && t.needs_me + t.pinned + t.waiting + t.done + t.snoozed === 0;
     return empty && scopesRead && lastFinished === null && !scopes.some((s) => s.last_success) ? ("not-synced" as const) : null;
   });
   let inboxScreen: { openPr(id: string): boolean; focusedPr(): InboxRow | undefined } | undefined = $state();
@@ -633,6 +634,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     // The picker re-reads on its own while open; this keeps the sidebar's
     // org list current when it is not.
     keep(api.onOrgsRefreshed(() => (view === "orgs" ? undefined : void rereadOrgs())));
+    keep(api.onOrgsRefreshed(() => void loadAccounts()));
     loadStatus().catch(() => {});
     inbox.refresh().catch(() => {});
     const detachKeys = keymap.attach(window);
