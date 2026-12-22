@@ -74,9 +74,11 @@ describe("Repos view", () => {
     expect(screen.getAllByTestId("repo-row")).toHaveLength(1);
   });
 
-  it("no repos: explains they appear after the first sync", async () => {
-    setup([]);
-    expect((await screen.findByTestId("repos-empty")).textContent).toContain("after the first sync");
+  it("no org turned on: explains what the page lists", async () => {
+    const api = mockApi();
+    api.repoOrgs = [];
+    render(Repos, { api });
+    expect((await screen.findByTestId("repos-empty")).textContent).toContain("orgs you turn on");
   });
 });
 
@@ -144,10 +146,10 @@ describe("Repos view: failed clones", () => {
     await waitFor(() => expect(screen.queryByTestId("failed-bar")).toBeNull());
   });
 
-  it("no repos: offers to choose orgs when it can", async () => {
+  it("no org turned on: offers to choose orgs when it can", async () => {
     const onPickOrgs = vi.fn();
     const api = mockApi();
-    api.repos = [];
+    api.repoOrgs = [];
     render(Repos, { api, onPickOrgs });
     await fireEvent.click(await screen.findByRole("button", { name: "Choose orgs" }));
     expect(onPickOrgs).toHaveBeenCalledTimes(1);

@@ -1,5 +1,5 @@
 // Dev-only harness (pnpm dev:mock): the real App on mock data, no Tauri.
-// Query: ?stress=1 loads chaos data (very long names, long lists) for layout stress tests. ?dark=1 forces dark, ?zero=1 shows inbox zero, ?multi=1 adds a second account, ?update=1 finds a newer version.
+// Query: ?stress=1 loads chaos data (very long names, long lists) for layout stress tests. ?dark=1 forces dark, ?zero=1 shows inbox zero, ?multi=1 adds a second account, ?update=1 finds a newer version, ?empty=1 has orgs on but no data yet, ?empty=orgs has no org on.
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "../app.css";
@@ -41,6 +41,20 @@ api.planReviewSessionImpl = async (budget: number) => {
 };
 const RP = (id: number, org: string, name: string, over: any = {}) => ({ repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false, local_path: null, clone_target: `/home/tom/code/${org}/${name}`, open_prs: 0, ...over });
 api.repos = [RP(1, "acme", "api", { local_path: "/home/tom/code/acme/api", open_prs: 5 }), RP(2, "acme", "web", { open_prs: 2 }), RP(3, "acme", "infra"), RP(4, "acme", "legacy-billing", { is_archived: true }), RP(5, "lumen", "docs"), RP(6, "lumen", "sdk", { local_path: "/home/tom/code/lumen/sdk" })];
+api.db = [["acme", true], ["globex", true], ["lumen", true], ["initech", false]].map(([login, enabled]) => ({ login, enabled, personal: false }));
+api.repoOrgs = api.db.map((o: any) => ({ login: o.login, enabled: o.enabled, status: o.login === "globex" ? "Failed" : "Loaded", error: o.login === "globex" ? "Forbidden" : null }));
+api.status = { ok: [{ scope: "discovery:acme", last_started: ago(1), last_success: ago(1), last_error: null }] };
+if (q.get("empty")) {
+  const off = q.get("empty") === "orgs";
+  api.inbox = { rows: { NeedsMe: [], Pinned: [], Waiting: [], Done: [] }, tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0 } };
+  api.repos = [];
+  api.status = { ok: [] };
+  api.db = api.db.map((o: any) => ({ ...o, enabled: o.enabled && !off }));
+  api.repoOrgs = api.db.map((o: any) => ({ login: o.login, enabled: o.enabled, status: "NotLoaded", error: null }));
+}
+const WT = (id: number, path: string, branch: string, over: any = {}) => ({ id, pr_id: null, path, branch, head_sha: "a".repeat(40), created_at: ago(9), pr_closed: false, managed: true, ...over });
+const trees = q.get("empty") ? [] : [WT(1, "/home/tom/code/acme/api.worktrees/pr-87", "octoloco/pr-87"), WT(2, "/home/tom/code/acme/api.worktrees/pr-12", "octoloco/pr-12", { pr_closed: true }), WT(3, "/home/tom/code/acme/api-spike", "spike/cache", { managed: false })];
+const worktreesApi = { list: async () => trees, scan: async () => ({ clones: 2, found: trees.length, added: 0, removed: 0, unreadable: 0 }), remove: async () => {} };
 api.accounts = multi ? [
   { login: "tomheller", active: true, enabled: false, signed_in: true, orgs: ["acme", "lumen"] },
   { login: "tom-work", active: false, enabled: true, signed_in: true, orgs: ["corp"] },
@@ -112,5 +126,5 @@ const updates = {
   version: async () => "0.2.0",
 };
 applyAccent(loadAccent());
-mount(App, { target: document.getElementById("app")!, props: { api, updates } });
+mount(App, { target: document.getElementById("app")!, props: { api, updates, worktreesApi } });
 installLinkGuard();

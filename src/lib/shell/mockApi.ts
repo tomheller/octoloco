@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { AccountInfo, RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
+import type { AccountInfo, RepoCatalogChanged, RepoCloneProgress_Deserialize, RepoCommandError, RepoOrg, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -110,6 +110,10 @@ export interface MockApi extends Api {
   cancelOpenWorktreeCalls: string[];
   emitWorktreeProgress(p: WorktreeProgress_Deserialize): void;
   repos: RepoInfo_Serialize[];
+  /** What listRepoOrgs answers; null reads the mock\'s orgs, all loaded. */
+  repoOrgs: RepoOrg[] | null;
+  refreshRepoCatalogCalls: boolean[];
+  emitRepoCatalog(e: RepoCatalogChanged): void;
   cloneRepoCalls: number[];
   /** The repo ids cloned over SSH (the default). */
   cloneRepoSshCalls: number[];
@@ -221,6 +225,7 @@ export function mockApi(
   const doneCbs: Array<(d: SyncDone_Deserialize) => void> = [];
   const ghCbs: Array<(s: StoredGhStatus_Deserialize) => void> = [];
   const repoCloneCbs: Array<(p: RepoCloneProgress_Deserialize) => void> = [];
+  const catalogCbs: Array<(e: RepoCatalogChanged) => void> = [];
   const worktreeCbs: Array<(p: WorktreeProgress_Deserialize) => void> = [];
   const orgsCbs: Array<(r: OrgsRefreshed_Deserialize) => void> = [];
   const m: MockApi = {
@@ -514,7 +519,7 @@ export function mockApi(
     },
     cancelOpenWorktreeCalls: [],
     openWorktreeImpl: async (prId) => ({
-      ok: { id: 1, pr_id: prId, path: `/wt/${prId}`, branch: "octoloco/pr-1", head_sha: "abc", created_at: CHECKED_AT, pr_closed: false },
+      ok: { id: 1, pr_id: prId, path: `/wt/${prId}`, branch: "octoloco/pr-1", head_sha: "abc", created_at: CHECKED_AT, pr_closed: false, managed: true },
     }),
     async openWorktree(prId) {
       m.openWorktreeCalls.push(prId);
@@ -534,6 +539,8 @@ export function mockApi(
     },
     emitWorktreeProgress: (p) => worktreeCbs.forEach((cb) => cb(p)),
     repos: [],
+    repoOrgs: null,
+    refreshRepoCatalogCalls: [],
     cloneRepoCalls: [],
     cloneRepoSshCalls: [],
     cloneRepoHttpsCalls: [],
@@ -547,6 +554,18 @@ export function mockApi(
     async listRepos() {
       return { ok: m.repos.map((r) => ({ ...r })) };
     },
+    async listRepoOrgs() {
+      return { ok: m.repoOrgs ?? m.db.map((o) => ({ login: o.login, enabled: o.enabled, status: "Loaded" as const, error: null })) };
+    },
+    async refreshRepoCatalog(force) {
+      m.refreshRepoCatalogCalls.push(force);
+      return { ok: null };
+    },
+    async onRepoCatalog(cb) {
+      catalogCbs.push(cb);
+      return () => catalogCbs.splice(catalogCbs.indexOf(cb), 1);
+    },
+    emitRepoCatalog: (e) => [...catalogCbs].forEach((cb) => cb(e)),
     async cloneRepo(repoId, ssh = true) {
       m.cloneRepoCalls.push(repoId);
       (ssh ? m.cloneRepoSshCalls : m.cloneRepoHttpsCalls).push(repoId);

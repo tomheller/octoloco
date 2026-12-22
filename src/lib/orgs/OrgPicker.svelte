@@ -182,7 +182,7 @@
 
     {#if view.rows.length === 0}
       <p class="empty" data-testid="orgs-empty">
-        {loading || refreshing ? "Loading orgs…" : "No orgs stored. Refresh from GitHub to fetch yours."}
+        {loading || refreshing ? "Loading orgs…" : "No orgs yet. This list comes from the accounts signed in to the GitHub CLI. Press Refresh from GitHub to fetch it; if it stays empty, run gh auth login in a terminal first."}
       </p>
     {:else}
       <ul class="orgs" data-testid="org-list">

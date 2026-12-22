@@ -17,8 +17,8 @@
   import type { SavedFilterRow } from "../bindings";
   import type { GhEntry } from "../status/gh";
   import type { OrgRow } from "../orgs/picker";
-  import type { View } from "./view";
-  import { chips, type QueryStore } from "../stores/query";
+  import { isPrList, type View } from "./view";
+  import { chips, toQueryText, type QueryStore } from "../stores/query";
   import { cleanName } from "../stores/savedFilters";
 
   let {
@@ -28,6 +28,8 @@
     view = "inbox",
     onNavigate = () => {},
     orgs = [],
+    orgCounts = {},
+    onSelectOrg = () => {},
     savedApi = null,
     query = null,
     workspaces = [],
@@ -45,6 +47,10 @@
     onNavigate?: (v: View) => void;
     /** Rows from orgListView(); only enabled ones are listed here. */
     orgs?: OrgRow[];
+    /** Needs-me PRs per org, by lower-cased login. */
+    orgCounts?: Record<string, number>;
+    /** An org was switched on or off as the inbox's org filter; the app shows the inbox. */
+    onSelectOrg?: (login: string | null) => void;
     /** Saved-filter commands; null hides the Saved filters group. */
     savedApi?: SavedFilterApi | null;
     /** The active chip set: saved from here, and what a saved filter re-applies to. */
@@ -56,7 +62,19 @@
     selectedWorkspace?: string | null;
     onSelectWorkspace?: (name: string | null) => void;
   } = $props();
-  const enabled = $derived(orgs.filter((o) => o.enabled).slice(0, 8));
+  const enabled = $derived(orgs.filter((o) => o.enabled));
+
+  /** The one org the inbox is narrowed to; null for none or several. */
+  let filterOrg = $state<string | null>(null);
+  /** U54: an org entry sets the inbox's `org:` filter to that org alone; a second click takes it off. */
+  function selectOrg(login: string) {
+    if (!query) return;
+    const next = isPrList(view) && filterOrg === login.toLowerCase() ? null : login.toLowerCase();
+    const text = toQueryText({ ...query.get().filters, org: next ? [next] : [] });
+    // The trailing space ends the last word, so it shows as a pill and not as a word being typed.
+    query.setText(text === "" ? "" : `${text} `);
+    onSelectOrg(next);
+  }
 
   let saved = $state<SavedFilterRow[]>([]);
   let savedError = $state<string | null>(null);
@@ -69,9 +87,13 @@
     const q = query;
     if (!q) {
       activeChips = 0;
+      filterOrg = null;
       return;
     }
-    return q.subscribe((s) => (activeChips = chips(s.filters).length));
+    return q.subscribe((s) => {
+      activeChips = chips(s.filters).length;
+      filterOrg = s.filters.org.length === 1 ? s.filters.org[0] : null;
+    });
   });
 
   let naming = $state(false);
@@ -197,7 +219,7 @@
           >
         </div>
       {:else}
-        <span class="empty">{savedError ? "" : "No saved filters"}</span>
+        {#if !savedError}<span class="empty" title="Search in the inbox, then save the search here to reuse it.">No saved filters</span>{/if}
       {/each}
       {#if savedError}
         <span class="empty" role="alert">{savedError}</span>
@@ -233,7 +255,17 @@
   <div class="group orgs">
     <div class="label">Orgs</div>
     {#each enabled as o (o.login.toLowerCase())}
-      <span class="org" title={o.personal ? "User scope" : undefined}><span class="org-i">{o.label.slice(0, 1).toUpperCase()}</span>{o.label}</span>
+      {@const on = isPrList(view) && filterOrg === o.login.toLowerCase()}
+      {@const n = orgCounts[o.login.toLowerCase()] ?? 0}
+      <button
+        type="button"
+        class="item choose org"
+        class:current={on}
+        data-testid="sidebar-org"
+        aria-pressed={on}
+        title={on ? `Showing only ${o.label}. Click to show every org.` : `Show only ${o.label}${o.personal ? " (your own repos)" : ""} in the inbox`}
+        onclick={() => selectOrg(o.login)}
+      ><span class="org-i" aria-hidden="true">{o.label.slice(0, 1).toUpperCase()}</span><span class="ws-name">{o.label}</span>{#if n > 0}<span class="count" aria-label="{n} need you">{n}</span>{/if}</button>
     {:else}
       <span class="empty">No orgs enabled</span>
     {/each}
@@ -399,17 +431,6 @@
     color: var(--neutral-fg);
     font: var(--t-label);
     font-size: 10px;
-  }
-  .org {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: var(--s-1) 10px;
-    font: var(--t-body);
-    color: var(--text-2);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .choose {
     border: 0;

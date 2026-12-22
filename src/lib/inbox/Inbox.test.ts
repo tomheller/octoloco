@@ -370,6 +370,7 @@ describe("U1 clause 3 (#73): InboxError codes as code-based messages; loading an
   it("clause 3: loading shows a loading state, never the empty inbox; an empty load then shows inbox zero", async () => {
     const api = seeded({}, { needs_me: 0, pinned: 0, waiting: 0, done: 0 });
     const gate = deferred<void>();
+    api.status = { ok: [{ scope: "discovery:acme", last_started: "2026-12-01T00:00:00Z", last_success: "2026-12-01T00:00:01Z", last_error: null }] };
     const counts = api.inboxCountsImpl;
     api.inboxCountsImpl = async () => {
       await gate.promise;

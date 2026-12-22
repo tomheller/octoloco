@@ -52,7 +52,9 @@ import {
   type WorkspaceError,
   type RepoCloneProgress_Deserialize,
   type RepoCommandError,
+  type RepoCatalogChanged,
   type RepoInfo_Serialize,
+  type RepoOrg,
 } from "./bindings";
 
 export type Result<T, E> = { ok: T } | { error: E | "Unknown" };
@@ -158,6 +160,12 @@ export interface Api {
   setRepoLocalPath(repoId: number, path: string): Promise<Result<null, ClonesError>>;
   /** Every repo of the enabled orgs with its clone state (the Repos view). */
   listRepos(): Promise<Result<RepoInfo_Serialize[], RepoCommandError>>;
+  /** Every stored org with where its repo list stands (never starts gh). */
+  listRepoOrgs(): Promise<Result<RepoOrg[], OrgsError>>;
+  /** Starts reading the repo lists that are due, or all of them with `force`; onRepoCatalog announces each org. */
+  refreshRepoCatalog(force: boolean): Promise<Result<null, never>>;
+  /** repos://catalog: an org's repo list started loading, was stored or failed. */
+  onRepoCatalog(cb: (e: RepoCatalogChanged) => void): Promise<Unlisten>;
   /** Clones a repo to <root>/<org>/<repo>, over SSH unless `ssh` is false (HTTPS); progress arrives on onRepoClone. Returns the clone's path. */
   cloneRepo(repoId: number, ssh?: boolean): Promise<Result<string, RepoCommandError>>;
   /** Cancels the clone in flight for `repoId`; the partial folder is removed. */
@@ -298,6 +306,9 @@ export const tauriApi: Api = {
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),
   launchWorktree: (path, target) => call(() => commands.launchWorktree(path, target), LAUNCH_CODES),
   listRepos: () => call(() => commands.listRepos(), REPO_CODES),
+  listRepoOrgs: () => call(() => commands.listRepoOrgs(), ORGS_CODES),
+  refreshRepoCatalog: (force) => call(async () => (await commands.refreshRepoCatalog(force), null), []),
+  onRepoCatalog: (cb) => events.reposCatalog.listen((e) => cb(e.payload)),
   cloneRepo: (repoId, ssh = true) => call(() => commands.cloneRepo(repoId, ssh), REPO_CODES),
   cancelCloneRepo: (repoId) => call(async () => (await commands.cancelCloneRepo(repoId), null), []),
   onRepoClone: (cb) => events.reposClone.listen((e) => cb(e.payload)),

@@ -19,6 +19,8 @@
     view = "inbox",
     onNavigate = () => {},
     orgs = [],
+    orgCounts = {},
+    onSelectOrg = () => {},
     savedApi = null,
     query = null,
     applySavedFilter,
@@ -45,6 +47,8 @@
     view?: View;
     onNavigate?: (v: View) => void;
     orgs?: OrgRow[];
+    orgCounts?: Record<string, number>;
+    onSelectOrg?: (login: string | null) => void;
     savedApi?: SavedFilterApi | null;
     query?: QueryStore | null;
     applySavedFilter?: (queryJson: string) => void;
@@ -59,7 +63,7 @@
   <TitleBar {pill} {user} {theme} {onTheme} {onCommands} {onSearch} />
   {@render notice?.()}
   <div class="body">
-    <Sidebar {counts} {gh} {view} {onNavigate} {orgs} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
+    <Sidebar {counts} {gh} {view} {onNavigate} {orgs} {orgCounts} {onSelectOrg} {savedApi} {query} {applySavedFilter} {workspaces} {selectedWorkspace} {onSelectWorkspace} />
     <main class="main" data-testid="main-slot">
       {@render children?.()}
     </main>

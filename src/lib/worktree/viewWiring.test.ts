@@ -7,8 +7,8 @@ import { mockApi } from "../shell/mockApi";
 import type { WorktreesApi } from "./wiring";
 
 const WT = [
-  { id: 1, pr_id: "PR_A", path: "/wt/acme/web/pr-11", branch: "octoloco/pr-11", head_sha: "aaa", created_at: "2026-12-01T00:00:00Z", pr_closed: false },
-  { id: 2, pr_id: null, path: "/wt/acme/api/pr-12", branch: "octoloco/pr-12", head_sha: "bbb", created_at: "2026-12-01T00:00:00Z", pr_closed: false },
+  { id: 1, pr_id: "PR_A", path: "/wt/acme/web/pr-11", branch: "octoloco/pr-11", head_sha: "aaa", created_at: "2026-12-01T00:00:00Z", pr_closed: false, managed: true },
+  { id: 2, pr_id: null, path: "/wt/acme/api/pr-12", branch: "octoloco/pr-12", head_sha: "bbb", created_at: "2026-12-01T00:00:00Z", pr_closed: false, managed: true },
 ];
 
 function doubles(refuse?: string) {
@@ -68,5 +68,27 @@ describe("U13/U28/U29: worktree wiring", () => {
     await fireEvent.keyDown(opts[0], { key: "Enter" });
     await waitFor(() => expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded"));
     expect(screen.queryByTestId("cleanup-suggestion")).toBeNull();
+  });
+});
+
+describe("W16: worktrees made outside the app", () => {
+  it("opening the view looks on disk; one the user made is listed without Remove", async () => {
+    let scans = 0;
+    const own = { ...WT[1], id: 3, path: "/code/mine", branch: "", managed: false, pr_closed: true };
+    const wt: WorktreesApi = {
+      list: async () => (scans > 0 ? [WT[0], own] : [WT[0]]),
+      scan: async () => ({ clones: 2, found: 2, added: scans++ === 0 ? 1 : 0, removed: 0, unreadable: 1 }),
+      remove: async () => {},
+    };
+    await boot(wt);
+    await fireEvent.click(screen.getByRole("link", { name: /Worktrees/ }));
+    await waitFor(() => expect(screen.getAllByTestId("worktree-row")).toHaveLength(2));
+    const row = screen.getAllByTestId("worktree-row")[1];
+    expect(row.textContent).toContain("detached");
+    expect(row.textContent).toContain("Made by you");
+    expect(row.textContent).not.toContain("Remove");
+    expect(screen.queryByTestId("worktree-cleanup")).toBeNull();
+    await fireEvent.click(screen.getByTestId("worktree-scan"));
+    expect((await screen.findByTestId("worktree-scan-note")).textContent).toBe("Looked in 2 cloned repos: 2 worktrees found, 0 new. 1 clone could not be read.");
   });
 });

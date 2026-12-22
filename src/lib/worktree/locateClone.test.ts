@@ -67,7 +67,7 @@ describe("W10: locate clone wiring in the open flow", () => {
         first = false;
         return { error: "NotCloned" };
       }
-      return { ok: { id: 1, pr_id: prId, path: "/wt/PR_A", branch: "b", head_sha: "h", created_at: "t", pr_closed: false } };
+      return { ok: { id: 1, pr_id: prId, path: "/wt/PR_A", branch: "b", head_sha: "h", created_at: "t", pr_closed: false, managed: true } };
     };
     render(App, { api });
     await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));
@@ -97,7 +97,7 @@ describe("W10: locate clone wiring in the open flow", () => {
         first = false;
         return { error: "NotCloned" };
       }
-      return { ok: { id: 1, pr_id: prId, path: "/home/me/code/acme/web.worktrees/pr-11", branch: "b", head_sha: "h", created_at: "t", pr_closed: false } };
+      return { ok: { id: 1, pr_id: prId, path: "/home/me/code/acme/web.worktrees/pr-11", branch: "b", head_sha: "h", created_at: "t", pr_closed: false, managed: true } };
     };
     render(App, { api });
     await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(0));

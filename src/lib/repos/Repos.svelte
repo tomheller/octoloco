@@ -8,7 +8,9 @@
   import type { RepoCloneProgress_Deserialize, RepoCommandError, RepoInfo_Serialize } from "../bindings";
   import Icon from "../shell/Icon.svelte";
   import { describeScan } from "./scanNote";
-  import type { ScanSummary } from "../bindings";
+  import type { AccountInfo, RepoOrg, ScanSummary } from "../bindings";
+  import EmptyState from "../ui/EmptyState.svelte";
+  import { catalogReason, namesOf } from "./orgNotes";
   import { batchAdvice, clearFailure, cloneFailures, isFailure, MESSAGES, recordFailure, httpsMightHelp, stopsBatch } from "./failures";
 
   let {
@@ -16,14 +18,19 @@
     onchange = () => {},
     onPickOrgs = undefined,
     rescan = undefined,
+    accounts = [],
+    onOpenSettings = undefined,
   }: {
-    api: Pick<Api, "listRepos" | "cloneRepo" | "cancelCloneRepo" | "onRepoClone">;
+    api: Pick<Api, "listRepos" | "cloneRepo" | "cancelCloneRepo" | "onRepoClone" | "listRepoOrgs" | "refreshRepoCatalog" | "onRepoCatalog">;
     /** Called after a repo's clone state changed (the inbox re-reads its local paths). */
     onchange?: () => void;
     /** Opens the org picker; the empty state offers it when given. */
     onPickOrgs?: () => void;
     /** Looks for clones already on disk (and forgets deleted ones); the list reloads after it. */
     rescan?: () => Promise<Partial<ScanSummary> | unknown>;
+    /** The gh accounts; one that is signed in but not synced is named, because its orgs are missing here. */
+    accounts?: AccountInfo[];
+    onOpenSettings?: () => void;
   } = $props();
 
   type Row = RepoInfo_Serialize;
@@ -66,6 +73,19 @@
     saveCollapsed();
   }
 
+  /** Every stored org and where its repo list stands; null until read. */
+  let known = $state<RepoOrg[] | null>(null);
+  async function loadKnown() {
+    const r = await api.listRepoOrgs();
+    if ("ok" in r) known = r.ok;
+    else known ??= [];
+  }
+  const refreshing = $derived((known ?? []).some((o) => o.enabled && o.status === "Loading"));
+  const statusOf = $derived(new Map((known ?? []).map((o) => [o.login.toLowerCase(), o])));
+  const enabledOrgs = $derived((known ?? []).filter((o) => o.enabled));
+  const offOrgs = $derived((known ?? []).filter((o) => !o.enabled).map((o) => o.login));
+  const offAccounts = $derived(accounts.filter((a) => a.signed_in && !a.active && !a.enabled).map((a) => a.login));
+
   async function load() {
     const r = await api.listRepos();
     if ("ok" in r) {
@@ -101,7 +121,10 @@
   }
 
   onMount(() => {
+    void loadKnown();
     void load().then(() => sync(true));
+    // Orgs whose list was never read, or failed a while ago, are read now.
+    void api.refreshRepoCatalog(false);
     // Cloning, moving or deleting a folder outside the app shows up on return.
     const onFocus = () => void sync();
     window.addEventListener("focus", onFocus);
@@ -110,10 +133,19 @@
     void api.onRepoClone((p: RepoCloneProgress_Deserialize) => {
       if (p.step === "Line" && p.line) running[p.repo_id] = p.line;
     }).then((u) => (gone ? u() : (un = u)));
+    let unCatalog: (() => void) | undefined;
+    void api.onRepoCatalog((e) => {
+      const stored = e.status === "Loaded" ? load() : Promise.resolve();
+      // New repos may be cloned already: look on disk once the last org is in.
+      void Promise.all([loadKnown(), stored]).then(() => {
+        if (e.status !== "Loading" && !refreshing) void sync(true);
+      });
+    }).then((u) => (gone ? u() : (unCatalog = u)));
     return () => {
       gone = true;
       window.removeEventListener("focus", onFocus);
       un?.();
+      unCatalog?.();
     };
   });
 
@@ -123,6 +155,8 @@
   });
   const orgs = $derived.by(() => {
     const m = new Map<string, Row[]>();
+    // Every enabled org has its place, with or without repos; a filter shows only matches.
+    if (!searching) for (const o of enabledOrgs) m.set(o.login, []);
     for (const r of visible) m.set(r.org, [...(m.get(r.org) ?? []), r]);
     return [...m];
   });
@@ -198,6 +232,7 @@
         <button type="button" class="link" onclick={() => setAll(false)} disabled={orgs.every(([o]) => collapsed.includes(o))}>Collapse all</button>
       </span>
     {/if}
+    <button type="button" class="link" data-testid="repos-refresh" disabled={refreshing} onclick={() => api.refreshRepoCatalog(true)}>{refreshing ? "Refreshing…" : "Refresh from GitHub"}</button>
     {#if rescan}
       <button type="button" class="link" data-testid="repos-rescan" disabled={scanning} onclick={() => sync(true, true)}>{scanning ? "Scanning…" : "Rescan folders"}</button>
     {/if}
@@ -206,15 +241,12 @@
 
   {#if failed}
     <p role="alert" class="fail">Repos could not be read.</p>
-  {:else if repos === null}
+  {:else if repos === null || (total === 0 && known === null)}
     <p class="muted">Loading repos…</p>
-  {:else if total === 0}
-    <div class="empty" data-testid="repos-empty">
-      <span class="badge" aria-hidden="true"><Icon name="folder" size={26} /></span>
-      <strong>No repos yet</strong>
-      <span class="body">Every repo of the orgs you enable shows up here after the first sync, cloned or not, so you can clone them in one go. Your own account counts too.</span>
+  {:else if total === 0 && enabledOrgs.length === 0}
+    <EmptyState icon="folder" title="No repos yet" testid="repos-empty" body="This page lists every repo of the orgs you turn on, cloned or not, so you can clone them in one go and open PRs in a worktree. Turn on an org to fill it; your own account counts too.">
       {#if onPickOrgs}<button type="button" class="primary" onclick={() => onPickOrgs()}>Choose orgs</button>{/if}
-    </div>
+    </EmptyState>
   {:else}
     {#if scanNote}
       <p class="muted" data-testid="repos-scan-note">{scanNote}</p>
@@ -231,20 +263,33 @@
     {/if}
     {#each orgs as [org, rs] (org)}
       {@const todo = cloneable(rs).length}
+      {@const st = statusOf.get(org.toLowerCase())}
       <div class="org" data-testid="repos-org" data-org={org}>
         <div class="org-h">
           <button type="button" class="fold-btn" aria-expanded={isOpen(org)} aria-controls={`repos-${org}`} disabled={searching} onclick={() => toggleOrg(org)}>
             <span class="chev" class:open={isOpen(org)} aria-hidden="true"><Icon name="chevron" size={12} /></span>
             <h3>{org}</h3>
           </button>
-          <span class="sub">{rs.filter((r) => r.local_path).length} of {rs.length} cloned</span>
+          <span class="sub">{#if rs.length > 0}{rs.filter((r) => r.local_path).length} of {rs.length} cloned{/if}{#if st?.status === "Loading" && rs.length > 0} · refreshing…{/if}</span>
           {#if todo > 0}
             <button type="button" class="ghost" disabled={allRunning !== null} onclick={() => cloneAll(org, rs)}>
               {allRunning === org ? "Cloning…" : `Clone all (${todo})`}
             </button>
           {/if}
         </div>
-        {#if isOpen(org)}
+        {#if st?.status === "Failed"}
+          <p class="org-note fail" role="alert" data-testid="org-failed">
+            {rs.length > 0 ? "This list may be out of date." : "Its repos could not be read."} {catalogReason(st.error)}
+            <button type="button" onclick={() => api.refreshRepoCatalog(true)}>Try again</button>
+          </p>
+        {:else if rs.length === 0}
+          <p class="org-note" data-testid="org-empty">
+            {#if st?.status === "Loading"}Reading its repos from GitHub…
+            {:else if st?.status === "Loaded"}GitHub lists no repos here that this account can see.
+            {:else}Its repos have not been read from GitHub yet. <button type="button" onclick={() => api.refreshRepoCatalog(true)}>Read now</button>{/if}
+          </p>
+        {/if}
+        {#if isOpen(org) && rs.length > 0}
         <ul id={`repos-${org}`}>
           {#each rs as r (r.repo_id)}
             <li data-testid="repo-row" data-repo={r.full_name}>
@@ -284,7 +329,19 @@
         </ul>
         {/if}
       </div>
+    {:else}
+      <p class="muted" data-testid="repos-no-match">No repo matches "{filter.trim()}".</p>
     {/each}
+  {/if}
+  {#if repos !== null && !searching && (offAccounts.length > 0 || (offOrgs.length > 0 && enabledOrgs.length > 0))}
+    <div class="off" data-testid="repos-off">
+      {#if offOrgs.length > 0 && enabledOrgs.length > 0}
+        <p>Turned off, so not listed: {namesOf(offOrgs)}. {#if onPickOrgs}<button type="button" onclick={() => onPickOrgs()}>Choose orgs</button>{/if}</p>
+      {/if}
+      {#if offAccounts.length > 0}
+        <p>Signed in to gh but not synced, so {offAccounts.length === 1 ? "its" : "their"} orgs are missing: {namesOf(offAccounts)}. {#if onOpenSettings}<button type="button" onclick={() => onOpenSettings()}>Open settings</button>{/if}</p>
+      {/if}
+    </div>
   {/if}
 </section>
 
@@ -321,11 +378,11 @@
   button.primary { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 600; }
   button.ghost { margin-left: auto; }
   button:disabled { opacity: 0.55; cursor: default; }
-  .empty { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-10) var(--s-5); text-align: center; border: 1px dashed var(--border-2); border-radius: var(--r-lg); background: var(--surface); }
-  .empty .badge { display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: var(--r-pill); background: var(--needs-bg); color: var(--needs-fg); margin-bottom: var(--s-2); }
-  .empty strong { font: var(--t-heading); }
-  .empty .body { max-width: 46ch; color: var(--text-2); }
-  .empty button { margin-top: var(--s-3); }
+  .org-note { display: flex; align-items: center; gap: var(--s-3); margin: 0 0 var(--s-2); color: var(--muted); }
+  .org-note.fail { color: var(--fail-fg); }
+  .off { margin-top: var(--s-5); padding-top: var(--s-3); border-top: 1px solid var(--border); color: var(--text-2); }
+  .off p { margin: 0 0 var(--s-2); }
+  .off button { margin-left: var(--s-2); }
   .fail { color: var(--fail-fg); }
   .stop { margin: 0 0 var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-lg); background: var(--attn-bg); color: var(--attn-fg); font-weight: 500; }
   .failed-bar { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-lg); background: var(--fail-bg); color: var(--fail-fg); }

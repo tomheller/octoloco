@@ -512,7 +512,7 @@ describe("U7 clause 1 (#42): failed refresh keeps the cached list", () => {
     await openPicker(api);
     expect((await screen.findByTestId("orgs-msg")).textContent).toBe("Couldn't refresh orgs: GitHub refused the request. (Forbidden)");
     await waitFor(() =>
-      expect(screen.getByTestId("orgs-empty").textContent?.trim()).toBe("No orgs stored. Refresh from GitHub to fetch yours."),
+      expect(screen.getByTestId("orgs-empty").textContent?.trim()).toContain("Press Refresh from GitHub"),
     );
   });
 });

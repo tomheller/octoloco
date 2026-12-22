@@ -11,7 +11,7 @@
   import KeymapHelp from "./lib/keyboard/KeymapHelp.svelte";
   import Palette, { type PaletteAction } from "./lib/palette/Palette.svelte";
   import Manager from "./lib/worktree/Manager.svelte";
-  import { WORKTREES_KEY, removeMessage, tauriWorktrees, type WorktreesApi } from "./lib/worktree/wiring";
+  import { WORKTREES_KEY, describeWorktreeScan, removeMessage, tauriWorktrees, type WorktreesApi } from "./lib/worktree/wiring";
   import type { AccountInfo, ScanSummary, WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
   import { planFor, type LaunchChoice, type OpenPlan } from "./lib/worktree/openFlow";
@@ -37,7 +37,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   import { ghPanel } from "./lib/status/ghPanel";
   import { syncRunView } from "./lib/status/syncRun";
   import type { Org } from "./lib/bindings";
-  import type { InboxBucketView, View } from "./lib/shell/view";
+  import { isPrList, type InboxBucketView, type View } from "./lib/shell/view";
   import { tauriApi, type Api } from "./lib/api";
   import { localHhMm, safeTime, statusPill, type GhResultIn, type ScopeRowIn, type SyncEventIn } from "./lib/status/pill";
   import { ghEntry } from "./lib/status/gh";
@@ -92,9 +92,16 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       worktrees = [];
     }
   }
+  // The recorded ones show at once; then the disk is asked for ones made elsewhere (W16).
   $effect(() => {
-    if (view === "worktrees") void loadWorktrees();
+    if (view === "worktrees") void loadWorktrees().then(() => scanWorktrees()).catch(() => {});
   });
+  async function scanWorktrees(): Promise<string> {
+    if (!worktreesApi.scan) return "";
+    const found = await worktreesApi.scan();
+    await loadWorktrees();
+    return describeWorktreeScan(found);
+  }
   async function removeWorktreeByPath(path: string) {
     const wt = worktrees.find((w) => w.path === path);
     if (!wt) throw new Error(removeMessage(path, "NotFound"));
@@ -176,6 +183,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
 
   let gh = $state<GhResultIn | null>(null);
   let scopes = $state<ScopeRowIn[]>([]);
+  let scopesRead = $state(false);
   let events = $state<SyncEventIn[]>([]);
   let online = $state(typeof navigator === "undefined" ? true : navigator.onLine !== false);
   let now = $state(Date.now());
@@ -195,7 +203,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     if (view === "repos") {
       search.close();
       (document.querySelector('input[aria-label="Filter repos"]') as HTMLInputElement | null)?.focus();
-    } else if (view !== "inbox" && view !== "Pinned" && view !== "Waiting" && view !== "Done") {
+    } else if (!isPrList(view)) {
       view = "inbox";
     }
   }
@@ -421,6 +429,22 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     const t = scopedInbox.data?.tally;
     return t ? { inbox: t.needs_me, pinned: t.pinned, waiting: t.waiting, done: t.done } : null;
   });
+  /** Needs-me PRs per org for the sidebar, muted repos left out; the whole inbox, whatever it is filtered to. */
+  const orgCounts = $derived.by(() => {
+    const n: Record<string, number> = {};
+    for (const r of inboxWithoutMuted(scopedInbox.data?.rows.NeedsMe ?? [], mutedRepos, (x: InboxRow) => x.repo_full_name)) {
+      const org = r.repo_full_name.split("/")[0].toLowerCase();
+      n[org] = (n[org] ?? 0) + 1;
+    }
+    return n;
+  });
+  /** Nothing can be in the inbox yet: no org is on, or no org has ever been synced. */
+  const setupGap = $derived.by(() => {
+    if (anyOrgEnabled(orgs) === false) return "no-orgs" as const;
+    const t = $inbox.data?.tally;
+    const empty = t && t.needs_me + t.pinned + t.waiting + t.done === 0;
+    return empty && scopesRead && lastFinished === null && !scopes.some((s) => s.last_success) ? ("not-synced" as const) : null;
+  });
   let inboxScreen: { openPr(id: string): boolean; focusedPr(): InboxRow | undefined } | undefined = $state();
   /** U30: every PR the inbox has loaded (a PR in two buckets once), minus muted repos. */
   const paletteRows = $derived.by((): InboxRow[] => {
@@ -551,7 +575,10 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       } else {
         failGh(g.status === "fulfilled" && "error" in g.value ? g.value.error : "Unknown");
       }
-      if (s.status === "fulfilled" && "ok" in s.value && Array.isArray(s.value.ok)) scopes = s.value.ok;
+      if (s.status === "fulfilled" && "ok" in s.value && Array.isArray(s.value.ok)) {
+        scopes = s.value.ok;
+        scopesRead = true;
+      }
       now = Date.now();
     } finally {
       reading = false;
@@ -642,10 +669,14 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
 </script>
 
 <Shell onSearch={() => { search.open(); openSearch(); }} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+  {orgCounts}
+  onSelectOrg={() => {
+    if (!isPrList(view)) view = "inbox";
+  }}
   savedApi={api}
   query={queryStore}
   applySavedFilter={(json) => {
-    if (queryStore.loadJSON(json) && (view === "status" || view === "settings" || view === "orgs" || view === "workspaces")) view = "inbox";
+    if (queryStore.loadJSON(json) && !isPrList(view)) view = "inbox";
   }}
 >
   {#snippet notice()}
@@ -690,9 +721,9 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   {:else if view === "settings"}
     <Settings {api} {gh} {ghPhase} {formatTime} {updater} />
   {:else if view === "repos"}
-    <Repos {api} onPickOrgs={() => (view = "orgs")} rescan={() => scanClones()} />
+    <Repos {api} {accounts} onOpenSettings={() => (view = "settings")} onPickOrgs={() => (view = "orgs")} rescan={() => scanClones()} />
   {:else if view === "worktrees"}
-    <Manager {worktrees} root={codeRoot} isClean={async () => true} onremove={removeWorktreeByPath} onlaunch={(path, target) => void launchWorktree(path, target)} />
+    <Manager {worktrees} root={codeRoot} isClean={async () => true} onremove={removeWorktreeByPath} onscan={worktreesApi.scan ? scanWorktrees : undefined} onOpenRepos={() => (view = "repos")} onlaunch={(path, target) => void launchWorktree(path, target)} />
   {:else if view === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
   {:else if view === "workspaces"}
@@ -736,6 +767,11 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       muted={mutedRepos}
       {online}
       {rateLimited}
+      setup={setupGap}
+      onsetup={(a) => {
+        if (a === "choose-orgs") view = "orgs";
+        else void api.refresh().catch(() => {});
+      }}
       inbox={scopedInbox}
       {accounts}
       {keymap}

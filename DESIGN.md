@@ -215,6 +215,10 @@ default; configurable), muted bots never count. Item returns with dashed "back �
 
 **Accounts** — Settings has a *GitHub accounts* card. gh's active account is listed as always on; every other signed-in account has a *Sync <login>* switch, off by default. With two or more accounts an *Org owners* list lets an org be handed to another account (it turns off until re-enabled). With two or more accounts each inbox row carries a small account pill after the repo reference, `account:` joins the search keys, and the wizard's org step shows the extra accounts' switches with each org's owner.
 
+**Orgs in the sidebar** — each enabled org is a button: letter tile, name, and how many of its PRs need you. A click sets the inbox's `org:` filter to that org (pill above the list, entry highlighted) and shows the inbox; a second click takes it off.
+
+**Empty pages** — `ui/EmptyState`: icon badge, a short title, one or two sentences on what the page is for and how to fill it, and a button when one step does it. PR lists keep the quiet rings of inbox zero with their own icon and words.
+
 **Worktree (w)** — pre-check clone mapping (unmapped → disabled with reason + *Clone it here* / *Locate clone…* / copy
 `gh repo clone …`). Confirm popover pre-fills `<repo>.worktrees/pr-<n>` next to the clone (clones live at `<root>/<org>/<repo>`, root default `~/code`), editable,
 "fetch origin first", "then open in" remembered. Progress streams real git steps; Esc cancels and removes a

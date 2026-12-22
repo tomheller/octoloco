@@ -3,7 +3,8 @@
   // Remove button asks for confirmation, then the clean-status check runs and
   // the removal is refused when the worktree has uncommitted changes (W2).
   import Icon from "../shell/Icon.svelte";
-  type Recorded = { id: number; path: string; branch: string; head_sha: string; pr_closed?: boolean };
+  import EmptyState from "../ui/EmptyState.svelte";
+  type Recorded = { id: number; path: string; branch: string; head_sha: string; pr_closed?: boolean; managed?: boolean };
 
   let {
     worktrees = [],
@@ -11,6 +12,8 @@
     isClean,
     onremove,
     onlaunch = null,
+    onscan = undefined,
+    onOpenRepos = undefined,
   }: {
     worktrees?: Recorded[];
     /** The code root: paths under it are shown relative to it. */
@@ -18,6 +21,10 @@
     isClean: (path: string) => Promise<boolean>;
     onremove: (path: string) => Promise<void>;
     /** Opens a worktree in the configured editor or terminal; without it those buttons are not shown. */
+    /** Looks on disk for worktrees made outside the app; resolves to what it found, in words. */
+    onscan?: () => Promise<string>;
+    /** Opens the Repos view, where clones come from. */
+    onOpenRepos?: () => void;
     onlaunch?: ((path: string, target: "editor" | "terminal") => void) | null;
   } = $props();
 
@@ -43,7 +50,20 @@
   );
   // W6: worktrees of merged or closed PRs are offered for cleanup, all at once
   // after one confirmation; each still gets the clean-status check (W2).
-  const closed = $derived(worktrees.filter((w) => w.pr_closed));
+  const closed = $derived(worktrees.filter((w) => w.pr_closed && w.managed !== false));
+  let scanning = $state(false);
+  let scanNote = $state<string | null>(null);
+  async function scan() {
+    if (!onscan || scanning) return;
+    scanning = true;
+    try {
+      scanNote = await onscan();
+    } catch {
+      scanNote = "The folders could not be searched.";
+    } finally {
+      scanning = false;
+    }
+  }
   let askClean = $state(false);
   async function cleanClosed() {
     if (busy) return;
@@ -98,10 +118,14 @@
   <header class="head">
     <h2 id="worktree-manager-title">Worktrees</h2>
     <span class="sub">{worktrees.length} {worktrees.length === 1 ? "worktree" : "worktrees"}</span>
+    {#if onscan}
+      <button type="button" class="btn sm" data-testid="worktree-scan" disabled={scanning} onclick={scan}>{scanning ? "Scanning…" : "Rescan folders"}</button>
+    {/if}
     {#if worktrees.length > 0}
       <input class="filter" type="search" placeholder="Filter worktrees" aria-label="Filter worktrees" bind:value={filter} />
     {/if}
   </header>
+  {#if scanNote}<p class="empty" role="status" data-testid="worktree-scan-note">{scanNote}</p>{/if}
 
   {#if closed.length > 0}
     <div class="cleanup" data-testid="worktree-cleanup">
@@ -117,7 +141,9 @@
   {/if}
 
   {#if worktrees.length === 0}
-    <p class="empty">No worktrees recorded.</p>
+    <EmptyState icon="worktree" title="No worktrees yet" testid="worktrees-empty" body="A worktree is a second folder of a repo with one PR checked out, so you can try it without touching your own work. Select a PR in the inbox and press w to open one. Worktrees you made yourself show up here too, once their repo is cloned where Octoloco looks.">
+      {#if onOpenRepos}<button type="button" class="btn primary" onclick={() => onOpenRepos()}>Clone a repo</button>{/if}
+    </EmptyState>
   {:else}
     <ul data-testid="worktree-list">
       {#each shown as wt (wt.id)}
@@ -125,7 +151,7 @@
           <span class="ic"><Icon name="worktree" size={15} /></span>
           <span class="what">
             <code title={wt.path}>{relToRoot(wt.path, root)}</code>
-            <span class="branch">{wt.branch}</span>
+            <span class="branch">{wt.branch || "no branch (detached)"}</span>
           </span>
           {#if wt.pr_closed}<span class="pill" data-testid="worktree-closed">PR merged or closed</span>{/if}
           <span class="acts">
@@ -138,7 +164,11 @@
                 <button type="button" class="btn" data-testid="worktree-editor" onclick={() => onlaunch(wt.path, "editor")}>Editor</button>
                 <button type="button" class="btn" data-testid="worktree-terminal" onclick={() => onlaunch(wt.path, "terminal")}>Terminal</button>
               {/if}
-              <button type="button" class="btn" onclick={() => (pending = wt.path)}>Remove</button>
+              {#if wt.managed !== false}
+                <button type="button" class="btn" onclick={() => (pending = wt.path)}>Remove</button>
+              {:else}
+                <span class="own" title="Octoloco did not make this one, so it will not remove it." data-testid="worktree-own">Made by you</span>
+              {/if}
             {/if}
           </span>
         </li>
@@ -161,13 +191,14 @@
   .cleanup { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
   .empty { color: var(--muted); }
   ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--border); }
-  li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-1); border-top: 1px solid var(--border); }
+  li { display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-1); border-top: 1px solid var(--border); }
   .ic { color: var(--muted); display: inline-flex; }
   .what { display: flex; flex-direction: column; gap: var(--s-0_5); min-width: 0; }
   code { font: var(--t-mono); color: var(--text); overflow-wrap: anywhere; }
   .branch { font: var(--t-mono); color: var(--muted); }
   .pill { flex: none; padding: 2px var(--s-2); border-radius: var(--r-sm); background: var(--wait-bg); color: var(--wait-fg); font: var(--t-chip); font-weight: 500; white-space: nowrap; }
   .acts { display: inline-flex; align-items: center; gap: var(--s-2); }
+  .own { color: var(--muted); font: var(--t-chip); }
   .ask { color: var(--attn-fg); font-weight: 500; }
   .btn.danger { border-color: var(--danger); background: var(--fail-bg); color: var(--fail-fg); }
   [role="status"] { margin-top: var(--s-3); color: var(--text-2); }

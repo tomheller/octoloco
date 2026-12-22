@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyState from "../ui/EmptyState.svelte";
   // U31: named workspaces. Create, rename and delete them here; selecting one
   // scopes the inbox through onselect. The parent stores the list (onchange).
   let {
@@ -112,6 +113,9 @@
     <p role="alert">{error}</p>
   {/if}
 
+  {#if list.length === 0}
+    <EmptyState icon="users" title="No workspaces yet" testid="workspaces-empty" body="A workspace is a named view of your repos, such as one team or one client. Selecting it in the sidebar narrows the inbox to its repos. Give it a name above to make the first one." />
+  {/if}
   <ul>
     {#each list as name (name)}
       <li>

@@ -33,6 +33,7 @@
   import type { InboxBucketView } from "../shell/view";
   import FilterChips from "./FilterChips.svelte";
   import type { SearchChips } from "../stores/chips";
+  import { emptyWords, type EmptyAction, type EmptyWords, type SetupGap } from "./emptyWords";
   import { chips, emptyFilters, matchesFilters, type QueryStore } from "../stores/query";
   import type { AccountInfo } from "../bindings";
   import InboxDetail from "./InboxDetail.svelte";
@@ -40,10 +41,10 @@
   import VirtualList from "./VirtualList.svelte";
   import { ciGlyph, diffParts, estLabel, formatAge, newEventsLabel, reviewGlyph } from "./rowMeta";
   import { inboxErrorMessage, type InboxScreenState } from "./screen";
-  import { inboxViewModel } from "./viewModel";
+  import { inboxHeadline, inboxViewModel } from "./viewModel";
   import { inboxItems, sectionKey, type InboxItem, type VirtualItem } from "./virtual";
 
-  type EmptyItem = VirtualItem & { kind: "empty"; focusable: false; title: string; body: string };
+  type EmptyItem = VirtualItem & { kind: "empty"; focusable: false; title: string; body: string; words: EmptyWords | null };
   type Item = InboxItem | EmptyItem;
 
   // The list column's width while a PR is open; dragged from the divider and kept.
@@ -129,8 +130,14 @@
     online = typeof navigator === "undefined" ? true : navigator.onLine !== false,
     rateLimited = false,
     accounts = [],
+    setup = null,
+    onsetup = () => {},
   }: {
     inbox: InboxScreenState;
+    /** Why there can be no PRs yet; the empty list then says what to set up. */
+    setup?: SetupGap | null;
+    /** The empty list's button for `setup` was pressed. */
+    onsetup?: (action: Exclude<EmptyAction, "clear-filters">) => void;
     /** Repos muted in the active workspace; their rows are left out of the list. */
     muted?: string[];
     /** False while the machine is offline; a load error then reads as an offline sentence. */
@@ -190,7 +197,7 @@
   let reasonOn = $state<string[]>([]);
   const reasonCounts = $derived.by(() => {
     const m = new Map<string, number>();
-    for (const r of inbox.data?.rows.NeedsMe ?? []) m.set(r.reason, (m.get(r.reason) ?? 0) + 1);
+    for (const r of kept?.NeedsMe ?? []) m.set(r.reason, (m.get(r.reason) ?? 0) + 1);
     return [...m].map(([code, n]) => ({ code, n, spec: REASONS[code as ReasonCode] })).filter((c) => c.spec);
   });
   /** Switched-on reasons that still have a chip: a reason whose last row left cannot keep hiding the list. */
@@ -273,15 +280,29 @@
   });
   const filtering = $derived(chips(qf).length > 0 || qf.text !== "");
 
+  /** The rows in force per bucket: muted repos and what the search leaves out are gone. */
+  const kept = $derived.by(() => {
+    if (!inbox.data) return null;
+    return Object.fromEntries(
+      Object.entries(inbox.data.rows).map(([b, rs]) => [
+        b,
+        inboxWithoutMuted(rs, muted, (r) => r.repo_full_name).filter((r) => !filtering || matchesFilters(r, qf, accountOf, now)),
+      ]),
+    ) as typeof inbox.data.rows;
+  });
+  function emptyAction(id: EmptyAction) {
+    if (id === "clear-filters") queryStore?.clear();
+    else onsetup(id);
+  }
   const vm = $derived(
-    inbox.data
+    inbox.data && kept
       ? inboxViewModel({
-          tally: inbox.data.tally,
+          // The stored tally counts every PR; while a search or org filter is on, count what it leaves.
+          tally: filtering
+            ? { needs_me: kept.NeedsMe?.length ?? 0, pinned: kept.Pinned?.length ?? 0, waiting: kept.Waiting?.length ?? 0, done: kept.Done?.length ?? 0 }
+            : inbox.data.tally,
           rows: Object.fromEntries(
-            Object.entries(inbox.data.rows).map(([b, rs]) => {
-              const kept = inboxWithoutMuted(rs, muted, (r) => r.repo_full_name).filter((r) => !filtering || matchesFilters(r, qf, accountOf, now));
-              return [b, b === "NeedsMe" && !bucketView ? needsFilter(kept) : kept];
-            }),
+            Object.entries(kept).map(([b, rs]) => [b, b === "NeedsMe" && !bucketView ? needsFilter(rs) : rs]),
           ) as typeof inbox.data.rows,
         })
       : null,
@@ -304,15 +325,20 @@
   const items = $derived.by((): Item[] => {
     if (!vm) return [];
     const out: Item[] = inboxItems(sections, { row: ROW_H, header: HEADER_H });
-    if (!bucketView && vm.headline.kind === "inbox-zero" && !collapsed.get("NeedsMe")) {
-      const at = out.findIndex((i) => i.key === sectionKey("NeedsMe"));
+    const bucket: Bucket = bucketView ?? "NeedsMe";
+    const none = bucketView ? sections.every((s) => s.count === 0) : vm.headline.kind === "inbox-zero";
+    if (none && !collapsed.get(bucket)) {
+      const at = out.findIndex((i) => i.key === sectionKey(bucket));
+      const words = emptyWords({ bucket: bucketView, filtering, setup });
+      const zero = inboxHeadline(0) as { title: string; body: string };
       const empty: EmptyItem = {
         kind: "empty",
-        key: "empty:NeedsMe",
+        key: `empty:${bucket}`,
         height: EMPTY_H,
         focusable: false,
-        title: vm.headline.title,
-        body: vm.headline.body,
+        title: words?.title ?? zero.title,
+        body: words?.body ?? zero.body,
+        words,
       };
       out.splice(at + 1, 0, empty);
     }
@@ -332,10 +358,10 @@
   /** Waiting rows grouped by reason, for the collapsed Waiting header. */
   const waitingSummary = $derived.by(() => {
     const m = new Map<string, number>();
-    for (const r of inbox.data?.rows.Waiting ?? []) m.set(r.reason, (m.get(r.reason) ?? 0) + 1);
+    for (const r of kept?.Waiting ?? []) m.set(r.reason, (m.get(r.reason) ?? 0) + 1);
     return [...m].map(([code, n]) => ({ ...reasonChip(code), n }));
   });
-  const waitingCount = $derived(inbox.data?.tally.waiting ?? 0);
+  const waitingCount = $derived(vm?.sections.find((s) => s.bucket === "Waiting")?.count ?? 0);
   /** "Today N of M cleared": the Done tally against everything that was ever asked of me. */
   const progress = $derived.by(() => {
     const t = inbox.data?.tally;
@@ -466,7 +492,7 @@
             </p>
             <p class="subline">Sorted by priority · highest first</p>
           {:else}
-            <p class="headline zero" data-testid="inbox-headline" data-kind="inbox-zero">{vm.headline.title}</p>
+            <p class="headline zero" data-testid="inbox-headline" data-kind="inbox-zero">{emptyWords({ bucket: null, filtering, setup })?.title ?? vm.headline.title}</p>
           {/if}
         {/if}
       </div>
@@ -627,13 +653,17 @@
       {/if}
     </div>
   {:else if item.kind === "empty"}
-    <div class="zero-state" data-testid="inbox-zero">
-      <span class="rings" aria-hidden="true"><span class="ring r1"></span><span class="ring r2"></span><span class="core"><Icon name="check" size={26} /></span></span>
+    {@const words = item.words}
+    <div class="zero-state" data-testid={words ? "inbox-empty" : "inbox-zero"}>
+      <span class="rings" class:plain={words !== null} aria-hidden="true"><span class="ring r1"></span><span class="ring r2"></span><span class="core"><Icon name={words?.icon ?? "check"} size={26} /></span></span>
       <span class="zero-text">
         <strong>{item.title}</strong>
         <span class="body">{item.body}</span>
       </span>
-      {#if waitingCount > 0}
+      {#if words?.action}
+        {@const action = words.action}
+        <button type="button" class="btn primary" onclick={() => emptyAction(action.id)}>{action.label}</button>
+      {:else if waitingCount > 0 && !bucketView}
         <button type="button" class="next-up" onclick={() => ongowaiting()}>
           <Icon name="pend" size={14} />{waitingCount} waiting on others<Kbd keys="g w" />
         </button>
@@ -1067,6 +1097,8 @@
     justify-content: center;
     color: var(--ok-fg);
   }
+  .rings.plain { color: var(--muted); }
+  .zero-state .body { max-width: 52ch; }
   .ring {
     position: absolute;
     border: 1px solid var(--border-2);

@@ -105,6 +105,8 @@
         />
         {org}
       </label>
+    {:else}
+      <p class="none" data-testid="mute-no-orgs">No orgs are known yet. Use Choose orgs in the sidebar to fetch yours from GitHub.</p>
     {/each}
   </fieldset>
 
@@ -127,6 +129,8 @@
         />
         Ignore {repo.full_name}
       </label>
+    {:else}
+      {#if !failed}<p class="none" data-testid="mute-no-repos">No repos yet. They appear after the first sync of an org you turn on; then you can mute one (its PRs stay out of the inbox) or ignore it (it is not synced at all).</p>{/if}
     {/each}
   </fieldset>
 
@@ -145,5 +149,6 @@
   legend { padding: 0 var(--s-1); color: var(--text-2); font: var(--t-chip); font-weight: 500; }
   label { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1_5) 0; border-top: 1px solid var(--border); }
   legend + label { border-top: 0; }
+  .none { margin: var(--s-2) 0; color: var(--muted); }
   [role="alert"] { color: var(--fail-fg); }
 </style>
