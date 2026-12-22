@@ -798,3 +798,76 @@ fn clause1_successful_sync_org_leaves_other_orgs_rows_byte_identical() {
         );
     }
 }
+
+// --- I7: the status fields reach the stored row and the derived reasons ---
+
+/// My own PR #4 with the given head commit, merge state and check rollup.
+fn status_pages(head: &str, mergeable: &str, ci: &str) -> Pages {
+    let mut n = node(ACME, 4, "v1", "me", &[], &[]);
+    let fields = json!({
+        "headRefOid": head,
+        "reviewDecision": "CHANGES_REQUESTED",
+        "mergeable": mergeable,
+        "mergeStateStatus": "BLOCKED",
+        "additions": 12,
+        "deletions": 3,
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": ci}}}]},
+    });
+    for (k, v) in fields.as_object().unwrap() {
+        n[k] = v.clone();
+    }
+    Pages::with(vec![vec![
+        (ACME.q(INV), None, page(vec![], None)),
+        (ACME.q(RR), None, page(vec![], None)),
+        (ACME.q(AU), None, page(vec![n], None)),
+    ]])
+}
+
+#[test]
+fn sync_org_stores_the_status_fields_and_rederives_detailed_prs() {
+    let t = temp_db("status");
+    let sync = |head: &str, mergeable: &str, ci: &str| {
+        let gh = status_pages(head, mergeable, ci);
+        block_on(sync_org(&gh, &t.db, &ACME.enabled(&t.db))).unwrap();
+    };
+    let text = |sql: &str| -> Option<String> {
+        t.db.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?))
+            .unwrap()
+    };
+    let row = "SELECT head_sha || ' ' || review_decision || ' ' || IFNULL(mergeable, '-') || ' ' ||
+                      ci_state || ' +' || additions || ' -' || deletions FROM pull_request";
+    let reasons = "SELECT (SELECT reasons_json FROM pr_derived)";
+
+    sync("AAAA", "CONFLICTING", "SUCCESS");
+    assert_eq!(
+        text(row).as_deref(),
+        Some("aaaa CHANGES_REQUESTED CONFLICTING SUCCESS +12 -3")
+    );
+    assert_eq!(
+        text(reasons),
+        None,
+        "no detail yet: derived with the detail"
+    );
+
+    t.db.write(|c| {
+        c.execute(
+            "UPDATE pull_request SET detail_fetched_at = '2026-01-03T00:00:00Z'",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    // CI turns red with the same `updatedAt`; GitHub has no merge answer yet.
+    sync("AAAA", "UNKNOWN", "FAILURE");
+    let got = text(reasons).unwrap();
+    for code in ["CHANGES_REQUESTED", "CI_FAILING", "MERGE_CONFLICT"] {
+        assert!(got.contains(code), "{code} missing from {got}");
+    }
+
+    // A new head: the old merge answer no longer applies.
+    sync("BBBB", "UNKNOWN", "PENDING");
+    assert_eq!(
+        text(row).as_deref(),
+        Some("bbbb CHANGES_REQUESTED - PENDING +12 -3")
+    );
+}

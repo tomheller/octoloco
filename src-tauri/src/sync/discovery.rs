@@ -228,14 +228,14 @@ fn pr_row(p: &DiscoveredPr, ids: &NodeIds) -> PrRow {
         state: state_str(&p.state).to_string(),
         is_draft: p.is_draft,
         head_ref: p.head_ref.clone(),
-        head_sha: None,
+        head_sha: p.head_sha.clone(),
         base_ref: p.base_ref.clone(),
-        review_decision: None,
-        mergeable: None,
-        merge_state_status: None,
-        ci_state: None,
-        additions: None,
-        deletions: None,
+        review_decision: p.review_decision.clone(),
+        mergeable: p.mergeable.clone(),
+        merge_state_status: p.merge_state_status.clone(),
+        ci_state: p.ci_state.clone(),
+        additions: p.additions.and_then(|n| i64::try_from(n).ok()),
+        deletions: p.deletions.and_then(|n| i64::try_from(n).ok()),
         changed_files: None,
         created_at: p.created_at.clone(),
         remote_updated_at: p.updated_at.clone(),
@@ -329,7 +329,9 @@ pub async fn sync_org<C: GhClient>(
     let ignored = ignored_repos(db, org.id)?;
     let found = discover_ignoring(c, &org.login, &ignored).await?;
     let batch = to_batch(&found)?;
-    db.upsert_discovery(org.id, &batch)?;
+    // CI and merge state change without the PR's `updatedAt`, so the detail
+    // pass would not revisit it: recompute here, with the new values.
+    db.upsert_discovery_then(org.id, &batch, crate::inbox::recompute_hook)?;
     Ok(batch.prs.len())
 }
 

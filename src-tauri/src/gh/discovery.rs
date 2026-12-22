@@ -20,6 +20,8 @@ search(type: ISSUE, first: 50, query: $q, after: $after) { \
 pageInfo { hasNextPage endCursor } \
 nodes { ... on PullRequest { \
 id number title url state isDraft headRefName baseRefName createdAt updatedAt \
+headRefOid reviewDecision mergeable mergeStateStatus additions deletions \
+commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } \
 author { login } \
 repository { id name owner { login } } \
 labels(first: 50) { nodes { name color } } \
@@ -167,6 +169,20 @@ pub struct DiscoveredPr {
     pub head_ref: Option<String>,
     /// The branch the PR merges into.
     pub base_ref: Option<String>,
+    /// The head commit, lower case.
+    pub head_sha: Option<String>,
+    /// `APPROVED`, `CHANGES_REQUESTED` or `REVIEW_REQUIRED`; `None` when the
+    /// repo asks for no review and none decides.
+    pub review_decision: Option<String>,
+    /// `MERGEABLE` or `CONFLICTING`; `None` while GitHub has not worked it out.
+    pub mergeable: Option<String>,
+    /// e.g. `CLEAN`, `BEHIND`, `BLOCKED`; `None` while unknown.
+    pub merge_state_status: Option<String>,
+    /// The head commit's check rollup: `SUCCESS`, `FAILURE`, `ERROR` or
+    /// `PENDING`; `None` when it has no checks.
+    pub ci_state: Option<String>,
+    pub additions: Option<u64>,
+    pub deletions: Option<u64>,
     /// `None` when the author account was deleted (GitHub's "ghost").
     pub author: Option<String>,
     pub created_at: String,
@@ -256,12 +272,45 @@ struct WirePr {
     head_ref_name: Option<String>,
     #[serde(default)]
     base_ref_name: Option<String>,
+    #[serde(default)]
+    head_ref_oid: Option<String>,
+    #[serde(default)]
+    review_decision: Option<String>,
+    #[serde(default)]
+    mergeable: Option<String>,
+    #[serde(default)]
+    merge_state_status: Option<String>,
+    #[serde(default)]
+    additions: Option<u64>,
+    #[serde(default)]
+    deletions: Option<u64>,
+    #[serde(default)]
+    commits: Option<Nodes<WirePrCommit>>,
     created_at: String,
     updated_at: String,
     author: Option<Login>,
     repository: Repo,
     labels: Nodes<Label>,
     review_requests: Nodes<WireRequest>,
+}
+
+#[derive(Deserialize)]
+struct WirePrCommit {
+    commit: WireHeadCommit,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireHeadCommit {
+    status_check_rollup: Option<WireRollup>,
+}
+#[derive(Deserialize)]
+struct WireRollup {
+    state: String,
+}
+
+/// GitHub's `UNKNOWN` means "not worked out yet", not a value to store.
+fn known(v: Option<String>) -> Option<String> {
+    v.filter(|s| s != "UNKNOWN")
 }
 
 impl From<WirePr> for DiscoveredPr {
@@ -281,6 +330,15 @@ impl From<WirePr> for DiscoveredPr {
                 },
             })
             .collect();
+        let ci_state = w
+            .commits
+            .and_then(|c| c.nodes.into_iter().next_back())
+            .and_then(|c| c.commit.status_check_rollup)
+            .map(|r| match r.state.as_str() {
+                // A required check that has not reported yet.
+                "EXPECTED" => "PENDING".to_string(),
+                _ => r.state,
+            });
         DiscoveredPr {
             node_id: w.id,
             repo_node_id: w.repository.id,
@@ -293,6 +351,13 @@ impl From<WirePr> for DiscoveredPr {
             is_draft: w.is_draft,
             head_ref: w.head_ref_name,
             base_ref: w.base_ref_name,
+            head_sha: w.head_ref_oid.map(|s| s.to_ascii_lowercase()),
+            review_decision: w.review_decision,
+            mergeable: known(w.mergeable),
+            merge_state_status: known(w.merge_state_status),
+            ci_state,
+            additions: w.additions,
+            deletions: w.deletions,
             author: w.author.map(|a| a.login),
             created_at: w.created_at,
             updated_at: w.updated_at,

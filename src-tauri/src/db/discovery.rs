@@ -279,7 +279,12 @@ fn upsert_pr(tx: &Transaction, repo_id: i64, p: &PrRow, fetched_at: &str) -> DbR
              state = excluded.state, is_draft = excluded.is_draft,
              head_ref = excluded.head_ref, head_sha = excluded.head_sha,
              base_ref = excluded.base_ref, review_decision = excluded.review_decision,
-             mergeable = excluded.mergeable, merge_state_status = excluded.merge_state_status,
+             mergeable = CASE WHEN excluded.mergeable IS NULL
+                     AND excluded.head_sha IS pull_request.head_sha
+                 THEN pull_request.mergeable ELSE excluded.mergeable END,
+             merge_state_status = CASE WHEN excluded.merge_state_status IS NULL
+                     AND excluded.head_sha IS pull_request.head_sha
+                 THEN pull_request.merge_state_status ELSE excluded.merge_state_status END,
              ci_state = excluded.ci_state, additions = excluded.additions,
              deletions = excluded.deletions, changed_files = COALESCE(excluded.changed_files, pull_request.changed_files),
              created_at = excluded.created_at, remote_updated_at = excluded.remote_updated_at,
@@ -363,6 +368,19 @@ pub fn upsert_discovery(
     batch: &DiscoveryBatch,
     fetched_at: &str,
 ) -> DbResult<()> {
+    upsert_discovery_then(conn, org_id, batch, fetched_at, |_, _| Ok(()))
+}
+
+/// [`upsert_discovery`], then `after` in the same transaction with the ids of
+/// the batch's PRs whose detail is already stored (the others are derived
+/// once their detail arrives).
+pub fn upsert_discovery_then(
+    conn: &Connection,
+    org_id: i64,
+    batch: &DiscoveryBatch,
+    fetched_at: &str,
+    after: impl FnOnce(&Transaction, &[String]) -> DbResult<()>,
+) -> DbResult<()> {
     let tx = conn.unchecked_transaction()?;
     for r in &batch.repos {
         upsert_repo(&tx, org_id, r, fetched_at)?;
@@ -373,6 +391,18 @@ pub fn upsert_discovery(
         replace_participants(&tx, p)?;
         replace_labels(&tx, repo_id, p)?;
     }
+    let mut detailed = Vec::new();
+    {
+        let mut has_detail = tx.prepare(
+            "SELECT 1 FROM pull_request WHERE node_id = ?1 AND detail_fetched_at IS NOT NULL",
+        )?;
+        for p in &batch.prs {
+            if has_detail.exists([&p.node_id])? {
+                detailed.push(p.node_id.clone());
+            }
+        }
+    }
+    after(&tx, &detailed)?;
     tx.commit()?;
     Ok(())
 }
@@ -405,5 +435,16 @@ impl Db {
     pub fn upsert_discovery(&self, org_id: i64, batch: &DiscoveryBatch) -> DbResult<()> {
         let now = now_iso();
         self.write(|c| upsert_discovery(c, org_id, batch, &now))
+    }
+
+    /// [`upsert_discovery_then`] through the writer connection.
+    pub fn upsert_discovery_then(
+        &self,
+        org_id: i64,
+        batch: &DiscoveryBatch,
+        after: impl FnOnce(&Transaction, &[String]) -> DbResult<()>,
+    ) -> DbResult<()> {
+        let now = now_iso();
+        self.write(|c| upsert_discovery_then(c, org_id, batch, &now, after))
     }
 }
