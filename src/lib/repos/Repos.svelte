@@ -275,9 +275,6 @@
         <button type="button" disabled={allRunning !== null} onclick={() => retryFailed(false)}>Retry failed over HTTPS</button>
       </div>
     {/if}
-    {#if narrowed && orgs.length === 0}
-      <p class="muted" data-testid="repos-none">No repo matches.{show === "contributed" ? " GitHub lists only recent contributions, read with the repo lists; Refresh from GitHub reads them again." : ""}</p>
-    {/if}
     {#each orgs as [org, rs] (org)}
       {@const todo = cloneable(rs).length}
       {@const st = statusOf.get(org.toLowerCase())}
@@ -348,7 +345,9 @@
         {/if}
       </div>
     {:else}
-      <p class="muted" data-testid="repos-no-match">No repo matches "{filter.trim()}".</p>
+      <p class="muted" data-testid="repos-no-match">
+        No repo matches{filter.trim() ? ` "${filter.trim()}"` : ""}.{show === "contributed" ? " GitHub lists only recent contributions; Refresh from GitHub reads them again." : ""}
+      </p>
     {/each}
   {/if}
   {#if repos !== null && !searching && (offAccounts.length > 0 || (offOrgs.length > 0 && enabledOrgs.length > 0))}
