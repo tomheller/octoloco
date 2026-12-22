@@ -217,8 +217,8 @@ pub struct AppSyncRunner {
     pub syncer: Routed<SystemClients>,
     pub detail: Routed<SystemClients>,
     pub sweep: SweepPhase<Routed<SystemClients>>,
-    /// Throttles the repo catalog refresh that follows a run.
-    pub catalog: crate::commands::repo_catalog::CatalogClock,
+    /// Per-org clocks of the repo catalog refresh that follows a run.
+    pub catalog: Arc<crate::commands::repo_catalog::CatalogState>,
     /// Throttles the per-account team refresh that precedes a run.
     pub teams: crate::commands::teams::TeamsClock,
     /// Emits through Tauri; refreshes the tray after `sync://done`.
@@ -253,9 +253,14 @@ impl SyncRunner for AppSyncRunner {
         )
         .await;
         // Every repo of every org, for the Repos view; best effort, after the run.
-        if self.catalog.due() {
-            crate::commands::repo_catalog::refresh_catalog_routed(&SystemClients, &self.db).await;
-        }
+        crate::commands::repo_catalog::refresh_catalog(
+            &SystemClients,
+            &self.db,
+            &self.catalog,
+            false,
+            &self.sink,
+        )
+        .await;
         Ok(())
     }
 }

@@ -347,6 +347,15 @@ async fn an_inactive_account_that_is_not_logged_in_is_skipped_never_run_as_the_a
     );
 }
 
+struct NoEvents;
+impl crate::events::EventSink for NoEvents {
+    fn emit<E: tauri_specta::Event + serde::Serialize + Clone>(&self, _: &E) {}
+}
+async fn read_catalog(src: &Src, db: &Db) -> usize {
+    let state = crate::commands::repo_catalog::CatalogState::default();
+    crate::commands::repo_catalog::refresh_catalog(src, db, &state, false, &NoEvents).await
+}
+
 #[tokio::test]
 async fn the_repo_catalog_reads_the_main_account_when_gh_is_active_as_another() {
     let db = fixture("catalog-switch");
@@ -356,7 +365,7 @@ async fn the_repo_catalog_reads_the_main_account_when_gh_is_active_as_another() 
         unreachable: vec![],
         active: Some("tom-work"),
     };
-    let _ = crate::commands::repo_catalog::refresh_catalog_routed(&src, &db).await;
+    let _ = read_catalog(&src, &db).await;
     let who: Vec<String> = calls(&log).into_iter().map(|(w, _)| w).collect();
     assert!(who.iter().any(|w| w == "tom"), "{who:?}");
     assert!(who.iter().any(|w| w == "tom-work"), "{who:?}");
@@ -368,7 +377,7 @@ async fn the_repo_catalog_reads_the_main_account_when_gh_is_active_as_another() 
         unreachable: vec!["tom"],
         active: Some("tom-work"),
     };
-    let _ = crate::commands::repo_catalog::refresh_catalog_routed(&src, &db).await;
+    let _ = read_catalog(&src, &db).await;
     assert!(
         calls(&log)
             .iter()

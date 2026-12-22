@@ -150,6 +150,14 @@ export const commands = {
 	/**  Opens worktree `path` in the configured editor or terminal. */
 	launchWorktree: (path: string, target: ConfiguredCommand, options?: InvokeOptions) => __TAURI_INVOKE<null>("launch_worktree", { path, target }, options),
 	listRepos: (options?: InvokeOptions) => __TAURI_INVOKE<RepoInfo_Serialize[]>("list_repos", undefined, options),
+	/**  The stored orgs, enabled or not, for the Repos view (database only). */
+	listRepoOrgs: (options?: InvokeOptions) => __TAURI_INVOKE<RepoOrg_Serialize[]>("list_repo_orgs", undefined, options),
+	/**
+	 *  Starts reading the repo lists that are due, or every enabled org's with
+	 *  `force`, in the background; `repos://catalog` announces each org. Without
+	 *  `force` it does nothing while background sync is off.
+	 */
+	refreshRepoCatalog: (force: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("refresh_repo_catalog", { force }, options),
 	/**
 	 *  Clones a repo into the code root, emitting `repos://clone`. `ssh` clones
 	 *  over `git@github.com:` instead of https, for people who sign in with a key.
@@ -163,6 +171,7 @@ export const commands = {
 export const events = {
 	ghStatus: makeEvent<GhStatusChanged_Serialize, GhStatusChanged_Deserialize>("gh://status"),
 	orgsRefreshed: makeEvent<OrgsRefreshed_Serialize, OrgsRefreshed_Deserialize>("orgs://refreshed"),
+	reposCatalog: makeEvent<RepoCatalogChanged, RepoCatalogChanged>("repos://catalog"),
 	reposClone: makeEvent<RepoCloneProgress_Serialize, RepoCloneProgress_Deserialize>("repos://clone"),
 	syncDone: makeEvent<SyncDone_Serialize, SyncDone_Deserialize>("sync://done"),
 	syncProgress: makeEvent<SyncProgress_Serialize, SyncProgress_Deserialize>("sync://progress"),
@@ -184,6 +193,11 @@ export type AccountInfo = {
 
 /**  Which inbox list to show. */
 export type Bucket = "NeedsMe" | "Pinned" | "Waiting" | "Done";
+
+/**  Where one org's repo list stands. */
+export type CatalogStatus = 
+/**  Not read since the app started; repos from an earlier run still show. */
+"NotLoaded" | "Loading" | "Loaded" | "Failed";
 
 /**  Why `check_gh` failed. Codes only: never raw stderr, tokens or env. */
 export type CheckGhError = "GhMissing" | "NotAuthenticated" | "RateLimited" | "Network" | "GraphQl" | "Parse" | "Forbidden";
@@ -777,6 +791,15 @@ export type RateSample = {
 /**  Why a reminder command failed; never includes a supplied value. */
 export type ReminderError = "BadPrId" | "BadTime" | "Database";
 
+/**
+ *  `repos://catalog`: an org's repo list started loading, was stored or
+ *  failed. The view re-reads the repos and orgs.
+ */
+export type RepoCatalogChanged = {
+	org: string,
+	status: CatalogStatus,
+};
+
 /**  `repos://clone`: real-time progress of one `clone_repo`. */
 export type RepoCloneProgress = RepoCloneProgress_Serialize | RepoCloneProgress_Deserialize;
 
@@ -855,6 +878,27 @@ export type RepoInfo_Serialize = {
 
 /**  Why a repo mute command failed; never includes a supplied value. */
 export type RepoMuteError = "UnknownRepo" | "Database";
+
+/**  One stored org as the Repos view shows it. */
+export type RepoOrg = RepoOrg_Serialize | RepoOrg_Deserialize;
+
+/**  One stored org as the Repos view shows it. */
+export type RepoOrg_Deserialize = {
+	login: string,
+	enabled: boolean,
+	status: CatalogStatus,
+	/**  Why the last read failed; only with `Failed`. */
+	error?: SyncErrorCode | null,
+};
+
+/**  One stored org as the Repos view shows it. */
+export type RepoOrg_Serialize = {
+	login: string,
+	enabled: boolean,
+	status: CatalogStatus,
+	/**  Why the last read failed; only with `Failed`. */
+	error: SyncErrorCode | null,
+};
 
 /**  One review. */
 export type Review = Review_Serialize | Review_Deserialize;

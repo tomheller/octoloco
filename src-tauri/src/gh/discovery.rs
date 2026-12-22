@@ -75,12 +75,14 @@ pub fn search_string(org: &str, kind: SearchKind) -> Result<String, GhError> {
     Ok(format!("is:pr is:open org:{org} {}", kind.qualifier()))
 }
 
-/// The pinned cursor alphabet: standard base64 (RFC 4648 section 4). `=` is
-/// accepted only as trailing padding. Nothing outside this set is ever passed
+/// The pinned cursor alphabet: base64 in both spellings, standard (`+`, `/`)
+/// and URL-safe (`-`, `_`). GitHub writes the URL-safe one: which of its bytes
+/// show up depends on the last item of the page. `=` is accepted only as
+/// trailing padding. Nothing outside this set is ever passed
 /// back to gh, so no sign (`-5`), `@file`, whitespace or shell byte can ride
 /// a hostile page's `endCursor` into the next call's arguments.
-pub const CURSOR_ALPHABET: &[u8; 64] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+pub const CURSOR_ALPHABET: &[u8; 66] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_";
 /// Base64 padding byte, legal only at the end of a cursor.
 pub const CURSOR_PAD: u8 = b'=';
 /// Upper bound on cursor length; real GitHub cursors are a few dozen bytes.
@@ -88,7 +90,7 @@ pub const CURSOR_MAX_LEN: usize = 512;
 
 /// Allow-list check: non-empty, bounded, every byte in [`CURSOR_ALPHABET`],
 /// at most two `=` and only at the end, and starting with a letter or digit
-/// (so no leading `+`, which gh `-F` would read as a signed number).
+/// (so no leading `+` or `-`, which gh `-F` would read as a signed number).
 fn cursor_in_alphabet(c: &str) -> bool {
     let b = c.as_bytes();
     let body = b

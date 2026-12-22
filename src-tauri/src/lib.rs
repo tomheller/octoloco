@@ -95,6 +95,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::worktree::remove_worktree,
             commands::worktree::launch_worktree,
             commands::repos::list_repos,
+            commands::repo_catalog::list_repo_orgs,
+            commands::repo_catalog::refresh_repo_catalog,
             commands::repos::clone_repo,
             commands::repos::cancel_clone_repo
         ])
@@ -200,12 +202,14 @@ fn start_sync(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         db: Arc::clone(&db),
     });
     let clock = SharedClock::system();
+    let catalog = Arc::new(commands::repo_catalog::CatalogState::default());
+    app.manage(Arc::clone(&catalog));
     let runner = AppSyncRunner {
         db: Arc::clone(&db),
         syncer: commands::routing::Routed(commands::routing::SystemClients),
         detail: commands::routing::Routed(commands::routing::SystemClients),
         sweep: SweepPhase::new(commands::routing::Routed(commands::routing::SystemClients)),
-        catalog: commands::repo_catalog::CatalogClock::default(),
+        catalog,
         teams: commands::teams::TeamsClock::default(),
         sink: commands::tray::TrayRefreshSink {
             // N14: a new Needs-me item plays the alert sound; N10 also

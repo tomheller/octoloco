@@ -144,7 +144,8 @@ pub fn app_events() -> Events {
         crate::commands::gh_status::GhStatusChanged,
         crate::commands::orgs::OrgsRefreshed,
         crate::commands::worktree::WorktreeProgress,
-        crate::commands::repos::RepoCloneProgress
+        crate::commands::repos::RepoCloneProgress,
+        crate::commands::repo_catalog::RepoCatalogChanged
     ]
 }
 

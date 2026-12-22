@@ -223,8 +223,6 @@ const HOSTILE_CURSORS: &[&str] = &[
     "a&b",
     "%41",
     "a:b",
-    "a-b",
-    "a_b",
     "Y3Vyc29yOjI=\0",
     "ü",
 ];
@@ -301,6 +299,7 @@ fn recorded_fixture_cursors_are_accepted() {
         "Y3Vyc29yOg==",
         "c0",
         "a+/9",
+        "Y3Vyc29yOnYyOpK-YXBp_w==",
         "Zz",
     ] {
         assert!(cursor_ok(c), "{c:?}");
@@ -310,10 +309,10 @@ fn recorded_fixture_cursors_are_accepted() {
 // --- S6 clause 3 (#22): the guard is an allow-list of the base64 alphabet ---
 
 #[test]
-fn alphabet_is_pinned_to_standard_base64() {
+fn alphabet_is_pinned_to_both_base64_spellings() {
     assert_eq!(
         CURSOR_ALPHABET,
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_"
     );
     assert_eq!(CURSOR_PAD, b'=');
     assert_eq!(CURSOR_MAX_LEN, 512);
@@ -322,7 +321,7 @@ fn alphabet_is_pinned_to_standard_base64() {
 #[test]
 fn every_byte_is_accepted_iff_it_is_in_the_alphabet() {
     // Sweep all 256 bytes in the body of an otherwise valid cursor: the guard
-    // accepts exactly the 64 alphabet bytes, nothing a block-list would miss.
+    // accepts exactly the 66 alphabet bytes, nothing a block-list would miss.
     for b in 0u8..=255 {
         let c = String::from_utf8_lossy(&[b'Y', b, b'Y', b'=']).into_owned();
         assert_eq!(
