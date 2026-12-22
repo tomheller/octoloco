@@ -15,6 +15,8 @@ a PR only comes back when something new happens on it.
 Built with Tauri 2, Svelte 5 and Rust. It is **read-only**: Octoloco never
 comments, reviews, merges or changes anything on GitHub.
 
+**[Documentation](https://github.com/tomheller/octoloco/wiki)**: getting started, features and workflows, with screenshots.
+
 ## What it does
 
 - **One inbox, one reason per PR.** Every open PR you are involved in lands in
