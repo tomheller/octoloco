@@ -80,6 +80,11 @@ never touches your own database. What you mark done stays for the next run;
 environment variables you can set yourself: `OCTOLOCO_DATA_DIR` (where the
 database lives) and `OCTOLOCO_NO_SYNC=1` (no background sync).
 
+On Linux, `pnpm install:local` builds the release app, links it to
+`~/.local/bin/octoloco` and adds a launcher entry. Run it again to update the
+installed app. It shares its data with `pnpm tauri dev`, so do not run both at
+once.
+
 Other scripts: `pnpm test` (vitest), `pnpm check` (svelte-check),
 `pnpm build` (frontend build).
 
