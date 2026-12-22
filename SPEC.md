@@ -158,6 +158,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U52 [approved, aim] A review session follows what happens to its PR: Done (the session button, the detail pane or the key) marks the PR done in the inbox, and done or snooze on the current PR moves the session to the next one; the summary keeps naming each PR as it was when the session started, even after it left the Needs-me list. | gate: src/lib/inbox/ReviewSessionDone.test.ts | serves: U50
 - U53 [approved, must] An empty page says what it is for, why nothing is there and how to fill it, with a button where one step does it: the inbox (no org on, not synced yet, or hidden by a filter), Pinned, Waiting, Done, Repos, Worktrees, Workspaces and the org list. | gate: src/lib/shell/orgNav.test.ts | serves: U6
 - U54 [approved, must] A click on an org in the sidebar narrows the inbox to that org through its `org:` filter (visible as a pill, removed by a second click) and shows the inbox; each org shows how many of its PRs need me, and the inbox counts follow the filter. | gate: src/lib/shell/orgNav.test.ts | serves: U14
+- U55 [approved, must] Leaving Settings with unsaved changes, by any route, asks to save, discard or keep editing; a save that is refused keeps the page up. Settings that apply at once never ask. | gate: src/lib/shell/settingsLeave.test.ts | serves: U17
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs

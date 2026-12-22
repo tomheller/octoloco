@@ -194,6 +194,10 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
    *  a later run in flight never undoes a finished first sync. */
   let lastFinished = $state<SyncRunState | null>(null);
   let view = $state<View>("inbox");
+  // Settings with unsaved changes stays on screen until the user has said what
+  // to do with them, wherever the navigation came from.
+  let settingsDirty = $state(false);
+  const shownView = $derived<View>(settingsDirty ? "settings" : view);
   /**
    * `/` and the title bar's search: on a PR list it is the inbox filter; the
    * Repos view has its own filter box, which gets the focus; every other
@@ -668,7 +672,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   });
 </script>
 
-<Shell onSearch={() => { search.open(); openSearch(); }} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} gh={ghStatus} {user} {theme} {onTheme} {view} onNavigate={(v) => (view = v)} orgs={orgView.rows}
+<Shell onSearch={() => { search.open(); openSearch(); }} counts={navCounts} onCommands={() => palette?.show()} workspaces={workspaceList.map((w) => w.name)} {selectedWorkspace} onSelectWorkspace={selectWorkspace} {pill} gh={ghStatus} {user} {theme} {onTheme} view={shownView} onNavigate={(v) => (view = v)} orgs={orgView.rows}
   {orgCounts}
   onSelectOrg={() => {
     if (!isPrList(view)) view = "inbox";
@@ -707,7 +711,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       onsync={() => void api.refresh().catch(() => {})}
       onfinish={finishWizard}
     />
-  {:else if view === "status"}
+  {:else if shownView === "status"}
     <StatusScreen
       {api}
       {gh}
@@ -718,15 +722,16 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       onRecheck={() => loadStatus().catch(() => {})}
       onPickOrgs={() => (view = "orgs")}
     />
-  {:else if view === "settings"}
-    <Settings {api} {gh} {ghPhase} {formatTime} {updater} onSaved={() => void inbox.refresh().catch(() => {})} />
-  {:else if view === "repos"}
+  {:else if shownView === "settings"}
+    <Settings {api} {gh} {ghPhase} {formatTime} {updater} onSaved={() => void inbox.refresh().catch(() => {})}
+      leaving={settingsDirty && view !== "settings"} onDirty={(d) => (settingsDirty = d)} onStay={() => (view = "settings")} />
+  {:else if shownView === "repos"}
     <Repos {api} {accounts} onOpenSettings={() => (view = "settings")} onPickOrgs={() => (view = "orgs")} rescan={() => scanClones()} />
-  {:else if view === "worktrees"}
+  {:else if shownView === "worktrees"}
     <Manager {worktrees} root={codeRoot} isClean={async () => true} onremove={removeWorktreeByPath} onscan={worktreesApi.scan ? scanWorktrees : undefined} onOpenRepos={() => (view = "repos")} onlaunch={(path, target) => void launchWorktree(path, target)} />
-  {:else if view === "orgs"}
+  {:else if shownView === "orgs"}
     <OrgPicker {api} {orgs} {steps} onOrgsChange={(o) => (orgs = o)} onOpenStatus={() => (view = "status")} />
-  {:else if view === "workspaces"}
+  {:else if shownView === "workspaces"}
     {#if workspacesLoaded}
     <Workspaces
       workspaces={workspaceList.map((w) => w.name)}

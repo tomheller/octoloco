@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { openOverlay } from "../keyboard/overlayFocus";
   // Settings screen (U17/U18): edits every D3 setting plus editor and
   // terminal through the typed settings commands, and shows the stored gh
   // status with rate limits. Values reload from the database on every open.
@@ -23,6 +24,9 @@
     formatTime,
     updater = null,
     onSaved,
+    leaving = false,
+    onDirty,
+    onStay,
   }: {
     /** The in-app updater; without one the About card is left out. */
     updater?: Updater | null;
@@ -32,6 +36,12 @@
     formatTime?: (ms: number) => string;
     /** Called after a save, so lists that depend on a setting reload. */
     onSaved?: () => void;
+    /** True once the user has headed elsewhere while there are unsaved changes. */
+    leaving?: boolean;
+    /** Unsaved changes appeared or went away; the app keeps this page up while they exist. */
+    onDirty?: (dirty: boolean) => void;
+    /** The user chose to stay. */
+    onStay?: () => void;
   } = $props();
 
   // U34: theme choices apply to data-theme at once; no restart or Save needed.
@@ -146,6 +156,24 @@
     }
   }
 
+  /** The fields the Save button stores, as typed. */
+  const formState = () =>
+    JSON.stringify([String(staleDays ?? ""), syncInterval, sweepInterval, worktreeRoot, mutedBots, ignoredChecks, hideDrafts, editor, terminal]);
+  let savedState = $state("");
+  const dirty = $derived(loaded && formState() !== savedState);
+  $effect(() => {
+    onDirty?.(dirty);
+  });
+
+  let leaveDialog: HTMLElement | undefined = $state();
+  $effect(() => {
+    if (leaving && leaveDialog) return openOverlay(leaveDialog, () => onStay?.());
+  });
+  async function saveAndLeave() {
+    // A refused save keeps the page up, where its message says why.
+    if (!(await save())) onStay?.();
+  }
+
   function fill(s: SettingsView) {
     staleDays = String(s.stale_days);
     syncInterval = String(s.sync_interval_s);
@@ -158,6 +186,7 @@
     terminal = s.terminal;
     savedEditor = s.editor;
     savedTerminal = s.terminal;
+    savedState = formState();
   }
 
   /** The section in view, for the side nav's highlight. */
@@ -212,19 +241,26 @@
     return () => {
       alive = false;
       io?.disconnect();
+      onDirty?.(false);
     };
   });
 
-  async function onSave(e: Event) {
+  function onSave(e: Event) {
     e.preventDefault();
-    if (saving || !loaded) return;
+    void save();
+  }
+
+  /** Stores the form; false when nothing was saved. */
+  async function save(): Promise<boolean> {
+    if (saving || !loaded) return false;
     message = null;
     // An empty or fractional field must not quietly become 0, which turns staleness off.
     if (!/^\d{1,5}$/.test(String(staleDays ?? "").trim())) {
       message = { tone: "error", text: "Stale days must be a whole number, 0 or more." };
-      return;
+      return false;
     }
     saving = true;
+    const submitted = formState();
     const settings: SettingsView = {
       stale_days: Number(String(staleDays).trim()),
       sync_interval_s: Number(syncInterval),
@@ -248,14 +284,17 @@
       if ("ok" in r) {
         savedEditor = editor;
         savedTerminal = terminal;
+        savedState = submitted;
         onSaved?.();
       }
       message =
         "ok" in r
           ? { tone: "ok", text: "Settings saved." }
           : { tone: "error", text: ERRORS[r.error] ?? "Settings could not be saved." };
+      return "ok" in r;
     } catch {
       message = { tone: "error", text: "Settings could not be saved." };
+      return false;
     } finally {
       saving = false;
     }
@@ -436,7 +475,25 @@
   </div>
 </section>
 
+{#if leaving}
+  <div class="scrim" aria-hidden="true"></div>
+  <div class="leave" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-text" tabindex="-1" bind:this={leaveDialog}>
+    <h2 id="leave-title">Save your changes?</h2>
+    <p id="leave-text">The changes under Sync &amp; commands are not saved yet.</p>
+    <div class="leave-actions">
+      <button type="button" class="btn" onclick={() => onStay?.()}>Keep editing</button>
+      <button type="button" class="btn" onclick={() => onDirty?.(false)}>Discard</button>
+      <button type="button" class="btn primary" disabled={saving} onclick={saveAndLeave}>Save</button>
+    </div>
+  </div>
+{/if}
+
 <style>
+  .scrim { position: fixed; inset: 0; background: var(--overlay); z-index: 40; }
+  .leave { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 41; width: min(420px, calc(100vw - 32px)); padding: var(--s-6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-dialog); }
+  .leave h2 { margin: 0 0 var(--s-2); font: var(--t-heading); font-size: 16px; }
+  .leave p { margin: 0 0 var(--s-5); color: var(--muted); }
+  .leave-actions { display: flex; justify-content: flex-end; gap: var(--s-3); }
   .settings { height: 100%; overflow: auto; font: var(--t-body); color: var(--text); }
   .top { padding: var(--s-5) var(--s-7) var(--s-4); }
   h1 { font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; margin: 0; }
