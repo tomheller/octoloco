@@ -20,8 +20,11 @@ use crate::commands::editor_test::ConfiguredCommand;
 use crate::commands::settings::get_settings_with;
 use crate::db::{Db, DbError};
 use crate::git::cmd::{GitError, git};
-use crate::git::open_worktree::{expand_root, pr_branch, worktrees_dir};
+use crate::git::open_worktree::{APP_BRANCHES, expand_root, pr_branch, worktrees_dir};
 use crate::git::progress::{Progress, ProgressError, create_worktree_streaming};
+use crate::git::reconcile::{
+    adopt_worktrees, linked_worktrees, mapped_clones, reconcile_worktrees,
+};
 use crate::git::worktree::{Git, WorktreeError, remove_worktree as git_remove_worktree};
 use crate::settings;
 
@@ -115,6 +118,24 @@ pub struct WorktreeInfo {
     pub created_at: String,
     /// The PR is merged or closed, so the worktree can be offered for cleanup (W6).
     pub pr_closed: bool,
+    /// It sits in a folder Octoloco puts worktrees in, so it may be removed
+    /// here; one the user made elsewhere is only listed (W16).
+    pub managed: bool,
+}
+
+/// What a scan for worktrees found (W16).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct WorktreeScan {
+    /// Cloned repos that were asked.
+    pub clones: i32,
+    /// Worktrees on disk, recorded before or not.
+    pub found: i32,
+    /// Of those, newly recorded.
+    pub added: i32,
+    /// Recorded worktrees that are gone from disk.
+    pub removed: i32,
+    /// Clones git could not be asked about.
+    pub unreadable: i32,
 }
 
 /// Which step of opening a worktree a progress event reports.
@@ -180,16 +201,33 @@ fn info(
         head_sha: row.1,
         created_at: row.2,
         pr_closed: false,
+        managed: true,
     }
+}
+
+/// Where a worktree made by an older version lives: the configured root.
+fn old_root(conn: &Connection) -> crate::db::DbResult<Option<PathBuf>> {
+    let root = settings::load(conn)?.worktree_root;
+    Ok(expand_root(&root, crate::platform::home_dir().as_deref()).ok())
+}
+
+/// Next to its clone, or an app-made one (by its branch) under the old root.
+/// The root alone says nothing: it is the code folder, full of the user's own.
+fn is_managed(w: &WorktreeInfo, clone: Option<&Path>, old_root: Option<&Path>) -> bool {
+    let path = Path::new(&w.path);
+    clone.is_some_and(|c| path.starts_with(worktrees_dir(c)))
+        || (w.branch.starts_with(APP_BRANCHES) && old_root.is_some_and(|r| path.starts_with(r)))
 }
 
 /// Every live recorded worktree, oldest first.
 pub fn list_worktrees_with(db: &Db) -> Result<Vec<WorktreeInfo>, WorktreeCommandError> {
     Ok(db.read(|c| {
+        let old = old_root(c)?;
         let mut st = c.prepare(
             "SELECT w.id, w.pr_id, w.path, COALESCE(w.branch, ''), COALESCE(w.head_sha, ''), w.created_at,
-                    COALESCE(p.closed_at IS NOT NULL OR p.merged_at IS NOT NULL, 0)
-               FROM worktree w LEFT JOIN pull_request p ON p.node_id = w.pr_id
+                    COALESCE(p.closed_at IS NOT NULL OR p.merged_at IS NOT NULL, 0),
+                    r.local_path
+               FROM worktree w JOIN repo r ON r.id = w.repo_id LEFT JOIN pull_request p ON p.node_id = w.pr_id
               WHERE w.removed_at IS NULL ORDER BY w.id",
         )?;
         let rows = st.query_map([], |r| {
@@ -200,10 +238,43 @@ pub fn list_worktrees_with(db: &Db) -> Result<Vec<WorktreeInfo>, WorktreeCommand
                 (r.get(3)?, r.get(4)?, r.get(5)?),
             );
             w.pr_closed = r.get(6)?;
+            let clone: Option<String> = r.get(7)?;
+            w.managed = is_managed(
+                &w,
+                clone.as_deref().filter(|p| !p.is_empty()).map(Path::new),
+                old.as_deref(),
+            );
             Ok(w)
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     })?)
+}
+
+/// Asks every clone for its worktrees: records the ones made outside the
+/// app, drops the ones that are gone and refreshes the rest (W5, W16). Only
+/// reads on disk; git runs before the database is locked for writing.
+pub fn scan_worktrees_with(db: &Db, now: &str) -> Result<WorktreeScan, WorktreeCommandError> {
+    let clones = db.read(|c| Ok(mapped_clones(c)))??;
+    let mut listed = Vec::new();
+    let mut unreadable = 0;
+    for (repo, clone) in &clones {
+        match linked_worktrees(clone) {
+            Ok(ls) => listed.extend(ls.into_iter().map(|l| (*repo, l))),
+            Err(_) => unreadable += 1,
+        }
+    }
+    let (added, removed) = db.write(|c| {
+        Ok(adopt_worktrees(c, &listed, now)
+            .and_then(|added| Ok((added, reconcile_worktrees(c, now)?.removed))))
+    })??;
+    let n = |v: usize| i32::try_from(v).unwrap_or(i32::MAX);
+    Ok(WorktreeScan {
+        clones: n(clones.len()),
+        found: n(listed.len()),
+        added: n(added),
+        removed: n(removed),
+        unreadable,
+    })
 }
 
 struct PrInfo {
@@ -403,6 +474,21 @@ pub fn remove_worktree_with(
 #[specta::specta]
 pub fn list_worktrees(db: State<'_, Arc<Db>>) -> Result<Vec<WorktreeInfo>, WorktreeCommandError> {
     list_worktrees_with(&db)
+}
+
+/// Finds clones and their worktrees on disk, off the main thread, so
+/// worktrees made outside the app are listed too.
+#[tauri::command]
+#[specta::specta]
+pub async fn scan_worktrees(db: State<'_, Arc<Db>>) -> Result<WorktreeScan, WorktreeCommandError> {
+    let db = Arc::clone(&db);
+    tauri::async_runtime::spawn_blocking(move || {
+        // Best effort: the clones known from before are still asked.
+        let _ = crate::commands::clones::scan_clones_with(&db, &[]);
+        scan_worktrees_with(&db, &crate::db::writers::now_iso())
+    })
+    .await
+    .map_err(|_| WorktreeCommandError::Git)?
 }
 
 /// Opens PR `pr_id`'s worktree, emitting `worktree://progress`.

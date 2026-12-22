@@ -4,7 +4,10 @@
 use std::path::PathBuf;
 
 use super::open_worktree::open_in_worktree;
-use super::reconcile::{Listed, ReconcileReport, parse_porcelain, reconcile_worktrees};
+use super::reconcile::{
+    Listed, ReconcileReport, adopt_worktrees, linked_worktrees, mapped_clones, parse_porcelain,
+    reconcile_worktrees,
+};
 use super::test_repo::{Fixture, PR_ID, sh_git};
 
 const NOW: &str = "2026-11-20T06:00:00Z";
@@ -153,5 +156,77 @@ fn w5_c2_worktrees_no_row_records_are_left_alone() {
     assert!(
         list.contains(&format!("worktree {}", own.display()).replace('\\', "/")),
         "{list}"
+    );
+}
+
+// --- W16: worktrees made outside the app are found and recorded, once ---
+
+fn adopt(f: &Fixture) -> usize {
+    let mut listed = Vec::new();
+    for (repo, clone) in mapped_clones(&f.conn).unwrap() {
+        listed.extend(
+            linked_worktrees(&clone)
+                .unwrap()
+                .into_iter()
+                .map(|l| (repo, l)),
+        );
+    }
+    adopt_worktrees(&f.conn, &listed, NOW).unwrap()
+}
+
+#[test]
+fn w16_worktrees_made_by_hand_are_recorded_once_and_the_clone_itself_never() {
+    let f = Fixture::new("adopt");
+    let add = |name: &str, args: &[&str]| {
+        let dir = f.dir.join(name);
+        let mut a = vec!["worktree", "add", "-q", dir.to_str().unwrap()];
+        a.extend(args);
+        sh_git(&f.clone, &a);
+        dir
+    };
+    add("mine", &["-b", "mine"]);
+    add("pr", &["-b", "octoloco/pr-7"]);
+    add("loose", &["--detach"]);
+    let before = f.clone_state();
+    assert_eq!(adopt(&f), 3);
+    let rows = f.rows();
+    let of = |name: &str| rows.iter().find(|r| r.1.ends_with(name)).unwrap();
+    assert_eq!(
+        (of("mine").0.as_deref(), of("mine").2.as_deref()),
+        (None, Some("mine"))
+    );
+    assert_eq!(of("pr").0.as_deref(), Some(PR_ID));
+    assert_eq!(
+        (of("loose").0.as_deref(), of("loose").2.as_deref()),
+        (None, None)
+    );
+    assert_eq!(adopt(&f), 0, "a second scan adds nothing");
+    assert_eq!(f.rows(), rows);
+    assert_eq!(f.clone_state(), before);
+}
+
+#[test]
+fn w16_a_branch_name_alone_does_not_link_a_pr_but_the_same_commit_does() {
+    let f = Fixture::new("adopt-branch");
+    let own = f.dir.join("fix");
+    sh_git(
+        &f.clone,
+        &["worktree", "add", "-q", own.to_str().unwrap(), "-b", "fix"],
+    );
+    let pr = |sha: &str| {
+        f.conn
+            .execute(
+                "UPDATE pull_request SET head_ref = 'fix', head_sha = ?1",
+                [sha],
+            )
+            .unwrap();
+        f.conn.execute("DELETE FROM worktree", []).unwrap();
+        adopt(&f);
+        f.rows()[0].0.clone()
+    };
+    assert_eq!(pr(&"0".repeat(40)), None);
+    assert_eq!(
+        pr(&sh_git(&own, &["rev-parse", "HEAD"])).as_deref(),
+        Some(PR_ID)
     );
 }

@@ -25,9 +25,12 @@ pub struct Worktree {
     pub head_sha: String,
 }
 
+/// What every branch the app makes starts with.
+pub const APP_BRANCHES: &str = "octoloco/pr-";
+
 /// The local branch a PR's worktree checks out.
 pub fn pr_branch(number: i64) -> String {
-    format!("octoloco/pr-{number}")
+    format!("{APP_BRANCHES}{number}")
 }
 
 /// The folder that holds a clone's worktrees: the clone's folder name plus

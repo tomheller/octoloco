@@ -352,3 +352,47 @@ fn launch_worktree_with_an_empty_command_errors_and_runs_nothing() {
     assert!(spawner.runs().is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// --- W16: the scan lists worktrees made outside the app and drops deleted ones ---
+
+#[test]
+fn w16_the_scan_records_outside_worktrees_as_not_removable_and_forgets_deleted_ones() {
+    let f = Fixture::new("scan");
+    let app = f.open().0.unwrap();
+    // Under the configured root, but made by hand.
+    let own = f.dir.join("worktrees").join("mine");
+    sh(
+        &f.dir.join("clone"),
+        &["worktree", "add", "-q", own.to_str().unwrap(), "-b", "mine"],
+    );
+    let got = scan_worktrees_with(&f.db, NOW).unwrap();
+    assert_eq!(
+        got,
+        WorktreeScan {
+            clones: 1,
+            found: 2,
+            added: 1,
+            removed: 0,
+            unreadable: 0
+        }
+    );
+    let list = list_worktrees_with(&f.db).unwrap();
+    let managed: Vec<_> = list.iter().map(|w| (w.path.clone(), w.managed)).collect();
+    assert_eq!(
+        managed,
+        [
+            (app.path, true),
+            (own.to_string_lossy().into_owned(), false)
+        ]
+    );
+
+    std::fs::remove_dir_all(&own).unwrap();
+    let got = scan_worktrees_with(&f.db, NOW).unwrap();
+    assert_eq!((got.found, got.added, got.removed), (1, 0, 1));
+    assert_eq!(list_worktrees_with(&f.db).unwrap().len(), 1);
+
+    std::fs::rename(f.dir.join("clone"), f.dir.join("moved")).unwrap();
+    let got = scan_worktrees_with(&f.db, NOW).unwrap();
+    assert_eq!((got.clones, got.unreadable, got.removed), (1, 1, 0));
+    assert_eq!(list_worktrees_with(&f.db).unwrap().len(), 1);
+}

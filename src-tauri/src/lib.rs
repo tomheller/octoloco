@@ -90,6 +90,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::disposition::unpin,
             commands::disposition::undo,
             commands::worktree::list_worktrees,
+            commands::worktree::scan_worktrees,
             commands::worktree::open_worktree,
             commands::worktree::cancel_open_worktree,
             commands::worktree::remove_worktree,

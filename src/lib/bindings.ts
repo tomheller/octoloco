@@ -141,6 +141,11 @@ export const commands = {
 	undo: (token: UndoToken_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<UndoToken_Serialize>("undo", { token }, options),
 	/**  Every recorded worktree that still exists. */
 	listWorktrees: (options?: InvokeOptions) => __TAURI_INVOKE<WorktreeInfo_Serialize[]>("list_worktrees", undefined, options),
+	/**
+	 *  Finds clones and their worktrees on disk, off the main thread, so
+	 *  worktrees made outside the app are listed too.
+	 */
+	scanWorktrees: (options?: InvokeOptions) => __TAURI_INVOKE<WorktreeScan>("scan_worktrees", undefined, options),
 	/**  Opens PR `pr_id`'s worktree, emitting `worktree://progress`. */
 	openWorktree: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<WorktreeInfo_Serialize>("open_worktree", { prId }, options),
 	/**  Cancels the open in flight for `pr_id` (Esc, W9); no-op when none. */
@@ -1466,6 +1471,11 @@ export type WorktreeInfo_Deserialize = {
 	created_at: string,
 	/**  The PR is merged or closed, so the worktree can be offered for cleanup (W6). */
 	pr_closed: boolean,
+	/**
+	 *  It sits in a folder Octoloco puts worktrees in, so it may be removed
+	 *  here; one the user made elsewhere is only listed (W16).
+	 */
+	managed: boolean,
 };
 
 /**  One recorded worktree as the UI shows it. */
@@ -1478,6 +1488,11 @@ export type WorktreeInfo_Serialize = {
 	created_at: string,
 	/**  The PR is merged or closed, so the worktree can be offered for cleanup (W6). */
 	pr_closed: boolean,
+	/**
+	 *  It sits in a folder Octoloco puts worktrees in, so it may be removed
+	 *  here; one the user made elsewhere is only listed (W16).
+	 */
+	managed: boolean,
 };
 
 /**  `worktree://progress`: real-time progress of one `open_worktree`. */
@@ -1497,6 +1512,20 @@ export type WorktreeProgress_Serialize = {
 	step: WorktreeStep,
 	path: string | null,
 	line: string | null,
+};
+
+/**  What a scan for worktrees found (W16). */
+export type WorktreeScan = {
+	/**  Cloned repos that were asked. */
+	clones: number,
+	/**  Worktrees on disk, recorded before or not. */
+	found: number,
+	/**  Of those, newly recorded. */
+	added: number,
+	/**  Recorded worktrees that are gone from disk. */
+	removed: number,
+	/**  Clones git could not be asked about. */
+	unreadable: number,
 };
 
 /**  Which step of opening a worktree a progress event reports. */

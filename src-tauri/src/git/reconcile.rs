@@ -10,15 +10,17 @@
 //!
 //! Nothing on disk is changed. A clone git cannot read (moved, deleted)
 //! leaves its rows untouched and is reported, so a missing disk never
-//! wipes the table. Worktrees git lists that no row records are left
-//! alone: they may be the user's own.
+//! wipes the table. Worktrees git lists that no row records are left alone
+//! here; [`adopt_worktrees`] records them when the user's Worktrees view
+//! looks for them (W16). It only ever adds rows.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::cmd::{GitError, git};
+use super::open_worktree::APP_BRANCHES;
 
 /// One entry of `git worktree list --porcelain`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -158,4 +160,80 @@ pub fn reconcile_worktrees(conn: &Connection, now: &str) -> Result<ReconcileRepo
         }
     }
     Ok(report)
+}
+
+/// A mapped clone: `(repo id, path)`.
+pub type MappedClone = (i64, PathBuf);
+
+/// Every repo with a clone, for [`linked_worktrees`].
+pub fn mapped_clones(conn: &Connection) -> Result<Vec<MappedClone>, GitError> {
+    let mut st = conn.prepare(
+        "SELECT id, local_path FROM repo WHERE local_path IS NOT NULL AND local_path <> '' ORDER BY id",
+    )?;
+    let rows = st.query_map([], |r| {
+        Ok((r.get(0)?, PathBuf::from(r.get::<_, String>(1)?)))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The live linked worktrees of one clone, without its main working tree
+/// (which git always lists first). Runs git; touches no database.
+pub fn linked_worktrees(clone: &Path) -> Result<Vec<Listed>, GitError> {
+    let text = git(clone, &["worktree", "list", "--porcelain"])?;
+    Ok(parse_porcelain(&text)
+        .into_iter()
+        .skip(1)
+        .filter(|l| !l.prunable && !l.bare)
+        .map(|l| Listed {
+            path: canon(&l.path.to_string_lossy()),
+            ..l
+        })
+        .collect())
+}
+
+/// The stored PR a worktree of `repo` belongs to: the one its
+/// `octoloco/pr-<n>` branch names, else an open PR with this branch name at
+/// this very commit. A name alone proves nothing: a fork's PR can come from a
+/// branch called like one of mine.
+fn pr_of(conn: &Connection, repo: i64, l: &Listed) -> Result<Option<String>, GitError> {
+    let Some(branch) = l.branch.as_deref() else {
+        return Ok(None);
+    };
+    let number = branch
+        .strip_prefix(APP_BRANCHES)
+        .and_then(|n| n.parse::<i64>().ok());
+    let found = match number {
+        Some(n) => conn.query_row(
+            "SELECT node_id FROM pull_request WHERE repo_id = ?1 AND number = ?2",
+            params![repo, n],
+            |r| r.get(0),
+        ),
+        None => conn.query_row(
+            "SELECT node_id FROM pull_request
+              WHERE repo_id = ?1 AND state = 'OPEN' AND head_ref = ?2
+                AND lower(head_sha) = lower(?3) ORDER BY number DESC LIMIT 1",
+            params![repo, branch, l.head],
+            |r| r.get(0),
+        ),
+    };
+    Ok(found.optional()?)
+}
+
+/// Records each listed worktree no row has yet (removed rows count as had:
+/// [`reconcile_worktrees`] revives those). Returns how many were added.
+pub fn adopt_worktrees(
+    conn: &Connection,
+    listed: &[(i64, Listed)],
+    now: &str,
+) -> Result<usize, GitError> {
+    let mut added = 0;
+    for (repo, l) in listed {
+        let pr = pr_of(conn, *repo, l)?;
+        added += conn.execute(
+            "INSERT INTO worktree (repo_id, pr_id, path, branch, head_sha, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(path) DO NOTHING",
+            params![repo, pr, l.path.to_string_lossy(), l.branch, l.head, now],
+        )?;
+    }
+    Ok(added)
 }
