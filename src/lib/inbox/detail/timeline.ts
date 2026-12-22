@@ -1,6 +1,7 @@
 // Activity timeline entries (U9 part 2; #117). Pure: merges a PR's stored
 // events and submitted reviews into one list, oldest first.
 import type { Event, Review } from "../../bindings";
+import { formatAge } from "../rowMeta";
 
 export interface TimelineEntry {
   /** `event:<id>` or `review:<id>`; unique within one PR. */
@@ -37,4 +38,34 @@ export function timelineEntries(events: readonly Event[] | null | undefined, rev
   }
   out.sort((a, b) => a.t - b.t || a.i - b.i);
   return out.map(({ t: _t, i: _i, ...e }) => e);
+}
+
+/** The icon (shell/Icon.svelte) and tone for an entry's label. */
+export function entryMark(label: string): { icon: string; tone: "ok" | "attn" | "neutral" } {
+  const marks: Record<string, [string, "ok" | "attn" | "neutral"]> = {
+    "commit pushed": ["commit", "neutral"],
+    "force pushed": ["sync", "attn"],
+    "review requested": ["eye", "neutral"],
+    "ready for review": ["eye", "neutral"],
+    merged: ["merged", "ok"],
+    closed: ["closed", "neutral"],
+    reopened: ["open", "neutral"],
+    "reviewed: approved": ["check", "ok"],
+    "reviewed: changes requested": ["changes", "attn"],
+    "reviewed: commented": ["reply", "neutral"],
+  };
+  const [icon, tone] = marks[label] ?? ["dash", "neutral"];
+  return { icon, tone };
+}
+
+/** "3h ago" for an ISO time; "just now" under a minute, "" if unparsable. */
+export function timeAgo(iso: string, nowMs: number): string {
+  const age = formatAge(iso, nowMs);
+  return age === "" ? "" : age === "now" ? "just now" : `${age} ago`;
+}
+
+/** The full local date and time, for the tooltip. */
+export function fullTime(iso: string): string {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? new Date(t).toLocaleString() : iso;
 }

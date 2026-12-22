@@ -387,7 +387,7 @@
             />
           </div>
           <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" hidden={tab !== "activity"}>
-            <ActivityTimeline events={detail.events} reviews={detail.reviews} />
+            <ActivityTimeline events={detail.events} reviews={detail.reviews} newEvents={row.new_events_since_viewed} />
           </div>
           <div role="tabpanel" id="panel-threads" aria-labelledby="tab-threads" hidden={tab !== "threads"}>
             <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />

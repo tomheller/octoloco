@@ -67,7 +67,25 @@ api.getPrDetailImpl = async (id: string) => ({ ok: prDetail({
     body: "Adds the usage page under Settings > Billing.\n\n- Monthly usage chart with a per-project breakdown\n- CSV export of the current period\n- Empty state for accounts without usage yet",
     participants: [],
   }),
-  reviews: [{ id: "r1", author_login: "marcus-b", state: "COMMENTED", commit_sha: null, submitted_at: when(8) }],
+  reviews: [
+    { id: "r1", author_login: "marcus-b", state: "COMMENTED", commit_sha: null, submitted_at: when(26) },
+    { id: "r2", author_login: "jlindqvist", state: "CHANGES_REQUESTED", commit_sha: null, submitted_at: when(8) },
+  ],
+  events: (([["COMMIT_PUSHED", "priya-r", 30], ["COMMIT_PUSHED", "priya-r", 29], ["REVIEW_REQUESTED", "priya-r", 28], ["FORCE_PUSHED", "priya-r", 7], ["COMMIT_PUSHED", "renovate[bot]", 5], ["COMMIT_PUSHED", "priya-r", 3]]) as [string, string, number][])
+    .map(([kind, who, h], i) => ({ id: "e" + i, kind, actor_login: who, actor_is_bot: who.includes("[bot]"), occurred_at: ago(h), head_sha: String(i + 1).repeat(40).slice(0, 40), payload: null })),
+  threads: [
+    { id: "t1", path: "src/lib/billing/usage.ts", line: 48, is_resolved: false, is_outdated: false, comments: [
+      { id: "c1", author_login: "jlindqvist", body: "This sums the whole period on every render. Can we memoise it per project?\n\nFor the larger accounts that is a few thousand rows.", url: null, created_at: ago(8) },
+      { id: "c2", author_login: "priya-r", body: "Good catch. I moved it into a derived store, keyed by project id.", url: null, created_at: ago(4) },
+    ] },
+    { id: "t2", path: "src/routes/billing/Usage.svelte", line: 112, is_resolved: false, is_outdated: true, comments: [
+      { id: "c3", author_login: "marcus-b", body: "Empty state is missing when the account has no usage yet.", url: null, created_at: ago(26) },
+    ] },
+    { id: "t3", path: "src/lib/billing/csv.ts", line: 9, is_resolved: true, is_outdated: false, comments: [
+      { id: "c4", author_login: "marcus-b", body: "Escape the quotes here, or a project name with a comma breaks the file.", url: null, created_at: ago(27) },
+      { id: "c5", author_login: "priya-r", body: "Done in 3f2a1c9.", url: null, created_at: ago(25) },
+    ] },
+  ],
   check_runs: [
     { id: "c1", head_sha: "c".repeat(40), name: "build", status: "COMPLETED", conclusion: "SUCCESS", is_required: true, details_url: null, completed_at: when(3) },
     { id: "c2", head_sha: "c".repeat(40), name: "test (unit)", status: "COMPLETED", conclusion: "SUCCESS", is_required: true, details_url: null, completed_at: when(3) },

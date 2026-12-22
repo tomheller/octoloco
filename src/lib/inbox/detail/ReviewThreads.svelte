@@ -5,6 +5,10 @@
   // button, not a link, so the app window never navigates.
   import type { Thread } from "../../bindings";
   import { openExternal, type OpenUrl } from "../../opener";
+  import Avatar from "../../ui/Avatar.svelte";
+  import { actorFromLogin } from "../../ui/avatar";
+  import { fullTime, timeAgo } from "./timeline";
+  import Icon from "../../shell/Icon.svelte";
   import DetailSection from "./DetailSection.svelte";
   import { threadPlace, threadUrl } from "./reviewers";
 
@@ -12,7 +16,13 @@
     threads = [],
     prUrl = null,
     open = openExternal,
-  }: { threads?: readonly Thread[]; prUrl?: string | null; open?: OpenUrl } = $props();
+    now = Date.now(),
+  }: { threads?: readonly Thread[]; prUrl?: string | null; open?: OpenUrl; now?: number } = $props();
+
+  // Sync stores at most this many characters of a comment (db/detail.rs).
+  const PREVIEW = 280;
+  const cut = (body: string) => [...body].length >= PREVIEW;
+  const tidy = (body: string) => body.trim().replace(/\n{3,}/g, "\n\n");
 
   const unresolved = $derived(threads.filter((t) => !t.is_resolved).length);
 
@@ -32,17 +42,19 @@
   }
 </script>
 
-<DetailSection id="threads" title="Review threads">
+<DetailSection id="threads" title="Review threads" hideTitle>
   {#if threads.length}
-    <p class="tally" data-testid="detail-threads-tally">
-      {unresolved} unresolved, {threads.length - unresolved} resolved
-    </p>
-    {#if unresolved > 0}
-      <div class="nav">
-        <button type="button" class="open" data-testid="thread-prev" onclick={() => jump(-1)}>Previous unresolved</button>
-        <button type="button" class="open" data-testid="thread-next" onclick={() => jump(1)}>Next unresolved</button>
-      </div>
-    {/if}
+    <div class="bar">
+      <p class="tally" data-testid="detail-threads-tally">
+        {unresolved} unresolved, {threads.length - unresolved} resolved
+      </p>
+      {#if unresolved > 0}
+        <div class="nav">
+          <button type="button" class="step" data-testid="thread-prev" onclick={() => jump(-1)}>Previous unresolved</button>
+          <button type="button" class="step" data-testid="thread-next" onclick={() => jump(1)}>Next unresolved</button>
+        </div>
+      {/if}
+    </div>
     <ul class="threads" data-testid="detail-threads" bind:this={list}>
       {#each threads as thread (thread.id)}
         {@const url = threadUrl(thread, prUrl)}
@@ -52,40 +64,52 @@
           data-id={thread.id}
           data-resolved={thread.is_resolved ? "true" : "false"}
         >
-          <div class="top">
-            <span class="place mono">{threadPlace(thread)}</span>
-            <span
-              class="state"
-              class:resolved={thread.is_resolved}
-              data-testid="thread-state"
-            >{thread.is_resolved ? "Resolved" : "Unresolved"}</span>
-            {#if thread.is_outdated}<span class="outdated" data-testid="thread-outdated">Outdated</span>{/if}
-            {#if url}
-              <button
-                type="button"
-                class="open"
-                data-testid="thread-open"
-                data-url={url}
-                title={url}
-                onclick={(e) => {
-                  e.preventDefault();
-                  void open(url);
-                }}
-              >Open in browser</button>
+          <!-- A resolved thread starts folded: it is history, not work. -->
+          <details open={!thread.is_resolved}>
+            <summary>
+              <span class="chev" aria-hidden="true"><Icon name="chevron" size={14} /></span>
+              <span class="place mono" title={threadPlace(thread)}>{threadPlace(thread)}</span>
+              <span
+                class="state"
+                class:resolved={thread.is_resolved}
+                data-testid="thread-state"
+              >{thread.is_resolved ? "Resolved" : "Unresolved"}</span>
+              {#if thread.is_outdated}<span class="outdated" data-testid="thread-outdated">Outdated</span>{/if}
+              {#if url}
+                <button
+                  type="button"
+                  class="open"
+                  data-testid="thread-open"
+                  data-url={url}
+                  title={url}
+                  aria-label="Open in browser"
+                  onclick={(e) => {
+                    e.preventDefault();
+                    void open(url);
+                  }}
+                ><Icon name="open" size={14} /></button>
+              {/if}
+            </summary>
+            {#if thread.comments.length}
+              <ol class="comments">
+                {#each thread.comments as c (c.id)}
+                  <li class="comment" data-testid="thread-comment" data-id={c.id}>
+                    <Avatar actor={actorFromLogin(c.author_login)} size={24} />
+                    <div class="said">
+                      <div class="by">
+                        <span class="who">{c.author_login ?? "unknown"}</span>
+                        <time datetime={c.created_at} title={fullTime(c.created_at)}>{timeAgo(c.created_at, now)}</time>
+                      </div>
+                      <p class="body">{tidy(c.body ?? "")}{cut(c.body ?? "") ? "…" : ""}</p>
+                      {#if cut(c.body ?? "") && url}<p class="more">Shortened here. Open in browser to read it all.</p>{/if}
+                    </div>
+                  </li>
+                {/each}
+              </ol>
+            {:else}
+              <p class="none pad">No comments stored.</p>
             {/if}
-          </div>
-          {#if thread.comments.length}
-            <ol class="comments">
-              {#each thread.comments as c (c.id)}
-                <li class="comment" data-testid="thread-comment" data-id={c.id}>
-                  <span class="who">{c.author_login ?? "unknown"}</span>
-                  <p class="body">{c.body ?? ""}</p>
-                </li>
-              {/each}
-            </ol>
-          {:else}
-            <p class="none">No comments stored.</p>
-          {/if}
+          </details>
         </li>
       {/each}
     </ul>
@@ -95,73 +119,36 @@
 </DetailSection>
 
 <style>
-  .tally {
-    margin: 0 0 var(--s-3);
-    font: var(--t-body);
-    color: var(--muted);
-  }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin: 0 0 var(--s-3); }
+  .tally { margin: 0; font: var(--t-body); color: var(--muted); }
+  .nav { display: flex; gap: var(--s-2); }
+  .step { padding: var(--s-1) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); background: transparent; color: var(--text-2); font: var(--t-chip); cursor: pointer; }
+  .step:hover { background: var(--hover); }
   .threads,
-  .comments {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .thread {
-    padding: var(--s-3) 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-2);
-    margin-bottom: var(--s-2);
-  }
-  .mono {
-    font: var(--t-mono);
-    overflow-wrap: anywhere;
-  }
+  .comments { margin: 0; padding: 0; list-style: none; }
+  .threads { display: flex; flex-direction: column; gap: var(--s-3); }
+  .thread { border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; }
+  .thread:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  summary { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); background: var(--hover); cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  .chev { display: inline-flex; color: var(--muted); }
+  details[open] .chev { transform: rotate(90deg); }
+  /* A long path loses its start, never the file name and line. */
+  .place { min-width: 0; margin-right: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; unicode-bidi: plaintext; }
+  .mono { font: var(--t-mono); }
   .state,
-  .outdated {
-    padding: 0 var(--s-2);
-    border-radius: var(--r-pill);
-    font: var(--t-chip);
-    background: var(--attn-bg);
-  }
-  .state.resolved {
-    background: var(--done-bg);
-  }
-  .outdated {
-    background: var(--neutral-bg);
-  }
-  .open {
-    margin-left: auto;
-    padding: 0;
-    border: 0;
-    background: none;
-    font: var(--t-chip);
-    color: var(--primary);
-    cursor: pointer;
-  }
-  .open:hover {
-    text-decoration: underline;
-  }
-  .comment {
-    padding: var(--s-1) 0;
-    font: var(--t-body);
-  }
-  .who {
-    color: var(--text-2);
-  }
-  .body {
-    margin: 0;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .none {
-    margin: 0;
-    color: var(--muted);
-    font: var(--t-body);
-  }
-  .nav { display: flex; gap: var(--s-2); margin: 0 0 var(--s-2); }
+  .outdated { flex: none; padding: 1px var(--s-2); border-radius: var(--r-pill); font: var(--t-chip); background: var(--attn-bg); color: var(--attn-fg); }
+  .state.resolved { background: var(--done-bg); color: var(--done-fg); }
+  .outdated { background: var(--neutral-bg); color: var(--neutral-fg); }
+  .open { flex: none; display: inline-flex; padding: var(--s-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
+  .open:hover { color: var(--primary); }
+  .comment { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--s-3); padding: var(--s-3); font: var(--t-body); }
+  .comment + .comment { border-top: 1px solid var(--border); }
+  .by { display: flex; align-items: baseline; gap: var(--s-2); }
+  .who { font-weight: 600; }
+  time { font: var(--t-mono); font-size: 11.5px; color: var(--muted); }
+  .body { margin: var(--s-1) 0 0; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .more { margin: var(--s-1) 0 0; font: var(--t-chip); color: var(--muted); }
+  .none { margin: 0; color: var(--muted); font: var(--t-body); }
+  .pad { padding: var(--s-3); }
 </style>

@@ -4,11 +4,11 @@
   // changed) wraps its body in this so they share heading and spacing.
   import type { Snippet } from "svelte";
 
-  let { id, title, compact = false, children }: { id: string; title: string; compact?: boolean; children: Snippet } = $props();
+  let { id, title, compact = false, hideTitle = false, children }: { id: string; title: string; compact?: boolean; hideTitle?: boolean; children: Snippet } = $props();
 </script>
 
 <section class="section" class:compact data-testid={`detail-section-${id}`} aria-labelledby={`detail-h-${id}`}>
-  <h3 id={`detail-h-${id}`}>{title}</h3>
+  <h3 id={`detail-h-${id}`} class:hidden={hideTitle}>{title}</h3>
   <div class="sbody">{@render children()}</div>
 </section>
 
@@ -23,6 +23,8 @@
     font-weight: 500;
     color: var(--muted);
   }
+  /* The tab already names it; kept for screen readers. */
+  .hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .compact { margin-bottom: var(--s-5); }
   .compact h3 { margin-bottom: var(--s-2); }
 </style>
