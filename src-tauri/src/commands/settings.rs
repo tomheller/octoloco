@@ -17,6 +17,7 @@ pub struct SettingsView {
     pub sweep_interval_s: u32,
     pub worktree_root: String,
     pub muted_bots: Vec<String>,
+    pub ignored_checks: Vec<String>,
     pub editor: String,
     pub terminal: String,
 }
@@ -30,6 +31,7 @@ impl Default for SettingsView {
             sweep_interval_s: d3.sweep_interval_s,
             worktree_root: d3.worktree_root,
             muted_bots: d3.muted_bots,
+            ignored_checks: d3.ignored_checks,
             editor: String::new(),
             terminal: String::new(),
         }
@@ -90,6 +92,7 @@ pub fn get_settings_with(db: &Db) -> Result<SettingsView, SettingsError> {
             sweep_interval_s: d3.sweep_interval_s,
             worktree_root: d3.worktree_root,
             muted_bots: d3.muted_bots,
+            ignored_checks: d3.ignored_checks,
             editor: load_command(connection, "editor")?,
             terminal: load_command(connection, "terminal")?,
         })
@@ -112,6 +115,7 @@ pub fn set_settings_with(db: &Db, settings: &SettingsView) -> Result<(), Setting
                 sweep_interval_s: settings.sweep_interval_s,
                 worktree_root: settings.worktree_root.clone(),
                 muted_bots: settings.muted_bots.clone(),
+                ignored_checks: settings.ignored_checks.clone(),
             },
         )?;
         save_command(connection, "editor", &settings.editor)?;

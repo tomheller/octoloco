@@ -65,6 +65,7 @@ export const SETTINGS_DEFAULT: SettingsView = {
   sweep_interval_s: 600,
   worktree_root: "~/code",
   muted_bots: ["dependabot[bot]"],
+  ignored_checks: [],
   editor: "code",
   terminal: "alacritty",
 };

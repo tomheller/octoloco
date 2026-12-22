@@ -87,6 +87,7 @@ describe("U17 settings screen", () => {
       sweep_interval_s: 3600,
       worktree_root: "/w",
       muted_bots: ["a[bot]", "b[bot]"],
+      ignored_checks: [],
       editor: "vim",
       terminal: "kitty",
     });

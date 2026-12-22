@@ -12,6 +12,7 @@ use rusqlite::params;
 
 use crate::db::discovery::{DiscoveryBatch, LabelRow, ParticipantRow, PrRow, RepoRow, UserRole};
 use crate::db::{Db, DbError};
+use crate::gh::checks;
 use crate::gh::client::GhClient;
 use crate::gh::discovery::{
     DiscoveredPr, MAX_PAGES, OrgDiscovery, PrState, Reviewer, SEARCH_QUERY, SearchKind, cursor_ok,
@@ -305,6 +306,37 @@ pub fn to_batch(d: &OrgDiscovery) -> Result<DiscoveryBatch, OrgSyncError> {
     Ok(batch)
 }
 
+/// S25: for PRs GitHub reports as red, the CI state is worked out again from
+/// the checks the user has not ignored. A failed lookup keeps GitHub's answer:
+/// it never fails the PR sync.
+async fn leave_out_ignored_checks<C: GhClient>(
+    c: &C,
+    db: &Db,
+    batch: &mut DiscoveryBatch,
+) -> Result<(), DbError> {
+    let ignored = db.read(|conn| Ok(crate::settings::load(conn)?.ignored_checks))?;
+    if ignored.is_empty() {
+        return Ok(());
+    }
+    let mut red: Vec<&mut PrRow> = batch
+        .prs
+        .iter_mut()
+        .filter(|p| matches!(p.ci_state.as_deref(), Some("FAILURE" | "ERROR")))
+        .collect();
+    for chunk in red.chunks_mut(checks::BATCH) {
+        let ids: Vec<&str> = chunk.iter().map(|p| p.node_id.as_str()).collect();
+        let Ok(states) = checks::states_without(c, &ids, &ignored).await else {
+            break;
+        };
+        for (pr, state) in chunk.iter_mut().zip(states) {
+            if let Some(s) = state {
+                pr.ci_state = Some(s.to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Syncs one org: runs its three searches (involves, review-requested,
 /// author; each paginated) via `discover_org`, merges them with `to_batch`,
 /// and writes the batch with `Db::upsert_discovery` in one transaction.
@@ -328,7 +360,8 @@ pub async fn sync_org<C: GhClient>(
     trace::entered(org);
     let ignored = ignored_repos(db, org.id)?;
     let found = discover_ignoring(c, &org.login, &ignored).await?;
-    let batch = to_batch(&found)?;
+    let mut batch = to_batch(&found)?;
+    leave_out_ignored_checks(c, db, &mut batch).await?;
     // CI and merge state change without the PR's `updatedAt`, so the detail
     // pass would not revisit it: recompute here, with the new values.
     db.upsert_discovery_then(org.id, &batch, crate::inbox::recompute_hook)?;
@@ -366,3 +399,7 @@ pub(crate) mod trace {
         ENTERED.with(|e| std::mem::take(&mut *e.borrow_mut()))
     }
 }
+
+#[cfg(test)]
+#[path = "ignored_checks_tests.rs"]
+mod ignored_checks_tests;

@@ -14,6 +14,8 @@ pub struct Settings {
     pub sweep_interval_s: u32,
     pub worktree_root: String,
     pub muted_bots: Vec<String>,
+    /// S25: check names (`*` allowed) that never make a PR's CI red.
+    pub ignored_checks: Vec<String>,
 }
 
 impl Default for Settings {
@@ -24,6 +26,7 @@ impl Default for Settings {
             sweep_interval_s: 600,
             worktree_root: "~/code".to_string(),
             muted_bots: Vec::new(),
+            ignored_checks: Vec::new(),
         }
     }
 }
@@ -83,6 +86,7 @@ pub fn load(conn: &Connection) -> DbResult<Settings> {
         sweep_interval_s: get_json(conn, "sweep_interval_s")?.unwrap_or(d.sweep_interval_s),
         worktree_root: get_json(conn, "worktree_root")?.unwrap_or(d.worktree_root),
         muted_bots: load_muted_bots(conn)?.unwrap_or(d.muted_bots),
+        ignored_checks: get_json(conn, "ignored_checks")?.unwrap_or(d.ignored_checks),
     })
 }
 
@@ -93,7 +97,14 @@ pub fn save(conn: &Connection, s: &Settings) -> DbResult<()> {
     set_json(conn, "sweep_interval_s", &s.sweep_interval_s)?;
     set_json(conn, "worktree_root", &s.worktree_root)?;
     let bots: Vec<String> = s.muted_bots.iter().filter_map(|b| clean_bot(b)).collect();
-    set_json(conn, "muted_bots", &bots)
+    set_json(conn, "muted_bots", &bots)?;
+    let checks: Vec<&str> = s
+        .ignored_checks
+        .iter()
+        .map(|c| c.trim())
+        .filter(|c| !c.is_empty())
+        .collect();
+    set_json(conn, "ignored_checks", &checks)
 }
 
 #[cfg(test)]
@@ -121,6 +132,7 @@ mod tests {
             sweep_interval_s: 1800,
             worktree_root: "/w".into(),
             muted_bots: vec!["ci-bot".into()],
+            ignored_checks: vec!["Owners / *".into()],
         };
         save(&conn, &s).unwrap();
         save(&conn, &s).unwrap();

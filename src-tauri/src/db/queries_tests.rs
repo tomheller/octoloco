@@ -443,6 +443,7 @@ fn d6_settings_save_and_load() {
         sweep_interval_s: 1800,
         worktree_root: "/tmp/wt".into(),
         muted_bots: vec!["renovate[bot]".into()],
+        ignored_checks: Vec::new(),
     };
     save(&c, &s).unwrap();
     assert_eq!(load(&c).unwrap(), s);

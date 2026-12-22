@@ -1056,6 +1056,7 @@ export type SettingsView = {
 	sweep_interval_s: number,
 	worktree_root: string,
 	muted_bots: string[],
+	ignored_checks: string[],
 	editor: string,
 	terminal: string,
 };

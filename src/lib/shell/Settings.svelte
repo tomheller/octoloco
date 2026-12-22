@@ -68,6 +68,7 @@
   const sweepChoices = $derived(choices(SWEEP_PRESETS, sweepInterval));
   let worktreeRoot = $state("");
   let mutedBots = $state("");
+  let ignoredChecks = $state("");
   let editor = $state("");
   let terminal = $state("");
   // What the database holds: the Test button runs the saved command, so it is
@@ -147,6 +148,7 @@
     sweepInterval = String(s.sweep_interval_s);
     worktreeRoot = s.worktree_root;
     mutedBots = s.muted_bots.join("\n");
+    ignoredChecks = s.ignored_checks.join("\n");
     editor = s.editor;
     terminal = s.terminal;
     savedEditor = s.editor;
@@ -227,6 +229,11 @@
         .split(/[\n,]/)
         .map((b) => b.trim())
         .filter((b) => b !== ""),
+      // Check names may hold commas (matrix jobs), so only lines separate them.
+      ignored_checks: ignoredChecks
+        .split("\n")
+        .map((c) => c.trim())
+        .filter((c) => c !== ""),
       editor,
       terminal,
     };
@@ -329,6 +336,10 @@
         <div class="srow stack">
           <div class="lab"><label for="s-bots" class="name">Muted bots (one per line)</label><p class="help">Activity from these accounts never brings a pull request back.</p></div>
           <div class="ctl wide"><textarea id="s-bots" class="txt mono" rows="3" bind:value={mutedBots} disabled={!loaded}></textarea></div>
+        </div>
+        <div class="srow stack">
+          <div class="lab"><label for="s-checks" class="name">Checks that don't count as CI failing (one per line)</label><p class="help">For checks that stay red until someone reviews, such as an owners check. Use the job name or "workflow / job"; * matches anything. Applies from the next sync.</p></div>
+          <div class="ctl wide"><textarea id="s-checks" class="txt mono" rows="3" bind:value={ignoredChecks} disabled={!loaded}></textarea></div>
         </div>
         <div class="srow stack">
           <div class="lab"><label for="s-editor" class="name">Editor</label><p class="help">Opens a worktree. The path is added as the last argument.</p></div>

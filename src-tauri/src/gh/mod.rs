@@ -5,6 +5,7 @@ pub mod allowlist;
 pub mod check;
 #[cfg(test)]
 mod check_tests;
+pub mod checks;
 pub mod client;
 #[cfg(test)]
 mod client_tests;
