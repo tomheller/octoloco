@@ -71,6 +71,8 @@ pub fn fetch_tips(clone: &Path, number: i64, base: &str) -> Result<Tips, GitErro
             "fetch",
             "--no-tags",
             "--no-recurse-submodules",
+            // Leaves the clone's own origin/* alone.
+            "--refmap=",
             "origin",
             &head,
             &base,
@@ -99,6 +101,8 @@ pub fn have_commit(clone: &Path, sha: &str) -> bool {
                 "fetch",
                 "--no-tags",
                 "--no-recurse-submodules",
+                // Leaves the clone's own origin/* alone.
+                "--refmap=",
                 "origin",
                 sha,
             ],
@@ -110,6 +114,31 @@ pub fn have_commit(clone: &Path, sha: &str) -> bool {
 /// Where `head` branched off `base`.
 pub fn merge_base(clone: &Path, base: &str, head: &str) -> Result<String, GitError> {
     Ok(git(clone, &["merge-base", base, head])?.trim().to_string())
+}
+
+/// The base branch just before a merge commit brought `head` into it. `None`
+/// when none did: not merged, or merged without a merge commit.
+pub fn base_before_merge(clone: &Path, base: &str, head: &str) -> Option<String> {
+    let range = format!("{head}..{base}");
+    let merges = git(
+        clone,
+        &[
+            "rev-list",
+            "--ancestry-path",
+            "--merges",
+            "--topo-order",
+            "--reverse",
+            &range,
+        ],
+    )
+    .ok()?;
+    // A branch started from `head` may have merges of its own first; their
+    // first parent has `head` already.
+    merges.lines().take(20).find_map(|m| {
+        let before = commit(clone, &format!("{m}^1"))?;
+        let from = merge_base(clone, &before, head).ok()?;
+        (from != head).then_some(before)
+    })
 }
 
 /// One changed file. A side that does not exist has no blob.

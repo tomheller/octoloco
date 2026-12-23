@@ -19,7 +19,7 @@ const NAMES: Record<string, string> = {
   rakefile: "ruby", gemfile: "ruby", containerfile: "dockerfile", ex: "elixir", exs: "elixir", proto: "protobuf",
 };
 /** Past this, colouring would hold up the window. */
-export const MAX_HIGHLIGHT = 400_000;
+export const MAX_HIGHLIGHT = 250_000;
 
 export function languageOf(path: string): string | null {
   const name = (path.split("/").pop() ?? "").toLowerCase();

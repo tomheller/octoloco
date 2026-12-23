@@ -979,7 +979,10 @@ export type ReviewData_Deserialize = {
 	mark?: ReviewMark | null,
 	/**  GitHub could not be reached: this is what was fetched before. */
 	offline: boolean,
-	/**  The base branch already has every commit of the PR. */
+	/**
+	 *  The base branch already has every commit of the PR, and no merge
+	 *  commit says from where.
+	 */
 	merged: boolean,
 };
 
@@ -992,7 +995,10 @@ export type ReviewData_Serialize = {
 	mark: ReviewMark | null,
 	/**  GitHub could not be reached: this is what was fetched before. */
 	offline: boolean,
-	/**  The base branch already has every commit of the PR. */
+	/**
+	 *  The base branch already has every commit of the PR, and no merge
+	 *  commit says from where.
+	 */
 	merged: boolean,
 };
 

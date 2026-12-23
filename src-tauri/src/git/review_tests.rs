@@ -57,6 +57,7 @@ fn lists_every_kind_of_change_and_leaves_the_clone_alone() {
         sh_git(&f.clone, &["config", k, v]);
     }
     let before = f.clone_state();
+    let tracked = sh_git(&f.clone, &["rev-parse", "origin/main"]);
     let t = fetch_tips(&f.clone, PR_NUMBER, "main").unwrap();
     let base = merge_base(&f.clone, &t.base, &t.head).unwrap();
     let files = changed_files(&f.clone, &base, &t.head).unwrap();
@@ -74,6 +75,7 @@ fn lists_every_kind_of_change_and_leaves_the_clone_alone() {
     let pic = file(&files, "a/pic.png");
     assert!(pic.binary && pic.old_blob.is_none());
     assert_eq!(f.clone_state(), before);
+    assert_eq!(sh_git(&f.clone, &["rev-parse", "origin/main"]), tracked);
     assert_eq!(sh_git(&f.clone, &["branch", "--list"]), "* main");
 }
 

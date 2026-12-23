@@ -63,6 +63,17 @@ describe("review view", () => {
     expect(at()).toBe("b.ts");
   });
 
+  it("does not skip a file that is still being read", async () => {
+    let answer = () => {};
+    const ready = api.reviewFileImpl;
+    api.reviewFileImpl = async (...a) => (await new Promise<void>((r) => (answer = r)), ready(...a));
+    await open(review({ files: [F("a.ts"), F("b.ts")] }));
+    await press("n");
+    expect(at()).toBe("a.ts");
+    answer();
+    await screen.findByTestId("text-diff");
+  });
+
   it("v marks a file viewed in its version and goes to the next one left", async () => {
     await open(review({ files: [F("a.ts"), F("b.ts", { viewed: true }), F("c.ts"), F("gone.ts", { new_blob: null })] }));
     await press("v");
@@ -156,6 +167,15 @@ describe("review view", () => {
     await fireEvent.click(button);
     await screen.findByTestId("review-progress");
     expect(api.cloneRepoCalls).toEqual([3]);
+  });
+
+  it("lets a clone go on when closed", async () => {
+    api.openReviewImpl = async () => ({ error: "NotCloned" });
+    api.cloneRepoImpl = () => new Promise(() => {});
+    render(ReviewView, { api, pr, onclose: vi.fn() });
+    await fireEvent.click(await screen.findByTestId("review-clone"));
+    cleanup();
+    expect(api.cancelCloneRepoCalls).toEqual([]);
   });
 
   it("explains a failure and tries again", async () => {

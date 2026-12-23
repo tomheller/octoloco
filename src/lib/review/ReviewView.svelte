@@ -141,6 +141,8 @@
     if (f && (i >= 0 || delta === 1)) go(f, end);
   }
   function stepChange(delta: 1 | -1) {
+    // A file still being read has changes to come; do not skip it.
+    if (want && !current) return;
     if (!text?.step(delta)) stepFile(delta, delta === -1);
   }
 
@@ -216,7 +218,7 @@
       alive = false;
       document.removeEventListener("focusin", keepIn);
       release();
-      if (cloning) void api.cancelCloneRepo(pr.repo_id);
+      // A running clone goes on: closing is not cancelling.
     };
   });
   // The tree follows the keys.

@@ -45,6 +45,12 @@ describe("word marks", () => {
   it("says nothing about unrelated lines", () => {
     expect(wordDiff("import x from 'y'", "}")).toBeNull();
   });
+  it("never cuts an emoji in half", () => {
+    // 😀 and 😁 share their first code unit; 😀 and 🨀 their second.
+    expect(wordDiff("say 😀 now", "say 😁 now")).toEqual({ old: [4, 6], new: [4, 6] });
+    expect(wordDiff("say 😀 now", "say \u{1FA00} now")).toEqual({ old: [4, 6], new: [4, 6] });
+    expect(wordDiff("ok 😀", "ok 😀😀")).toEqual({ old: [5, 5], new: [5, 7] });
+  });
   it("marks across spans and entities", () => {
     expect(markRange('a&lt;<span class="k">bc</span>d', 1, 3)).toBe('a<mark>&lt;</mark><span class="k"><mark>b</mark>c</span>d');
     expect(markRange("abc", 1, 1)).toBe("abc");

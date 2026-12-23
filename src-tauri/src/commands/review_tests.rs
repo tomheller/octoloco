@@ -150,6 +150,24 @@ fn a_merged_pr_and_a_missing_clone_are_told_apart() {
     sh_git(&seed, &["push", "-q", "origin", "HEAD:main"]);
     let d = t.open();
     assert!(d.merged && d.files.is_empty());
+
+    // With a merge commit, and work on top, its changes are still there.
+    sh_git(&seed, &["checkout", "-q", "-B", "main", "HEAD~1"]);
+    sh_git(&seed, &["commit", "-q", "--allow-empty", "-m", "before"]);
+    sh_git(
+        &seed,
+        &["merge", "-q", "--no-ff", "-m", "merge", &t.f.pr_head],
+    );
+    sh_git(&seed, &["commit", "-q", "--allow-empty", "-m", "after"]);
+    sh_git(&seed, &["push", "-q", "-f", "origin", "main"]);
+    t.db.write(|c| {
+        c.execute("DELETE FROM pr_review", [])?;
+        Ok(())
+    })
+    .unwrap();
+    let d = t.open();
+    assert!(!d.merged);
+    assert_eq!(d.files[0].path, "pr7.txt");
     t.db.write(|c| {
         c.execute("UPDATE repo SET local_path = '/nowhere/at/all'", [])?;
         Ok(())

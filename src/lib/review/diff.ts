@@ -65,8 +65,11 @@ export function wordDiff(a: string, b: string): { old: [number, number]; new: [n
   const max = Math.min(a.length, b.length);
   let start = 0;
   while (start < max && a[start] === b[start]) start++;
+  // Never cut an emoji (two code units) in half.
+  if (start > 0 && /[\uD800-\uDBFF]/.test(a[start - 1])) start--;
   let end = 0;
   while (end < max - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  if (end > 0 && /[\uDC00-\uDFFF]/.test(a[a.length - end])) end--;
   const shared = a.slice(0, start).trim().length + a.slice(a.length - end).trim().length;
   if (a === b || shared * 3 < Math.min(a.trim().length, b.trim().length)) return null;
   return { old: [start, a.length - end], new: [start, b.length - end] };

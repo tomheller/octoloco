@@ -99,7 +99,8 @@ pub struct ReviewData {
     pub mark: Option<ReviewMark>,
     /// GitHub could not be reached: this is what was fetched before.
     pub offline: bool,
-    /// The base branch already has every commit of the PR.
+    /// The base branch already has every commit of the PR, and no merge
+    /// commit says from where.
     pub merged: bool,
 }
 
@@ -251,8 +252,15 @@ fn tips(db: &Db, pr_id: &str, pr: &Pr) -> Result<(Tips, bool), ReviewError> {
 pub fn open_review_with(db: &Db, pr_id: &str) -> Result<ReviewData, ReviewError> {
     let pr = load(db, pr_id)?;
     let (tips, offline) = tips(db, pr_id, &pr)?;
-    let from =
-        git::merge_base(&pr.clone, &tips.base, &tips.head).map_err(|_| ReviewError::NoBase)?;
+    let mut base = tips.base;
+    let mut from =
+        git::merge_base(&pr.clone, &base, &tips.head).map_err(|_| ReviewError::NoBase)?;
+    if from == tips.head
+        && let Some(before) = git::base_before_merge(&pr.clone, &base, &tips.head)
+    {
+        from = git::merge_base(&pr.clone, &before, &tips.head)?;
+        base = before;
+    }
     let (viewed, mark, github) = db.read(|c| {
         Ok((
             store::viewed_files(c, pr_id)?.into_iter().collect(),
@@ -268,7 +276,7 @@ pub fn open_review_with(db: &Db, pr_id: &str) -> Result<ReviewData, ReviewError>
     };
     let since = last.map(|(r, on_github)| {
         let changed = git::have_commit(&pr.clone, &r.head)
-            .then(|| git::changed_since(&pr.clone, &tips.base, &r.head, &tips.head).ok())
+            .then(|| git::changed_since(&pr.clone, &base, &r.head, &tips.head).ok())
             .flatten();
         SinceReview {
             at: r.at,
