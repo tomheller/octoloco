@@ -2,10 +2,11 @@
 //! changed since their detail was last stored, in bounded batches.
 //!
 //! * Selection (S2): a stored PR is fetched when it has no recorded detail
-//!   version, when its discovered `remote_updated_at` differs from the
+//!   version, when its discovered `remote_updated_at` is newer than the
 //!   `updatedAt` its detail was fetched at, when its known head sha differs
-//!   from the recorded one, or when the caller names it as opened. Nothing
-//!   else reaches `gh`, so a run with nothing changed makes no gh call.
+//!   from the recorded one (and the detail is no newer), or when the caller
+//!   names it as opened. Nothing else reaches `gh`, so a run with nothing
+//!   changed makes no gh call.
 //! * The version a PR's detail was fetched at lives in `sync_state` under
 //!   scope `detail:<node id>` (`etag` = `updatedAt`, `cursor` = head sha),
 //!   written inside the same transaction as the detail rows.
@@ -30,9 +31,11 @@ use std::collections::HashSet;
 use rusqlite::{Connection, Transaction, params};
 
 use crate::db::detail::{
-    CheckRunRow, CommentRow, DetailBatch, EventRow, PrDetail as DetailRow, ReviewRow, ThreadRow,
+    CHECK_CONCLUSIONS, CHECK_STATUSES, CheckRunRow, CommentRow, DetailBatch, EventRow,
+    MAX_NAME_CHARS, PrDetail as DetailRow, ReviewRow, ThreadRow, is_https_url, plain_path,
     store_detail_then,
 };
+use crate::db::discovery::is_user_login;
 use crate::db::pr_files::{PrFileRow, set_pr_files_total, store_pr_files_in};
 use crate::db::{Db, DbError, DbResult};
 use crate::gh::client::GhClient;
@@ -87,7 +90,8 @@ impl DetailRun {
 
 /// S2: the stored PRs whose detail must be fetched, opened ones first
 /// (in the given order), then changed ones by most recent update. Opened
-/// ids that are not stored are ignored; each id appears once.
+/// ids that are not stored are ignored; each id appears once. A PR whose
+/// detail is newer than what the search last listed is up to date.
 pub fn changed_prs(conn: &Connection, opened: &[String]) -> DbResult<Vec<String>> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -102,8 +106,10 @@ pub fn changed_prs(conn: &Connection, opened: &[String]) -> DbResult<Vec<String>
          LEFT JOIN sync_state s ON s.scope = ?1 || pr.node_id
          WHERE pr.detail_fetched_at IS NULL
             OR s.scope IS NULL
-            OR s.etag IS NOT pr.remote_updated_at
-            OR (pr.head_sha IS NOT NULL AND s.cursor IS NOT lower(pr.head_sha))
+            OR s.etag IS NULL
+            OR s.etag < pr.remote_updated_at
+            OR (pr.head_sha IS NOT NULL AND s.cursor IS NOT lower(pr.head_sha)
+                AND s.etag <= pr.remote_updated_at)
          ORDER BY pr.remote_updated_at DESC, pr.node_id",
     )?;
     let rows = stmt.query_map([DETAIL_SCOPE_PREFIX], |r| r.get::<_, String>(0))?;
@@ -161,8 +167,56 @@ pub(crate) fn store_files(tx: &Transaction, prs: &[PrDetail]) -> DbResult<()> {
     Ok(())
 }
 
+/// The actor's login; `None` for a deleted account and for a name outside the
+/// login allow-list, which would otherwise fail the PR's whole batch.
 fn login(a: &Option<Actor>) -> Option<String> {
-    a.as_ref().map(|a| a.login.clone())
+    a.as_ref()
+        .map(|a| a.login.clone())
+        .filter(|l| is_user_login(l))
+}
+
+/// A word the table knows; `None` for one GitHub added since.
+fn known(word: Option<&String>, words: &[&str]) -> Option<String> {
+    word.filter(|w| words.contains(&w.as_str())).cloned()
+}
+
+/// A check's name as the table takes it: no control characters, cut to length.
+fn check_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_NAME_CHARS)
+        .collect();
+    if clean.is_empty() {
+        "unnamed check".into()
+    } else {
+        clean
+    }
+}
+
+/// The review and comment events (I3): the timeline query carries neither, and
+/// without them nobody's answer would bring a done PR back. Each has the id of
+/// the review or comment it stands for.
+fn talk_events(p: &PrDetail) -> Vec<EventRow> {
+    let row = |id: &str, kind: &str, who: &Option<Actor>, at: &str| EventRow {
+        id: id.to_string(),
+        kind: kind.into(),
+        actor_login: login(who),
+        actor_is_bot: who.as_ref().is_some_and(|a| a.is_bot),
+        occurred_at: at.to_string(),
+        head_sha: None,
+        payload: None,
+    };
+    let reviews = p.reviews.iter().filter_map(|r| {
+        let at = r.submitted_at.as_deref()?;
+        (r.state != ReviewState::Pending).then(|| row(&r.id, "REVIEW", &r.author, at))
+    });
+    let comments = p
+        .comments
+        .iter()
+        .chain(p.threads.iter().flat_map(|t| &t.comments))
+        .map(|c| row(&c.id, "COMMENT", &c.author, &c.created_at));
+    reviews.chain(comments).collect()
 }
 
 fn review_state(s: ReviewState) -> &'static str {
@@ -217,8 +271,8 @@ pub fn to_rows(p: &PrDetail) -> DetailRow {
             .iter()
             .map(|t| ThreadRow {
                 id: t.id.clone(),
-                path: Some(t.path.clone()),
-                line: t.line,
+                path: Some(t.path.clone()).filter(|p| plain_path(p)),
+                line: t.line.filter(|l| *l >= 1),
                 is_resolved: t.is_resolved,
                 is_outdated: t.is_outdated,
                 comments: t.comments.iter().map(comment_row).collect(),
@@ -231,11 +285,12 @@ pub fn to_rows(p: &PrDetail) -> DetailRow {
             .map(|c| CheckRunRow {
                 id: c.id.clone(),
                 head_sha: p.head_sha.clone(),
-                name: c.name.clone(),
-                status: Some(c.status.clone()),
-                conclusion: c.conclusion.clone(),
+                name: check_name(&c.name),
+                status: known(Some(&c.status), &CHECK_STATUSES),
+                conclusion: known(c.conclusion.as_ref(), &CHECK_CONCLUSIONS),
                 is_required: None,
-                details_url: c.details_url.clone(),
+                // Some CI servers link over plain http; the check is kept without it.
+                details_url: c.details_url.clone().filter(|u| is_https_url(u)),
                 completed_at: c.completed_at.clone(),
             })
             .collect(),
@@ -251,6 +306,7 @@ pub fn to_rows(p: &PrDetail) -> DetailRow {
                 head_sha: e.head_sha.clone(),
                 payload: None,
             })
+            .chain(talk_events(p))
             .collect(),
     }
 }

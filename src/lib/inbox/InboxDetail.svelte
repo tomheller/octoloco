@@ -11,6 +11,7 @@
   import { tauriApi, type Api } from "../api";
   import type { ChecklistEntry, InboxRow, PrDetailView, PrSummary } from "../bindings";
   import { viewedStore, type ViewedStore } from "../stores/viewed";
+  import { timelineEntries } from "./detail/timeline";
   import ActivityTimeline from "./detail/ActivityTimeline.svelte";
   import Overview from "./detail/Overview.svelte";
   import StackContext from "./detail/StackContext.svelte";
@@ -96,7 +97,7 @@
   });
   const tabs = $derived<{ id: Tab; label: string; n: number | null }[]>([
     { id: "overview", label: "Overview", n: null },
-    { id: "activity", label: "Activity", n: detail ? detail.events.length + detail.reviews.length : null },
+    { id: "activity", label: "Activity", n: detail ? timelineEntries(detail.events, detail.reviews).length : null },
     { id: "threads", label: "Review threads", n: detail ? detail.threads.length : null },
     { id: "checks", label: "Checks", n: detail ? detail.check_runs.length : null },
     { id: "files", label: "Files changed", n: detail ? (detail.files_total ?? detail.files.length) : null },

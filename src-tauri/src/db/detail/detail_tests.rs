@@ -447,3 +447,45 @@ fn clause2_rerun_leaves_pr_event_rows_unchanged() {
     store_detail(&conn, &DetailBatch { prs: vec![d] }, T1).unwrap();
     assert_eq!(events(&conn), before);
 }
+
+/// A commit is dated by its author, not by its push: one that shows up after
+/// the PR was read counts from that read on, and keeps that date.
+#[test]
+fn a_commit_first_seen_after_a_read_is_dated_no_earlier_than_it() {
+    let conn = open_in_memory().unwrap();
+    seed(&conn);
+    let at = |id: &str| -> String {
+        conn.query_row(
+            "SELECT occurred_at FROM pr_event WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let mut d = fixture("PR1");
+    let made = d.events[3].occurred_at.clone();
+    store_detail(
+        &conn,
+        &DetailBatch {
+            prs: vec![d.clone()],
+        },
+        T0,
+    )
+    .unwrap();
+    assert_eq!(at("PR1-E4"), made, "the first read keeps the commit's date");
+    d.events.push(event("PR1-E5", "COMMIT_PUSHED", None, false));
+    d.events.push(event("PR1-E6", "FORCE_PUSHED", None, false));
+    for _ in 0..2 {
+        store_detail(
+            &conn,
+            &DetailBatch {
+                prs: vec![d.clone()],
+            },
+            T1,
+        )
+        .unwrap();
+        assert_eq!(at("PR1-E4"), made);
+        assert_eq!(at("PR1-E5"), T0);
+        assert_eq!(at("PR1-E6"), made, "other events have their real time");
+    }
+}

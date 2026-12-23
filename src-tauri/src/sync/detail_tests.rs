@@ -5,7 +5,9 @@
 
 use super::detail::*;
 use super::detail_test_support::*;
-use crate::gh::detail::MAX_BATCH;
+use crate::gh::detail::{
+    Actor, CheckRun, Comment, MAX_BATCH, PrDetail, Review, ReviewState, Thread,
+};
 
 fn no_recompute(_: &rusqlite::Transaction, _: &[String]) -> crate::db::DbResult<()> {
     Ok(())
@@ -140,4 +142,110 @@ async fn s2_clause3_rediscovery_with_same_values_still_makes_no_gh_call() {
     discover(&t.db, &[(1, T1, None), (2, T1, Some(SHA_A))]);
     run(&gh, &t.db, &[]).await;
     assert_eq!(gh.calls().len(), 0);
+}
+
+/// The detail can be newer than the search that listed the PR: it changed in
+/// between, and once merged the search never lists it again.
+#[tokio::test]
+async fn s2_a_pr_whose_detail_is_newer_than_its_listing_is_not_fetched_again() {
+    let t = temp_db("newer");
+    discover(&t.db, &[(1, T1, Some(SHA_A))]);
+    let gh = FakeGh::with(&[(1, T2, SHA_B)]);
+    run(&gh, &t.db, &[]).await;
+    gh.reset();
+    run(&gh, &t.db, &[]).await;
+    assert!(gh.calls().is_empty(), "{:?}", gh.calls());
+}
+
+/// I3: what people say on a PR is stored as events, which bring it back.
+#[test]
+fn reviews_and_comments_become_events() {
+    let d = to_rows(&odd_detail());
+    let got: Vec<(&str, &str, Option<&str>)> = d
+        .events
+        .iter()
+        .map(|e| (e.id.as_str(), e.kind.as_str(), e.actor_login.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("PRR_1", "REVIEW", Some("bob")),
+            ("IC_1", "COMMENT", None),
+            ("PRRC_1", "COMMENT", Some("bob")),
+        ],
+        "a pending review is no event"
+    );
+}
+
+/// S11: values the tables refuse are dropped or cut on the way in, so one of
+/// them does not keep a whole batch from ever being stored.
+#[test]
+fn odd_values_do_not_fail_the_batch() {
+    let t = temp_db("odd");
+    discover(&t.db, &[(1, T1, None)]);
+    let rows = to_rows(&odd_detail());
+    let check = &rows.check_runs[0];
+    assert_eq!(check.name.chars().count(), 255);
+    assert_eq!(
+        (&check.status, &check.conclusion, &check.details_url),
+        (&None, &None, &None)
+    );
+    assert_eq!(rows.threads[0].line, None);
+    let batch = crate::db::detail::DetailBatch { prs: vec![rows] };
+    t.db.write(|c| crate::db::detail::store_detail_then(c, &batch, NOW, |_, _| Ok(())))
+        .unwrap();
+    assert!(has_detail(&t.db, 1));
+}
+
+fn odd_detail() -> PrDetail {
+    let who = |login: &str| {
+        Some(Actor {
+            login: login.into(),
+            is_bot: false,
+        })
+    };
+    let comment = |id: &str, author| Comment {
+        id: id.into(),
+        author,
+        body: "hi".into(),
+        url: "https://github.com/acme/widgets/pull/1#c".into(),
+        created_at: T1.into(),
+    };
+    let review = |id: &str, state, at: Option<&str>| Review {
+        id: id.into(),
+        author: who("bob"),
+        state,
+        commit_sha: None,
+        submitted_at: at.map(Into::into),
+    };
+    PrDetail {
+        node_id: pr_id(1),
+        number: 1,
+        updated_at: T1.into(),
+        head_sha: SHA_A.into(),
+        reviews: vec![
+            review("PRR_1", ReviewState::Approved, Some(T1)),
+            review("PRR_2", ReviewState::Pending, None),
+        ],
+        threads: vec![Thread {
+            id: "PRRT_1".into(),
+            path: "src/a.rs".into(),
+            line: Some(0),
+            is_resolved: false,
+            is_outdated: false,
+            comments: vec![comment("PRRC_1", who("bob"))],
+        }],
+        comments: vec![comment("IC_1", who("-legacy-_name"))],
+        check_runs: vec![CheckRun {
+            id: "CR_1".into(),
+            name: "é\n".repeat(400),
+            status: "BRAND_NEW".into(),
+            conclusion: Some("BRAND_NEW".into()),
+            details_url: Some("http://ci.example/job/1".into()),
+            completed_at: None,
+        }],
+        events: vec![],
+        files: vec![],
+        files_total: 0,
+    }
 }

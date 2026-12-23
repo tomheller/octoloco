@@ -24,7 +24,9 @@
   /** The oldest of the new events; the divider goes right under it. */
   const lastNew = $derived.by(() => {
     const n = typeof newEvents === "number" && newEvents > 0 ? Math.floor(newEvents) : 0;
-    return n === 0 ? null : (timelineEntries(events, []).slice(-n)[0]?.key ?? null);
+    const key = n === 0 ? null : (timelineEntries(events, []).slice(-n)[0]?.key ?? null);
+    // A review's event is listed as the review itself.
+    return key === null || entries.some((e) => e.key === key) ? key : key.replace(/^event:/, "review:");
   });
 </script>
 

@@ -86,7 +86,7 @@ fn foreign_keys_are_enforced() {
 #[test]
 fn latest_version_covers_all_migrations() {
     let conn = open_in_memory().unwrap();
-    assert_eq!(version(&conn), 17);
+    assert_eq!(version(&conn), 18);
 }
 
 #[test]
@@ -256,6 +256,63 @@ mod upgrade {
             })
             .unwrap();
         }
+    }
+
+    /// 0018: reviews and comments become events without waking what is done or snoozed.
+    #[test]
+    fn talk_becomes_events_and_handled_prs_stay_handled() {
+        let path = tmp("talk");
+        at_schema(&path, 17);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO account (id, login) VALUES (1, 'tom');
+                 INSERT INTO org (id, account_id, login) VALUES (1, 1, 'acme');
+                 INSERT INTO repo (id, org_id, name, full_name) VALUES (1, 1, 'r', 'acme/r');
+                 INSERT INTO pull_request (node_id, repo_id, number, title, url, state, created_at,
+                     remote_updated_at, summary_fetched_at)
+                   VALUES ('D', 1, 1, 'done', 'u', 'OPEN', 't', 't', 't'),
+                          ('S', 1, 2, 'snoozed', 'u', 'OPEN', 't', 't', 't');
+                 INSERT INTO review (id, pr_id, author_login, state, submitted_at)
+                   VALUES ('RV', 'D', 'bob', 'APPROVED', '2026-11-02T00:00:00Z'),
+                          ('RP', 'D', 'tom', 'PENDING', NULL);
+                 INSERT INTO comment (id, pr_id, author_login, created_at)
+                   VALUES ('C1', 'D', 'bob', '2026-11-09T00:00:00Z'),
+                          ('C2', 'S', 'bob', '2026-11-03T00:00:00Z');
+                 INSERT INTO pr_event (id, pr_id, kind, actor_login, actor_is_bot, occurred_at)
+                   VALUES ('E1', 'D', 'COMMIT_PUSHED', 'renovate', 1, '2026-11-01T00:00:00Z');
+                 INSERT INTO pr_local_state (pr_id, disposition, done_at, handled_until, snoozed_until)
+                   VALUES ('D', 'DONE', '2026-11-05T00:00:00Z', '2026-11-01T00:00:00Z', NULL),
+                          ('S', 'SNOOZED', NULL, NULL, '2099-01-01T00:00:00Z');",
+            )
+            .unwrap();
+        let db = Db::open(&path).unwrap();
+        db.read(|c| {
+            let list = |sql: &str| -> Vec<String> {
+                c.prepare(sql)
+                    .unwrap()
+                    .query_map([], |r| r.get(0))
+                    .unwrap()
+                    .map(|r| r.unwrap())
+                    .collect()
+            };
+            assert_eq!(
+                list("SELECT id || ':' || kind || ':' || actor_login FROM pr_event ORDER BY id"),
+                [
+                    "C1:COMMENT:bob",
+                    "C2:COMMENT:bob",
+                    "E1:COMMIT_PUSHED:renovate[bot]",
+                    "RV:REVIEW:bob"
+                ]
+            );
+            // The comment made after the PR was marked done is still news.
+            assert_eq!(
+                list("SELECT pr_id || ':' || handled_until FROM pr_local_state ORDER BY pr_id"),
+                ["D:2026-11-02T00:00:00Z", "S:2026-11-03T00:00:00Z"]
+            );
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

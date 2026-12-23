@@ -8,6 +8,7 @@
 //!   batch no longer carries are deleted, the rest are updated in place.
 //! * `pr_event` rows are history: they are upserted by id (a re-run writes
 //!   identical rows) and never deleted here, so resurfacing keeps its past.
+//!   A commit first seen after an earlier read is dated no earlier than it.
 //! * `pr_local_state` is never read or written, and no `pull_request` row is
 //!   inserted, replaced or deleted (only `detail_fetched_at` is set).
 //!
@@ -241,15 +242,14 @@ fn one_of(pr: &str, field: &'static str, s: &str, allowed: &[&str]) -> DbResult<
     }
 }
 
+/// An https URL of printable ASCII, within a length.
+pub fn is_https_url(u: &str) -> bool {
+    u.starts_with("https://") && u.len() <= MAX_URL_LEN && u.bytes().all(|b| b.is_ascii_graphic())
+}
+
 fn url(pr: &str, field: &'static str, s: Option<&String>) -> DbResult<()> {
     match s {
-        Some(u)
-            if !(u.starts_with("https://")
-                && u.len() <= MAX_URL_LEN
-                && u.bytes().all(|b| b.is_ascii_graphic())) =>
-        {
-            Err(bad(pr, field, "not an https URL"))
-        }
+        Some(u) if !is_https_url(u) => Err(bad(pr, field, "not an https URL")),
         _ => Ok(()),
     }
 }
@@ -257,6 +257,11 @@ fn url(pr: &str, field: &'static str, s: Option<&String>) -> DbResult<()> {
 /// Free text with no control characters, within a length.
 fn plain_text(s: &str, max_bytes: usize) -> bool {
     !s.is_empty() && s.len() <= max_bytes && !s.chars().any(char::is_control)
+}
+
+/// A file path the tables take.
+pub fn plain_path(p: &str) -> bool {
+    plain_text(p, MAX_PATH_LEN)
 }
 
 /// Comment preview: control characters other than newline and tab are
@@ -297,7 +302,7 @@ fn check_detail(d: &PrDetail) -> DbResult<()> {
     for t in &d.threads {
         id(pr, "thread.id", &t.id)?;
         if let Some(p) = &t.path
-            && !plain_text(p, MAX_PATH_LEN)
+            && !plain_path(p)
         {
             return Err(bad(pr, "thread.path", "not a file path"));
         }
@@ -452,14 +457,15 @@ fn write_thread(tx: &Transaction, pr: &str, t: &ThreadRow) -> DbResult<()> {
 
 fn write_detail(tx: &Transaction, d: &PrDetail, fetched_at: &str) -> DbResult<()> {
     let pr = d.pr_node_id.as_str();
-    let stored: Option<i64> = tx
-        .query_row("SELECT 1 FROM pull_request WHERE node_id = ?1", [pr], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    if stored.is_none() {
-        return Err(DbError::UnknownPr(pr.to_string()));
-    }
+    // When this PR's detail was read before, if it was.
+    let read_at: Option<String> = tx
+        .query_row(
+            "SELECT detail_fetched_at FROM pull_request WHERE node_id = ?1",
+            [pr],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| DbError::UnknownPr(pr.to_string()))?;
 
     // Remove rows the batch no longer carries. Comments first (thread
     // deletes would cascade to them anyway), then the rest.
@@ -526,6 +532,15 @@ fn write_detail(tx: &Transaction, d: &PrDetail, fetched_at: &str) -> DbResult<()
     }
     for e in &d.events {
         let is_bot = e.actor_is_bot || e.actor_login.as_deref().is_some_and(has_bot_suffix);
+        // A commit carries the time it was made, not pushed. One that the last
+        // read did not have was pushed after it, whatever its own date says.
+        let known = tx
+            .prepare_cached("SELECT 1 FROM pr_event WHERE id = ?1")?
+            .exists([&e.id])?;
+        let at = match &read_at {
+            Some(read) if e.kind == "COMMIT_PUSHED" && !known && e.occurred_at < *read => read,
+            _ => &e.occurred_at,
+        };
         tx.execute(
             "INSERT INTO pr_event (id, pr_id, kind, actor_login, actor_is_bot, occurred_at,
                  head_sha, payload)
@@ -533,15 +548,17 @@ fn write_detail(tx: &Transaction, d: &PrDetail, fetched_at: &str) -> DbResult<()
              ON CONFLICT(id) DO UPDATE SET
                pr_id = excluded.pr_id, kind = excluded.kind,
                actor_login = excluded.actor_login, actor_is_bot = excluded.actor_is_bot,
-               occurred_at = excluded.occurred_at, head_sha = excluded.head_sha,
-               payload = excluded.payload",
+               occurred_at = CASE excluded.kind WHEN 'COMMIT_PUSHED'
+                 THEN max(excluded.occurred_at, pr_event.occurred_at)
+                 ELSE excluded.occurred_at END,
+               head_sha = excluded.head_sha, payload = excluded.payload",
             params![
                 e.id,
                 pr,
                 e.kind,
                 e.actor_login,
                 is_bot,
-                e.occurred_at,
+                at,
                 opt_sha(pr, "event.head_sha", e.head_sha.as_ref())?,
                 e.payload
             ],
@@ -680,7 +697,7 @@ pub fn load_detail(conn: &Connection, pr: &str) -> DbResult<Option<PrDetail>> {
     let events = conn
         .prepare(
             "SELECT id, kind, actor_login, actor_is_bot, occurred_at, head_sha, payload
-             FROM pr_event WHERE pr_id = ?1 ORDER BY id",
+             FROM pr_event WHERE pr_id = ?1 ORDER BY rowid",
         )?
         .query_map([pr], |r| {
             Ok(EventRow {

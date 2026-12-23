@@ -353,7 +353,7 @@ fn s11_c2_recorded_batch_parses_into_typed_detail() {
     assert_eq!(
         p.reviews[0].author,
         Some(Actor {
-            login: "example-review-bot".into(),
+            login: "example-review-bot[bot]".into(),
             is_bot: true
         })
     );
@@ -479,7 +479,7 @@ fn s11_c2_every_event_kind_and_status_contexts_parse() {
     assert_eq!(
         e[0].actor,
         Some(Actor {
-            login: "ci-bot".into(),
+            login: "ci-bot[bot]".into(),
             is_bot: true
         })
     );

@@ -269,3 +269,37 @@ fn snoozed_pr_resurfaces_on_someone_elses_later_event() {
         v(&["P1", "P2"])
     );
 }
+
+/// A PR snoozed straight from the inbox: what already happened on it does not
+/// end the snooze, the next thing someone else does ends it.
+#[test]
+fn snoozing_hides_a_pr_until_something_new_happens() {
+    let mut conn = db();
+    snooze(&mut conn, "P1", FAR_FUTURE).unwrap();
+    assert_eq!(ids(&mut conn, "tom", InboxBucket::NeedsMe), v(&["P2"]));
+    event(&mut conn, "P1", "bob", AFTER_E2);
+    assert_eq!(
+        ids(&mut conn, "tom", InboxBucket::NeedsMe),
+        v(&["P1", "P2"])
+    );
+}
+
+/// D5: a bot is muted by its name with or without "[bot]"; a person whose
+/// login is the bare name is a different account.
+#[test]
+fn a_bot_is_muted_with_or_without_its_suffix() {
+    for entry in ["renovate[bot]", "Renovate"] {
+        let mut conn = db();
+        conn.execute(
+            "INSERT INTO setting (key, value) VALUES ('muted_bots', json_array(?1))",
+            [entry],
+        )
+        .unwrap();
+        mark_done(&mut conn, "P1", NOW).unwrap();
+        event(&mut conn, "P1", "renovate[bot]", LATER);
+        assert_p1_hidden(&mut conn, "tom", entry);
+    }
+    assert!(super::derive::mutes("renovate[bot]", "Renovate[bot]"));
+    assert!(!super::derive::mutes("renovate[bot]", "renovate"));
+    assert!(!super::derive::mutes("renovate", "renovate2[bot]"));
+}

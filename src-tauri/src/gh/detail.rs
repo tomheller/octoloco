@@ -106,6 +106,16 @@ pub fn batch_request(ids: &[&str]) -> Result<(String, Vec<(String, String)>), Gh
     Ok((query, vars))
 }
 
+/// GraphQL names an app account without the `[bot]` the rest of GitHub shows
+/// (`dependabot`); it is added so a bot has one name everywhere.
+pub(crate) fn bot_login(login: String) -> String {
+    if login.ends_with("[bot]") {
+        login
+    } else {
+        format!("{login}[bot]")
+    }
+}
+
 /// A user, bot or other actor; `is_bot` is true for GitHub `Bot` actors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Actor {
@@ -282,7 +292,11 @@ impl From<WireActor> for Actor {
     fn from(a: WireActor) -> Self {
         Actor {
             is_bot: a.typename == "Bot",
-            login: a.login,
+            login: if a.typename == "Bot" {
+                bot_login(a.login)
+            } else {
+                a.login
+            },
         }
     }
 }

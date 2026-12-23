@@ -8,7 +8,9 @@
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use super::derive::{Check, Event, Me, Participant, Pr, Review, Thread, ThreadComment, derive};
+use super::derive::{
+    Check, Event, Me, Participant, Pr, Review, Thread, ThreadComment, derive, mutes,
+};
 use crate::db::{DbError, DbResult};
 use crate::settings;
 
@@ -261,7 +263,7 @@ pub fn mention_participants(conn: &Connection, pr_id: &str, me: &Me) -> DbResult
         let muted = author.as_deref().is_some_and(|a| {
             me.muted_bots
                 .iter()
-                .any(|b| !b.trim().is_empty() && b.trim().eq_ignore_ascii_case(a))
+                .any(|b| !b.trim().is_empty() && mutes(b.trim(), a))
         });
         if muted || mine.as_deref().is_some_and(|m| m >= at.as_str()) {
             continue;

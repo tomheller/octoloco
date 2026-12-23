@@ -29,6 +29,17 @@ describe("activity timeline layout", () => {
     expect(rows).toEqual(["event:c", "event:b", "new", "event:a"]);
   });
 
+  it("lists a review once, though it is stored as an event too, and puts the line under it", () => {
+    const at = "2026-11-18T10:00:00Z";
+    const events: Event[] = [ev("a", "09"), { ...ev("R1", "10"), kind: "REVIEW" }, { ...ev("c1", "11"), kind: "COMMENT" }];
+    render(ActivityTimeline, {
+      props: { events, reviews: [{ id: "R1", author_login: "bob", state: "APPROVED", commit_sha: null, submitted_at: at }], newEvents: 2, now: NOW },
+    });
+    const rows = [...screen.getByTestId("detail-timeline").children].map((r) => (r as HTMLElement).dataset.key ?? "new");
+    expect(rows).toEqual(["event:c1", "review:R1", "new", "event:a"]);
+    expect(screen.getAllByTestId("timeline-item")[0].textContent).toContain("commented");
+  });
+
   it("draws no line when nothing is new, or everything is", () => {
     render(ActivityTimeline, { props: { events: [ev("a", "09")], newEvents: 1, now: NOW } });
     expect(screen.queryByTestId("timeline-new")).toBeNull();

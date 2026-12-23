@@ -272,6 +272,16 @@ fn upper(s: &Option<String>) -> String {
     s.as_deref().unwrap_or("").to_ascii_uppercase()
 }
 
+/// Whether the muted-bots entry `entry` names `login`: the same name in any
+/// case, or a bot's name without its `[bot]`.
+pub fn mutes(entry: &str, login: &str) -> bool {
+    let bare = login.len().checked_sub("[bot]".len()).and_then(|n| {
+        let (name, suffix) = (login.get(..n)?, login.get(n..)?);
+        suffix.eq_ignore_ascii_case("[bot]").then_some(name)
+    });
+    same_login(entry, login) || bare.is_some_and(|name| same_login(entry, name))
+}
+
 /// Precomputed viewer facts.
 struct Ctx<'a> {
     me: &'a Me,
@@ -292,7 +302,7 @@ impl Ctx<'_> {
         let Some(login) = login else { return false };
         self.me.muted_bots.iter().any(|b| {
             let t = b.trim_matches(&BOT_TRIM[..]);
-            !t.is_empty() && same_login(t, login)
+            !t.is_empty() && mutes(t, login)
         })
     }
 
