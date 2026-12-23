@@ -2,7 +2,7 @@
   // Files changed (U9 part 9, item 124): each stored changed file with its
   // path, +additions and -deletions, and a status word when it was added,
   // removed, renamed or copied. A truncated list says how many files are not
-  // shown. No diff in v1.
+  // shown. The changes themselves are in the review view (U58).
   import type { PrFile } from "../../bindings";
   import DetailSection from "./DetailSection.svelte";
   import { RISK_LABEL, filesInsights, filesView, hiddenNote, statusWord } from "./files";
@@ -11,7 +11,8 @@
     files = [],
     total = null,
     truncated = false,
-  }: { files?: readonly PrFile[]; total?: number | null; truncated?: boolean } = $props();
+    onreview = null,
+  }: { files?: readonly PrFile[]; total?: number | null; truncated?: boolean; onreview?: (() => void) | null } = $props();
 
   const view = $derived(filesView(files, total, truncated));
   const note = $derived(hiddenNote(view));
@@ -23,6 +24,7 @@
     <p class="tally" data-testid="detail-files-tally">
       {view.files.length} file{view.files.length === 1 ? "" : "s"},
       <span class="add">+{view.additions}</span> <span class="del">-{view.deletions}</span>
+      {#if onreview}<button type="button" class="btn sm" data-testid="files-review" onclick={onreview}>Review changes</button>{/if}
     </p>
     {#if insights.risks.length || insights.noTests}
       <ul class="flags" data-testid="detail-files-flags" aria-label="Worth a closer look">

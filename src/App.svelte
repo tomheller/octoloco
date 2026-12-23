@@ -14,6 +14,7 @@
   import { WORKTREES_KEY, describeWorktreeScan, removeMessage, tauriWorktrees, type WorktreesApi } from "./lib/worktree/wiring";
   import type { AccountInfo, ScanSummary, WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
+  import ReviewView from "./lib/review/ReviewView.svelte";
   import { planFor, type LaunchChoice, type OpenPlan } from "./lib/worktree/openFlow";
 import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/claude/review";
   import { batchAdvice, clearFailure, isFailure, MESSAGES as CLONE_MESSAGES, recordFailure, stopsBatch } from "./lib/repos/failures";
@@ -355,6 +356,12 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     const plan = planFor(row.repo_full_name, row.number, r.ok, local);
     if (plan) openFlow = { prId: row.node_id, plan, repoId: row.repo_id, repoFullName: row.repo_full_name, url: row.url, number: row.number, title: row.title };
   }
+  /** U58: the PR whose changes fill the window (the r key); null when closed. */
+  let review = $state<{ node_id: string; repo_id: number; repo_full_name: string; number: number; title: string } | null>(null);
+  function startReview() {
+    const row = inboxScreen?.focusedPr();
+    if (row && !openFlow) review = row;
+  }
   /** Starts the chosen launch for a ready worktree: editor, terminal, or a Claude Code session in the worktree folder. */
   async function launchWorktree(path: string, launch: LaunchChoice) {
     try {
@@ -640,6 +647,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     const detachKeys = keymap.attach(window);
     const offGoInbox = keymap.register("go.inbox", () => (view = "inbox"));
     const offOpenWorktree = keymap.register("row.wait", () => void startOpenFlow());
+    const offReview = keymap.register("row.review", startReview);
     const offNav = registerNav(keymap);
     const offHelp = keymap.register("help.open", () => (helpOpen = true));
     const offSearch = search.registerKey(keymap, openSearch);
@@ -661,6 +669,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       unlisten.forEach((u) => u());
       offGoInbox();
       offOpenWorktree();
+      offReview();
       offNav();
       offHelp();
       offSearch();
@@ -785,6 +794,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       {now}
       bucketView={inboxBucketView}
       onworktree={() => void startOpenFlow()}
+      onreview={startReview}
       ongowaiting={() => (view = "Waiting")}
       onopen={() => (detailOpen = true)}
       onclose={() => (detailOpen = false)}
@@ -811,6 +821,9 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     onready={(info, launch) => void launchWorktree(info.path, launch)}
     onclose={() => (openFlow = null)}
   />
+{/if}
+{#if review}
+  <ReviewView {api} pr={review} onclose={() => (review = null)} />
 {/if}
 <Palette bind:this={palette} rows={paletteRows} {keymap} actions={paletteActions} onopen={paletteOpen} />
 <KeymapHelp rows={keymap.helpRows()} open={helpOpen} onclose={() => (helpOpen = false)} />

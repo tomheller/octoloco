@@ -11,6 +11,7 @@ export const ROW_BINDINGS: readonly Binding[] = [
   { id: "row.pin", keys: [{ key: "p" }], description: "Pin" },
   { id: "row.open", keys: [{ key: "o" }], description: "Open in browser" },
   { id: "row.wait", keys: [{ key: "w" }], description: "Open in worktree" },
+  { id: "row.review", keys: [{ key: "r" }], description: "Review the changes" },
   { id: "row.select", keys: [{ key: "x" }], description: "Toggle selection" },
   { id: "go.waiting", keys: [{ key: "g" }, { key: "w" }], description: "Go to Waiting" },
   { id: "tab.prev", keys: [{ key: "[" }], description: "Previous tab" },
@@ -75,8 +76,8 @@ export function createRowKeymap(opts: KeymapOptions = {}): Keymap {
  * action keys (U23) have no destination yet, so they are left out rather
  * than advertised in the help. go.workspace.1-9 (U24) select the n-th workspace.
  */
-/** Row keys the inbox handles: done, snooze, pin, open (the Inbox row actions) and w (worktree, G3). */
-const APP_ROW_IDS = new Set(["row.done", "row.snooze", "row.pin", "row.open", "row.wait"]);
+/** Row keys the inbox handles: done, snooze, pin, open (the Inbox row actions) w (worktree, G3) and r (review view, U58). */
+const APP_ROW_IDS = new Set(["row.done", "row.snooze", "row.pin", "row.open", "row.wait", "row.review"]);
 
 export const APP_KEYMAP: readonly Binding[] = ROW_KEYMAP.filter(
   (b) => APP_ROW_IDS.has(b.id) || !b.id.startsWith("row."),

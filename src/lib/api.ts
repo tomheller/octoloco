@@ -46,6 +46,11 @@ import {
   type ConfiguredCommand,
   type LaunchError,
   type WorktreeCommandError,
+  type FileDiff,
+  type ReviewData_Serialize,
+  type ReviewError,
+  type ReviewImage,
+  type ReviewMark,
   type WorktreeInfo_Serialize,
   type WorktreeProgress_Deserialize,
   type Workspace,
@@ -153,6 +158,16 @@ export interface Api {
   removeSavedFilter(id: number): Promise<Result<null, SavedFilterError>>;
   /** Opens (or reuses) PR `prId`'s worktree; progress arrives on onWorktreeProgress (W4, W9). */
   openWorktree(prId: string): Promise<Result<WorktreeInfo_Serialize, WorktreeCommandError>>;
+  /** Fetches PR `prId` into its local clone when it moved, and lists its changed files (U58, U60). */
+  openReview(prId: string): Promise<Result<ReviewData_Serialize, ReviewError>>;
+  /** Both versions of one file by their git blobs, and where they differ (U58). */
+  reviewFile(prId: string, oldBlob: string | null, newBlob: string | null, ignoreWhitespace: boolean): Promise<Result<FileDiff, ReviewError>>;
+  /** One version of an image as a data URL (U61). */
+  reviewImage(prId: string, path: string, blob: string): Promise<Result<ReviewImage, ReviewError>>;
+  /** Marks a file viewed in version `blob`, or not viewed with null (U59). Local only. */
+  setFileViewed(prId: string, path: string, blob: string | null): Promise<Result<null, ReviewError>>;
+  /** Records the head just reviewed, or restores an earlier mark (U60). Local only. */
+  setReviewed(prId: string, mark: ReviewMark | null): Promise<Result<null, ReviewError>>;
   /** Cancels the open in flight for `prId`; the partial directory is removed (W9). */
   cancelOpenWorktree(prId: string): Promise<Result<null, never>>;
   /** Launches the configured editor or terminal in the worktree at `path` (G3). */
@@ -225,6 +240,7 @@ const WORKTREE_CODES: readonly WorktreeCommandError[] = [
   "Git",
   "Database",
 ];
+const REVIEW_CODES: readonly ReviewError[] = ["UnknownPr", "NotCloned", "GitMissing", "Fetch", "NoBase", "Git", "Invalid", "Database"];
 const REPO_CODES: readonly RepoCommandError[] = [
   "UnknownRepo",
   "InvalidName",
@@ -304,6 +320,11 @@ export const tauriApi: Api = {
   saveSavedFilter: (name, queryJson) => call(() => commands.saveSavedFilter(name, queryJson), SAVED_FILTER_CODES),
   removeSavedFilter: (id) => call(async () => (await commands.removeSavedFilter(id), null), SAVED_FILTER_CODES),
   openWorktree: (prId) => call(() => commands.openWorktree(prId), WORKTREE_CODES),
+  openReview: (prId) => call(() => commands.openReview(prId), REVIEW_CODES),
+  reviewFile: (prId, oldBlob, newBlob, ws) => call(() => commands.reviewFile(prId, oldBlob, newBlob, ws), REVIEW_CODES),
+  reviewImage: (prId, path, blob) => call(() => commands.reviewImage(prId, path, blob), REVIEW_CODES),
+  setFileViewed: (prId, path, blob) => call(() => commands.setFileViewed(prId, path, blob), REVIEW_CODES),
+  setReviewed: (prId, mark) => call(() => commands.setReviewed(prId, mark), REVIEW_CODES),
   cancelOpenWorktree: (prId) => call(async () => (await commands.cancelOpenWorktree(prId), null), []),
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),
   launchWorktree: (path, target) => call(() => commands.launchWorktree(path, target), LAUNCH_CODES),

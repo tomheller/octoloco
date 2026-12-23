@@ -95,6 +95,13 @@ reason chip, checks, my review state, diff size, actions). **"Changed since you 
 Checks · Files changed (list only). Sections are flat (a quiet label over the body, no nested cards) and tab counts are plain numerals. Timeline has a "New since you last looked" divider; bot events are compact
 single lines (collapsible). Right panel 272px: reviewers (user/team/bot + state), Local (clone, worktree), labels, branch.
 
+### Review view
+Fills the window over the app (`r`, or Review changes). Header: PR, viewed progress, Mark as reviewed.
+Tools: All changes / Since my review, Unified / Side by side, Hide whitespace. File tree on the left with a
+viewed box per file, one file at a time on the right, keys in the footer. Added lines use `--ok-bg`, removed
+ones `--fail-bg`, the changed part of a line a stronger tint of the same. Images: Side by side · Onion ·
+Swipe · Pixel diff, at Fit, 100% or 400%. Nothing here is sent to GitHub.
+
 ---
 
 ## 3. Visual rules

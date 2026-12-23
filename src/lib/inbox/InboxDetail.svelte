@@ -52,6 +52,7 @@
     onselectpr = () => {},
     onback = () => {},
     onworktree = null,
+    onreview = null,
   }: {
     row?: InboxRow | null;
     viewed?: ViewedStore;
@@ -77,6 +78,8 @@
     onback?: () => void;
     /** Starts the open-in-worktree flow for the row (the same as the w key); without it the button is not shown. */
     onworktree?: ((row: InboxRow) => void) | null;
+    /** Opens the review view (U58). */
+    onreview?: ((row: InboxRow) => void) | null;
   } = $props();
 
   let detail = $state<PrDetailView | null>(null);
@@ -326,6 +329,11 @@
         <button type="button" class="btn open-link" data-testid="open-in-browser" onclick={() => void open(row.url)}>
           <Icon name="open" size={14} />Open in browser<Kbd keys="o" />
         </button>
+        {#if onreview}
+          <button type="button" class="btn" data-testid="detail-review" onclick={() => onreview(row)}>
+            <Icon name="changes" size={14} />Review changes<Kbd keys="r" />
+          </button>
+        {/if}
         {#if onworktree}
           <button type="button" class="btn" data-testid="detail-worktree" onclick={() => onworktree(row)}>
             <Icon name="worktree" size={14} />Worktree<Kbd keys="w" />
@@ -397,7 +405,7 @@
             <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />
           </div>
           <div role="tabpanel" id="panel-files" aria-labelledby="tab-files" hidden={tab !== "files"}>
-            <FilesChanged files={detail.files} total={detail.files_total ?? null} truncated={detail.files_truncated} />
+            <FilesChanged files={detail.files} total={detail.files_total ?? null} truncated={detail.files_truncated} onreview={onreview && (() => onreview(row))} />
           </div>
         </div>
         <div class="side" aria-label="Reviewers and context">

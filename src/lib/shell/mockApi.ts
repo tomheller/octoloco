@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { AccountInfo, RepoCatalogChanged, RepoCloneProgress_Deserialize, RepoCommandError, RepoOrg, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
+import type { FileDiff, ReviewData_Serialize, ReviewError, ReviewImage, ReviewMark, AccountInfo, RepoCatalogChanged, RepoCloneProgress_Deserialize, RepoCommandError, RepoOrg, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -104,6 +104,13 @@ export interface MockApi extends Api {
   /** Override to control open_worktree; the default resolves with a worktree at path "/wt/<pr id>". */
   openWorktreeImpl: (prId: string) => Promise<{ ok: WorktreeInfo_Serialize } | { error: WorktreeCommandError | "Unknown" }>;
   openWorktreeCalls: string[];
+  /** What openReview answers; the default is a repo without a clone. */
+  openReviewImpl: (prId: string) => Promise<{ ok: ReviewData_Serialize } | { error: ReviewError | "Unknown" }>;
+  reviewFileImpl: (oldBlob: string | null, newBlob: string | null, ignoreWhitespace: boolean) => Promise<{ ok: FileDiff } | { error: ReviewError | "Unknown" }>;
+  reviewImageImpl: (path: string, blob: string) => Promise<{ ok: ReviewImage } | { error: ReviewError | "Unknown" }>;
+  /** Every setFileViewed(prId, path, blob) and setReviewed(prId, mark) call. */
+  setFileViewedCalls: Array<[string, string, string | null]>;
+  setReviewedCalls: Array<[string, ReviewMark | null]>;
   /** Every launchWorktree(path, target) call. */
   launchWorktreeCalls: Array<[string, ConfiguredCommand]>;
   /** Every setRepoLocalPath(repoId, path) call; setRepoLocalPathImpl can fail it. */
@@ -517,6 +524,22 @@ export function mockApi(
       return { ok: m.trayView };
     },
     openWorktreeCalls: [],
+    openReviewImpl: async () => ({ error: "NotCloned" }),
+    reviewFileImpl: async () => ({ ok: "Binary" }),
+    reviewImageImpl: async () => ({ ok: "Lfs" }),
+    setFileViewedCalls: [],
+    setReviewedCalls: [],
+    openReview: (prId) => m.openReviewImpl(prId),
+    reviewFile: (_prId, oldBlob, newBlob, ws) => m.reviewFileImpl(oldBlob, newBlob, ws),
+    reviewImage: (_prId, path, blob) => m.reviewImageImpl(path, blob),
+    async setFileViewed(prId, path, blob) {
+      m.setFileViewedCalls.push([prId, path, blob]);
+      return { ok: null };
+    },
+    async setReviewed(prId, mark) {
+      m.setReviewedCalls.push([prId, mark]);
+      return { ok: null };
+    },
     launchWorktreeCalls: [],
     setRepoLocalPathCalls: [],
     setRepoLocalPathImpl: async () => ({ ok: null }),

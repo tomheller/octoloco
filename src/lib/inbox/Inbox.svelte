@@ -117,6 +117,7 @@
     viewportHeight = null,
     onopen = () => {},
     onworktree = () => {},
+    onreview = null,
     ongowaiting = () => {},
     onclose = () => {},
     loadDetail,
@@ -159,6 +160,8 @@
     viewportHeight?: number | null;
     /** The row's Worktree action (w): the app starts the open-in-worktree flow for the selected PR. */
     onworktree?: (row: InboxRow) => void;
+    /** Opens the review view for the selected PR (U58). */
+    onreview?: ((row: InboxRow) => void) | null;
     /** The inbox-zero "waiting on others" link (g w). */
     ongowaiting?: () => void;
     /** Called when Esc closes the open detail pane. */
@@ -631,6 +634,7 @@
     onselectpr={openPr}
     onback={closeDetail}
     onworktree={(r) => void act("worktree", r)}
+    onreview={onreview && ((r) => { selectedId = r.node_id; onreview(r); })}
   />
 </div>
 

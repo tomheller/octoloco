@@ -103,6 +103,21 @@ describe("keymap help wiring: navigation keys in the app", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: /Pinned/ }).getAttribute("aria-current")).toBeNull());
   });
 
+  it("r opens the review view for the selected PR; list keys rest until Esc", async () => {
+    await ready();
+    await press("r");
+    expect(screen.queryByTestId("review-view")).toBeNull();
+    await fireEvent.click(screen.getAllByRole("option")[0]);
+    await press("r");
+    await screen.findByTestId("review-uncloned");
+    await press("w");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("review-view")).toBeNull());
+    await fireEvent.click(await screen.findByTestId("detail-review"));
+    await screen.findByTestId("review-view");
+  });
+
   it("Ctrl+Z undoes the last disposition", async () => {
     const calls: unknown[] = [];
     await ready();
@@ -122,7 +137,7 @@ describe("keymap help wiring: navigation keys in the app", () => {
     const ids = within(dialog).getAllByRole("listitem").map((li) => li.getAttribute("data-binding"));
     expect(ids).toEqual(expect.arrayContaining(["go.waiting", "tab.next", "tab.prev", "disposition.undo"]));
     // The inbox wires done, snooze, pin, open and worktree; x (multi-select) is not wired.
-    expect(ids).toEqual(expect.arrayContaining(["row.done", "row.snooze", "row.pin", "row.open", "row.wait"]));
+    expect(ids).toEqual(expect.arrayContaining(["row.done", "row.snooze", "row.pin", "row.open", "row.wait", "row.review"]));
     expect(ids).not.toContain("row.select");
     expect(ids).toContain("go.workspace.1");
   });

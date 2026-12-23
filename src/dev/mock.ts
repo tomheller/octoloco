@@ -39,6 +39,35 @@ api.planReviewSessionImpl = async (budget: number) => {
   for (const r of work) { const e = est(r) + 1; if (used + e <= budget * 0.85) { used += e; items.push({ ...mk(r), why: [`about ${est(r)} min for ~${(r.additions ?? 0) + (r.deletions ?? 0)} lines`, "you were asked by name"] }); } else left_out.push({ ...mk(r), cause: e > budget ? "TooBig" : "NoRoom" }); }
   return { ok: { budget_min: budget, speed: 1, planned_min: used, items, left_out } };
 };
+// Dev-only review data (U58 to U61): blobs are made here, diffs by trimming common ends of a few edits.
+const chart = (v2: boolean) => {
+  const c = document.createElement("canvas"); c.width = 640; c.height = v2 ? 400 : 360;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = "#222"; g.font = "600 24px sans-serif"; g.fillText(v2 ? "Usage this month" : "Usage", 24, 44);
+  [120, 200, 90, 240, 160].forEach((h, i) => { g.fillStyle = v2 && i === 3 ? "#e5484d" : "#5b5bd6"; const x = 40 + i * 116, y = v2 && i === 1 ? h + 30 : h; g.fillRect(x, 330 - y, 72, y); });
+  return c.toDataURL();
+};
+const svg = (r: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">\n  <circle cx="24" cy="24" r="${r}" fill="#5b5bd6"/>\n  <path d="M16 24l6 6 12-12" stroke="#fff" stroke-width="4" fill="none"/>\n</svg>\n`;
+const big = Array.from({ length: 60 }, (_, i) => `  { id: ${i}, name: "Plan ${i}", price: ${i * 10} },`);
+const page1 = `import { fetchUsage } from "../api";\n\n/** The billing page: what was used and what it costs. */\nexport async function render(el: HTMLElement) {\n  const usage = await fetchUsage();\n  const total = usage.reduce((sum, u) => sum + u.amount, 0);\n  el.innerHTML = "";\n  el.append(heading("Billing"));\n  for (const u of usage) {\n    el.append(row(u.name, u.amount));\n  }\n}\n\nexport const plans = [\n${big.join("\n")}\n];\n`;
+const page2 = page1.replace("u.amount, 0)", "u.amount * u.rate, 0)").replace('  el.innerHTML = "";\n', "  el.replaceChildren();\n").replace("row(u.name, u.amount)", "row(u.name, format(u.amount * u.rate))").replace('name: "Plan 40", price: 400', 'name: "Plan 40", price: 440').replace("  }\n}\n", "  }\n  // The total goes last, after every row.\n  el.append(row(\"Total\", format(total)));\n}\n");
+const blobs: Record<string, string> = { p1: page1, p2: page2, s1: svg(20), s2: svg(23), n2: "export const format = (n: number) =>\n\tnew Intl.NumberFormat(\"en\", { style: \"currency\", currency: \"EUR\" }).format(n);\n", o1: "<p>old</p>\n<b>&amp;</b>\n" };
+const RF = (path: string, old_blob: string | null, new_blob: string | null, additions: number, deletions: number, over: any = {}) => ({ path, old_path: null, status: old_blob ? (new_blob ? "modified" : "removed") : "added", additions, deletions, old_blob, new_blob, binary: false, image: /png|svg/.test(path), submodule: false, viewed: false, ...over });
+const reviewFiles = () => [RF("docs/usage.png", "c1", "c2", 0, 0, { binary: true }), RF("public/icons/check.svg", "s1", "s2", 1, 1), RF("public/new-logo.png", null, "c2", 0, 0, { binary: true }), RF("src/billing/format.ts", null, "n2", 2, 0), RF("src/billing/page.ts", "p1", "p2", 7, 4), RF("src/old/legacy.html", "o1", null, 0, 2), RF("src/billing/rates.ts", "x", "x", 0, 0, { status: "renamed", old_path: "src/rates.ts" })];
+api.openReviewImpl = async (id: string) => id === "PR_31" ? { error: "NotCloned" } : { ok: { head: "a".repeat(40), files: reviewFiles(), since: id === "PR_1290" ? { at: ago(30), on_github: true, files: reviewFiles().slice(3, 5), exact: false } : null, mark: null, offline: id === "PR_87", merged: false } };
+api.reviewFileImpl = async (a: string | null, b: string | null) => {
+  const [o, n] = [a, b].map((k) => (k ? blobs[k] : "")); const [ol, nl] = [o, n].map((t) => t.split("\n").slice(0, -1));
+  const changes: any[] = []; let i = 0, j = 0;
+  while (i < ol.length || j < nl.length) {
+    if (i < ol.length && ol[i] === nl[j]) { i++; j++; continue; }
+    let [di, dj] = [ol.length - i, nl.length - j];
+    search: for (let d = 1; d < di + dj; d++) for (let x = 0; x <= d; x++) if (i + x < ol.length && ol[i + x] === nl[j + d - x]) { di = x; dj = d - x; break search; }
+    changes.push({ old_start: i, old_count: di, new_start: j, new_count: dj }); i += di; j += dj;
+  }
+  return { ok: { Text: { old: o, new: n, changes } } };
+};
+api.reviewImageImpl = async (_p: string, k: string) => { const url = k[0] === "c" ? chart(k === "c2") : `data:image/svg+xml;base64,${btoa(blobs[k])}`; return { ok: { Data: { url, bytes: Math.round(url.length * 0.75) } } }; };
 const RP = (id: number, org: string, name: string, over: any = {}) => ({ repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false, local_path: null, clone_target: `/home/tom/code/${org}/${name}`, open_prs: 0, pushed_at: ago(24 * id), contributed: id < 3, ...over });
 api.repos = [RP(1, "acme", "api", { local_path: "/home/tom/code/acme/api", open_prs: 5 }), RP(2, "acme", "web", { open_prs: 2 }), RP(3, "acme", "infra"), RP(4, "acme", "legacy-billing", { is_archived: true }), RP(5, "lumen", "docs"), RP(6, "lumen", "sdk", { local_path: "/home/tom/code/lumen/sdk" })];
 api.db = [["acme", true], ["globex", true], ["lumen", true], ["initech", false]].map(([login, enabled]) => ({ login, enabled, personal: false }));

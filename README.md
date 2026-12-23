@@ -36,6 +36,10 @@ comments, reviews, merges or changes anything on GitHub.
 - **A detail pane built for triage.** Overview, activity, review threads,
   checks and changed files, plus a private note and checklist per PR that
   never leave your machine.
+- **A review view.** Read the changes over the whole window, from your local
+  clone: unified or side by side, files marked viewed until they change, and
+  only what is new since your last review, even after a force push. Images
+  compare side by side, as an onion overlay, with a swipe or pixel by pixel.
 - **From inbox to editor in one key.** Open a PR in its own git worktree, next
   to your clone, and launch your editor or terminal there. Your main working
   tree is never touched, and a worktree is only removed after a clean-status
@@ -93,7 +97,7 @@ Other scripts: `pnpm test` (vitest), `pnpm check` (svelte-check),
 ## Where things live
 
 - `src/lib/<area>/`: the Svelte UI, one folder per area (`inbox`, `orgs`,
-  `palette`, `shell`, `status`, `stores`, `workspaces`, `worktree`, and so on).
+  `palette`, `review`, `shell`, `status`, `stores`, `workspaces`, `worktree`, and so on).
 - `src-tauri/src/`: the Rust side (`gh`, `git`, `db`, `sync`, `inbox`,
   `commands`).
 - `design/tokens.css`: design tokens (colors, type, spacing).
