@@ -20,7 +20,9 @@ use crate::commands::editor_test::ConfiguredCommand;
 use crate::commands::settings::get_settings_with;
 use crate::db::{Db, DbError};
 use crate::git::cmd::{GitError, git};
-use crate::git::open_worktree::{APP_BRANCHES, expand_root, pr_branch, worktrees_dir};
+use crate::git::open_worktree::{
+    APP_BRANCHES, expand_root, fetch_pr_branch, pr_branch, worktrees_dir,
+};
 use crate::git::progress::{Progress, ProgressError, create_worktree_streaming};
 use crate::git::reconcile::{
     adopt_worktrees, linked_worktrees, mapped_clones, reconcile_worktrees,
@@ -389,10 +391,12 @@ pub fn open_worktree_with(
     let rel = rel.as_path();
 
     let branch = pr_branch(pr.number);
-    let refspec = format!("+refs/pull/{}/head:refs/heads/{branch}", pr.number);
     on_event(event(pr_id, WorktreeStep::Fetching, None, None));
     git(&clone, &["worktree", "prune"])?;
-    git(&clone, &["fetch", "--no-tags", "origin", &refspec])?;
+    if let Some(kept) = fetch_pr_branch(&clone, pr.number)? {
+        let line = format!("Your own commits from last time are kept on {kept}");
+        on_event(event(pr_id, WorktreeStep::Line, None, Some(line)));
+    }
     if cancel.load(Ordering::SeqCst) {
         return Err(WorktreeCommandError::Cancelled);
     }

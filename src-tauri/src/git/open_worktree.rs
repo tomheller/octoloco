@@ -33,6 +33,40 @@ pub fn pr_branch(number: i64) -> String {
     format!("{APP_BRANCHES}{number}")
 }
 
+/// Fetches PR `number`'s head into its local branch ([`pr_branch`]), which must
+/// not be checked out. Commits of the user's own on that branch (made in an
+/// earlier worktree and never pushed) are not lost: they are kept on a new
+/// branch, whose name is returned.
+///
+/// `refs/octoloco/pull/<n>` remembers the head fetched last, so commits the
+/// author replaced by a force push are not taken for the user's.
+pub fn fetch_pr_branch(clone: &Path, number: i64) -> Result<Option<String>, GitError> {
+    let branch = pr_branch(number);
+    let seen = format!("refs/octoloco/pull/{number}");
+    let tip_of = |r: &str| {
+        git(clone, &["rev-parse", "--verify", "-q", r])
+            .ok()
+            .map(|s| s.trim().to_string())
+    };
+    let within =
+        |old: &str, new: &str| git(clone, &["merge-base", "--is-ancestor", old, new]).is_ok();
+    let tip = tip_of(&format!("refs/heads/{branch}"));
+    let before = tip_of(&seen);
+    let refspec = format!("+refs/pull/{number}/head:{seen}");
+    git(clone, &["fetch", "--no-tags", "origin", &refspec])?;
+    let mut kept = None;
+    if let Some(tip) = tip
+        && !within(&tip, &seen)
+        && !before.is_some_and(|b| within(&tip, &b))
+    {
+        let name = format!("{branch}-kept-{}", tip.get(..8).unwrap_or(&tip));
+        git(clone, &["branch", "-f", "--no-track", &name, &tip])?;
+        kept = Some(name);
+    }
+    git(clone, &["branch", "-f", "--no-track", &branch, &seen])?;
+    Ok(kept)
+}
+
 /// The folder that holds a clone's worktrees: the clone's folder name plus
 /// `.worktrees`, next to the clone (`<root>/<org>/<repo>.worktrees`).
 pub fn worktrees_dir(clone: &Path) -> PathBuf {
@@ -168,11 +202,10 @@ pub fn open_in_worktree(conn: &Connection, pr_id: &str, now: &str) -> Result<Wor
     }
 
     let branch = pr_branch(pr.number);
-    let refspec = format!("+refs/pull/{}/head:refs/heads/{branch}", pr.number);
     // A worktree whose directory was deleted by hand still holds the branch
     // in git's bookkeeping; prune drops only such missing entries.
     git(&clone, &["worktree", "prune"])?;
-    git(&clone, &["fetch", "--no-tags", "origin", &refspec])?;
+    fetch_pr_branch(&clone, pr.number)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| GitError::Layout(e.to_string()))?;
     }

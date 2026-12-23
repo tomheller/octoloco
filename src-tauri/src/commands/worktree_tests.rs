@@ -203,6 +203,47 @@ fn open_worktree_emits_progress_events_and_returns_the_created_path() {
     assert_eq!(f.open().0.unwrap(), w);
 }
 
+/// Commits made in the worktree and never pushed are kept on a branch of their
+/// own when the worktree is opened again; a force push by the author is not
+/// taken for such commits.
+#[test]
+fn reopening_keeps_commits_that_were_never_pushed() {
+    let f = Fixture::new("keep");
+    let (seed, clone) = (f.dir.join("seed"), f.dir.join("clone"));
+    let kept = || sh(&clone, &["branch", "--list", "octoloco/pr-7-kept-*"]);
+    let w = f.open().0.unwrap();
+    remove_worktree_with(&f.db, w.id, true, NOW).unwrap();
+    sh(&seed, &["commit", "-q", "--amend", "-m", "pr 7, again"]);
+    let push = ["push", "-q", "-f", "origin", "HEAD:refs/pull/7/head"];
+    sh(&seed, &push);
+    let w = f.open().0.unwrap();
+    assert_eq!(kept(), "", "the author's replaced commit is not mine");
+    let path = PathBuf::from(&w.path);
+    assert_eq!(
+        sh(&path, &["rev-parse", "HEAD"]),
+        sh(&seed, &["rev-parse", "HEAD"])
+    );
+
+    std::fs::write(path.join("fix.txt"), "mine\n").unwrap();
+    sh(&path, &["add", "."]);
+    sh(&path, &["commit", "-q", "-m", "my fix"]);
+    let mine = sh(&path, &["rev-parse", "HEAD"]);
+    remove_worktree_with(&f.db, w.id, true, NOW).unwrap();
+    let (again, events) = f.open();
+    let name = format!("octoloco/pr-7-kept-{}", &mine[..8]);
+    assert_eq!(sh(&clone, &["rev-parse", &name]), mine);
+    assert!(
+        events
+            .iter()
+            .any(|e| e.line.as_deref().is_some_and(|l| l.contains(&name))),
+        "{events:?}"
+    );
+    assert_eq!(
+        sh(Path::new(&again.unwrap().path), &["rev-parse", "HEAD"]),
+        sh(&seed, &["rev-parse", "HEAD"])
+    );
+}
+
 /// W9: a cancelled open leaves no directory and no record.
 #[test]
 fn a_cancelled_open_leaves_nothing_behind() {
