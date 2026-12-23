@@ -371,6 +371,8 @@ fn parses_recorded_page_into_typed_prs() {
             repo_node_id: "R_kgDOJx2mQs".into(),
             repo_owner: "example-org".into(),
             repo_name: "widgets".into(),
+            repo_archived: false,
+            default_branch: None,
             number: 12,
             title: "Add retry to sync".into(),
             url: "https://github.com/example-org/widgets/pull/12".into(),
@@ -418,6 +420,19 @@ fn parses_recorded_page_into_typed_prs() {
 }
 
 #[test]
+fn repository_facts_and_a_bot_author_are_read() {
+    let mut v = fixture("search_involves_1.json");
+    let pr = &mut v["data"]["search"]["nodes"][0];
+    pr["author"] = serde_json::json!({"__typename": "Bot", "login": "dependabot"});
+    pr["repository"]["isArchived"] = true.into();
+    pr["repository"]["defaultBranchRef"] = serde_json::json!({"name": "trunk"});
+    let page = parse_page(&v).unwrap();
+    assert_eq!(page.prs[0].author.as_deref(), Some("dependabot[bot]"));
+    assert!(page.prs[0].repo_archived);
+    assert_eq!(page.prs[0].default_branch.as_deref(), Some("trunk"));
+}
+
+#[test]
 fn last_page_has_no_next_and_maps_bots_and_teams() {
     let page = parse_page(&fixture("search_involves_2.json")).unwrap();
     assert_eq!(page.next, None);
@@ -425,7 +440,7 @@ fn last_page_has_no_next_and_maps_bots_and_teams() {
         page.prs[0].review_requests,
         [
             Reviewer::User {
-                login: "review-bot".into()
+                login: "review-bot[bot]".into()
             },
             Reviewer::Team {
                 org: "example-org".into(),
@@ -687,7 +702,11 @@ async fn graphql_and_rate_errors_propagate_unchanged() {
 fn query_requests_pr_and_repository_node_ids() {
     // `id` is the first PullRequest field and the repository selects its own id.
     assert!(SEARCH_QUERY.contains("... on PullRequest { id number title"));
-    assert!(SEARCH_QUERY.contains("repository { id name owner { login } }"));
+    assert!(
+        SEARCH_QUERY.contains(
+            "repository { id name isArchived defaultBranchRef { name } owner { login } }"
+        )
+    );
     // Still one fixed, read-only, allow-listed template.
     let args = graphql_args(SEARCH_QUERY, &[("q", INV)]);
     allowlist::check(&args).expect("query with ids must stay allow-listed");

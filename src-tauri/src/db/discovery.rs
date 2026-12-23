@@ -187,6 +187,11 @@ fn participant_key(p: &ParticipantRow) -> DbResult<(String, &'static str, bool)>
     }
 }
 
+/// Whether the participant tables accept `p`.
+pub fn participant_ok(p: &ParticipantRow) -> bool {
+    participant_key(p).is_ok()
+}
+
 /// Updates the repo by node id, else adopts a same-name row in the org,
 /// else inserts it. User fields (`is_ignored`, `local_path`) are kept.
 fn upsert_repo(tx: &Transaction, org_id: i64, r: &RepoRow, seen_at: &str) -> DbResult<i64> {
@@ -217,7 +222,7 @@ fn upsert_repo(tx: &Transaction, org_id: i64, r: &RepoRow, seen_at: &str) -> DbR
     let id = if let Some(id) = existing {
         tx.execute(
             "UPDATE repo SET node_id = ?2, org_id = ?3, name = ?4, full_name = ?5,
-                 default_branch = ?6, is_archived = ?7, last_seen_at = ?8
+                 default_branch = COALESCE(?6, default_branch), is_archived = ?7, last_seen_at = ?8
              WHERE id = ?1",
             params![
                 id,

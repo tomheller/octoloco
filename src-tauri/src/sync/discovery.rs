@@ -10,7 +10,9 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::params;
 
-use crate::db::discovery::{DiscoveryBatch, LabelRow, ParticipantRow, PrRow, RepoRow, UserRole};
+use crate::db::discovery::{
+    DiscoveryBatch, LabelRow, ParticipantRow, PrRow, RepoRow, UserRole, participant_ok,
+};
 use crate::db::{Db, DbError};
 use crate::gh::checks;
 use crate::gh::client::GhClient;
@@ -218,6 +220,9 @@ fn pr_row(p: &DiscoveredPr, ids: &NodeIds) -> PrRow {
             },
         });
     }
+    // An account name outside the allow-list (a legacy login, an enterprise
+    // team) is left out: refusing it would fail the whole org on every sync.
+    participants.retain(participant_ok);
     PrRow {
         node_id: ids.pr.clone(),
         repo_node_id: ids.repo.clone(),
@@ -297,8 +302,8 @@ pub fn to_batch(d: &OrgDiscovery) -> Result<DiscoveryBatch, OrgSyncError> {
                 node_id: id.repo.clone(),
                 name: p.repo_name.clone(),
                 full_name: format!("{}/{}", p.repo_owner, p.repo_name),
-                default_branch: None,
-                is_archived: false,
+                default_branch: p.default_branch.clone(),
+                is_archived: p.repo_archived,
             });
         }
         batch.prs.push(pr_row(p, &id));

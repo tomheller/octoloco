@@ -3,7 +3,7 @@
 //! template is a constant; only the org login and the server's own cursor
 //! vary, and both are validated before anything reaches `gh`.
 
-use super::{client::GhClient, error::GhError};
+use super::{client::GhClient, detail::bot_login, error::GhError};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -22,8 +22,8 @@ nodes { ... on PullRequest { \
 id number title url state isDraft headRefName baseRefName createdAt updatedAt \
 headRefOid reviewDecision mergeable mergeStateStatus additions deletions \
 commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } \
-author { login } \
-repository { id name owner { login } } \
+author { __typename login } \
+repository { id name isArchived defaultBranchRef { name } owner { login } } \
 labels(first: 50) { nodes { name color } } \
 reviewRequests(first: 50) { nodes { requestedReviewer { \
 __typename ... on User { login } ... on Bot { login } \
@@ -162,6 +162,8 @@ pub struct DiscoveredPr {
     pub repo_node_id: String,
     pub repo_owner: String,
     pub repo_name: String,
+    pub repo_archived: bool,
+    pub default_branch: Option<String>,
     pub number: u64,
     pub title: String,
     pub url: String,
@@ -236,10 +238,26 @@ fn node_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(s)
 }
 #[derive(Deserialize)]
+struct WireAuthor {
+    #[serde(rename = "__typename", default)]
+    typename: Option<String>,
+    login: String,
+}
+#[derive(Deserialize)]
+struct WireBranch {
+    name: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Repo {
     #[serde(deserialize_with = "node_id")]
     id: String,
     name: String,
+    #[serde(default)]
+    is_archived: bool,
+    /// `None` for an empty repository.
+    #[serde(default)]
+    default_branch_ref: Option<WireBranch>,
     owner: Login,
 }
 #[derive(Deserialize)]
@@ -290,7 +308,7 @@ struct WirePr {
     commits: Option<Nodes<WirePrCommit>>,
     created_at: String,
     updated_at: String,
-    author: Option<Login>,
+    author: Option<WireAuthor>,
     repository: Repo,
     labels: Nodes<Label>,
     review_requests: Nodes<WireRequest>,
@@ -323,9 +341,12 @@ impl From<WirePr> for DiscoveredPr {
             .into_iter()
             .filter_map(|r| r.requested_reviewer)
             .map(|r| match r {
-                WireReviewer::User { login }
-                | WireReviewer::Bot { login }
-                | WireReviewer::Mannequin { login } => Reviewer::User { login },
+                WireReviewer::User { login } | WireReviewer::Mannequin { login } => {
+                    Reviewer::User { login }
+                }
+                WireReviewer::Bot { login } => Reviewer::User {
+                    login: bot_login(login),
+                },
                 WireReviewer::Team { slug, organization } => Reviewer::Team {
                     org: organization.login,
                     slug,
@@ -346,6 +367,8 @@ impl From<WirePr> for DiscoveredPr {
             repo_node_id: w.repository.id,
             repo_owner: w.repository.owner.login,
             repo_name: w.repository.name,
+            repo_archived: w.repository.is_archived,
+            default_branch: w.repository.default_branch_ref.map(|b| b.name),
             number: w.number,
             title: w.title,
             url: w.url,
@@ -360,7 +383,10 @@ impl From<WirePr> for DiscoveredPr {
             ci_state,
             additions: w.additions,
             deletions: w.deletions,
-            author: w.author.map(|a| a.login),
+            author: w.author.map(|a| match a.typename.as_deref() {
+                Some("Bot") => bot_login(a.login),
+                _ => a.login,
+            }),
             created_at: w.created_at,
             updated_at: w.updated_at,
             labels: w.labels.nodes,

@@ -46,6 +46,8 @@ fn dpr(n: u64, author: &str, reviewers: Vec<Reviewer>, labels: &[&str]) -> Disco
         repo_node_id: REPO_ID.into(),
         repo_owner: ORG.into(),
         repo_name: "widgets".into(),
+        repo_archived: false,
+        default_branch: None,
         number: n,
         title: format!("PR {n}"),
         url: format!("https://github.com/{ORG}/widgets/pull/{n}"),
@@ -467,4 +469,30 @@ fn a_prs_branches_reach_the_row_that_is_stored() {
     let batch = to_batch(&d).unwrap();
     assert_eq!(batch.prs[0].head_ref.as_deref(), Some("feature/retry"));
     assert_eq!(batch.prs[0].base_ref.as_deref(), Some("main"));
+}
+
+/// S11: a name the participant table refuses is left out, not the whole org.
+#[test]
+fn a_participant_with_an_unusual_name_does_not_stop_the_org() {
+    let mut p = dpr(
+        1,
+        "alice",
+        vec![user("-legacy_"), team("a.b"), user("bob")],
+        &[],
+    );
+    p.repo_archived = true;
+    p.default_branch = Some("trunk".into());
+    let d = OrgDiscovery {
+        involves: vec![p],
+        review_requested: vec![],
+        author: vec![],
+    };
+    let batch = to_batch(&d).unwrap();
+    assert_eq!(
+        sorted_participants(&batch.prs[0].participants),
+        ["alice:Author", "bob:ReviewRequested"]
+    );
+    // The repo's own facts are stored, not reset.
+    assert!(batch.repos[0].is_archived);
+    assert_eq!(batch.repos[0].default_branch.as_deref(), Some("trunk"));
 }
