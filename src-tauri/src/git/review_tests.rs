@@ -38,7 +38,13 @@ fn lists_every_kind_of_change_and_leaves_the_clone_alone() {
     push(&seed, "main");
     sh_git(&seed, &["checkout", "-q", "-b", "work"]);
     put(&seed, "keep.txt", TEN.replace("5\n", "five\nsix\n"));
-    sh_git(&seed, &["mv", "old name.txt", "néw\tname.txt"]);
+    // Windows allows no tab in a file name.
+    let new_name = if cfg!(windows) {
+        "néw name.txt"
+    } else {
+        "néw\tname.txt"
+    };
+    sh_git(&seed, &["mv", "old name.txt", new_name]);
     std::fs::remove_file(seed.join("gone.txt")).unwrap();
     put(&seed, "a/pic.png", [0x89, b'P', 0, 1]);
     push(&seed, PR);
@@ -67,7 +73,7 @@ fn lists_every_kind_of_change_and_leaves_the_clone_alone() {
         (keep.status, keep.additions, keep.deletions),
         ("modified", 2, 1)
     );
-    let moved = file(&files, "néw\tname.txt");
+    let moved = file(&files, new_name);
     assert_eq!(moved.status, "renamed");
     assert_eq!(moved.old_path.as_deref(), Some("old name.txt"));
     let gone = file(&files, "gone.txt");
