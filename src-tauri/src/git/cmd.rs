@@ -42,6 +42,11 @@ impl From<crate::db::DbError> for GitError {
 
 /// `git -C dir args...`; stdout on success.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
+    git_bytes(dir, args).map(|out| String::from_utf8_lossy(&out).into_owned())
+}
+
+/// [`git`] for output that need not be text.
+pub fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
     let mut cmd = Command::new("git");
     cmd.arg("-C")
         .arg(dir)
@@ -71,5 +76,5 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, GitError> {
             stderr: stderr.lines().next().unwrap_or("").trim().to_string(),
         });
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(out.stdout)
 }

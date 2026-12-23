@@ -8,6 +8,7 @@ pub mod open;
 pub mod open_worktree;
 pub mod progress;
 pub mod reconcile;
+pub mod review;
 pub mod worktree;
 
 #[cfg(test)]
@@ -19,7 +20,7 @@ mod progress_tests;
 #[cfg(test)]
 mod reconcile_tests;
 #[cfg(test)]
-mod test_repo;
+pub(crate) mod test_repo;
 
 pub use cmd::GitError;
 pub use open_worktree::{Worktree, open_in_worktree};

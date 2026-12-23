@@ -30,6 +30,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 tauri-plugin-notification = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-dialog = "2"
+base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]

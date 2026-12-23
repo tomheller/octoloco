@@ -124,6 +124,19 @@ export const commands = {
 	 *  starts gh).
 	 */
 	markPrViewed: (prId: string, headSha: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mark_pr_viewed", { prId, headSha }, options),
+	/**
+	 *  Fetches PR `pr_id` into the local clone when it moved, and lists its
+	 *  changed files, in all and since my last review.
+	 */
+	openReview: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<ReviewData_Serialize>("open_review", { prId }, options),
+	/**  Both versions of one file, by the blobs `open_review` named. */
+	reviewFile: (prId: string, oldBlob: string | null, newBlob: string | null, ignoreWhitespace: boolean, options?: InvokeOptions) => __TAURI_INVOKE<FileDiff>("review_file", { prId, oldBlob, newBlob, ignoreWhitespace }, options),
+	/**  One version of an image as a `data:` URL. */
+	reviewImage: (prId: string, path: string, blob: string, options?: InvokeOptions) => __TAURI_INVOKE<ReviewImage>("review_image", { prId, path, blob }, options),
+	/**  Marks a file viewed in version `blob`, or not viewed without one. */
+	setFileViewed: (prId: string, path: string, blob: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_file_viewed", { prId, path, blob }, options),
+	/**  Records the head just reviewed (local only), or restores an earlier mark. */
+	setReviewed: (prId: string, mark: ReviewMark | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_reviewed", { prId, mark }, options),
 	listSavedFilters: (options?: InvokeOptions) => __TAURI_INVOKE<SavedFilterRow[]>("list_saved_filters", undefined, options),
 	saveSavedFilter: (name: string, queryJson: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("save_saved_filter", { name, queryJson }, options),
 	removeSavedFilter: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_saved_filter", { id }, options),
@@ -298,6 +311,14 @@ export type DetailError =
 /**  Reading the local database failed. */
 "Database";
 
+/**  One changed stretch, in lines counted from 0. */
+export type DiffChange = {
+	old_start: number,
+	old_count: number,
+	new_start: number,
+	new_count: number,
+};
+
 /**  Why a digest setting is refused. */
 export type DigestError = "BadTime" | "Database";
 
@@ -343,6 +364,13 @@ export type Event_Serialize = {
 	head_sha: string | null,
 	payload: string | null,
 };
+
+/**  Both versions of a file and where they differ. */
+export type FileDiff = { Text: {
+	old: string,
+	new: string,
+	changes: DiffChange[],
+} } | "Binary" | "TooLarge";
 
 export type GhStatus = GhStatus_Serialize | GhStatus_Deserialize;
 
@@ -939,6 +967,99 @@ export type RepoOrg_Serialize = {
 /**  One review. */
 export type Review = Review_Serialize | Review_Deserialize;
 
+/**  A PR's changes, ready to review. */
+export type ReviewData = ReviewData_Serialize | ReviewData_Deserialize;
+
+/**  A PR's changes, ready to review. */
+export type ReviewData_Deserialize = {
+	head: string,
+	files: ReviewFile_Deserialize[],
+	since?: SinceReview_Deserialize | null,
+	/**  The mark made in the app, to restore it on undo. */
+	mark?: ReviewMark | null,
+	/**  GitHub could not be reached: this is what was fetched before. */
+	offline: boolean,
+	/**  The base branch already has every commit of the PR. */
+	merged: boolean,
+};
+
+/**  A PR's changes, ready to review. */
+export type ReviewData_Serialize = {
+	head: string,
+	files: ReviewFile_Serialize[],
+	since: SinceReview_Serialize | null,
+	/**  The mark made in the app, to restore it on undo. */
+	mark: ReviewMark | null,
+	/**  GitHub could not be reached: this is what was fetched before. */
+	offline: boolean,
+	/**  The base branch already has every commit of the PR. */
+	merged: boolean,
+};
+
+/**  Why a review command failed. Codes only: never a path or git's text. */
+export type ReviewError = "UnknownPr" | 
+/**  The PR's repo has no local clone. */
+"NotCloned" | "GitMissing" | 
+/**  The PR could not be fetched and was never fetched before. */
+"Fetch" | 
+/**  The PR and its base branch share no history in the clone. */
+"NoBase" | "Git" | "Invalid" | "Database";
+
+/**  One changed file. */
+export type ReviewFile = ReviewFile_Serialize | ReviewFile_Deserialize;
+
+/**  One changed file. */
+export type ReviewFile_Deserialize = {
+	path: string,
+	old_path?: string | null,
+	/**  added, modified, removed or renamed. */
+	status: string,
+	additions: number,
+	deletions: number,
+	/**  The git blob of each side; `None` where the file does not exist. */
+	old_blob?: string | null,
+	new_blob?: string | null,
+	binary: boolean,
+	image: boolean,
+	submodule: boolean,
+	/**  Marked viewed in exactly this version. */
+	viewed: boolean,
+};
+
+/**  One changed file. */
+export type ReviewFile_Serialize = {
+	path: string,
+	old_path: string | null,
+	/**  added, modified, removed or renamed. */
+	status: string,
+	additions: number,
+	deletions: number,
+	/**  The git blob of each side; `None` where the file does not exist. */
+	old_blob: string | null,
+	new_blob: string | null,
+	binary: boolean,
+	image: boolean,
+	submodule: boolean,
+	/**  Marked viewed in exactly this version. */
+	viewed: boolean,
+};
+
+/**  One version of an image. */
+export type ReviewImage = 
+/**  A `data:` URL and the file's size in bytes. */
+{ Data: {
+	url: string,
+	bytes: number,
+} } | "TooLarge" | 
+/**  In Git LFS and not downloaded. */
+"Lfs";
+
+/**  A head that was reviewed, and when. */
+export type ReviewMark = {
+	head: string,
+	at: string,
+};
+
 /**  One review. */
 export type Review_Deserialize = {
 	id: string,
@@ -1091,6 +1212,31 @@ export type SettingsView = {
 	hide_drafts: boolean,
 	editor: string,
 	terminal: string,
+};
+
+/**  What changed since the last review. */
+export type SinceReview = SinceReview_Serialize | SinceReview_Deserialize;
+
+/**  What changed since the last review. */
+export type SinceReview_Deserialize = {
+	at: string,
+	/**  True for a review submitted on GitHub, false for a mark made here. */
+	on_github: boolean,
+	/**  `None` when the reviewed version can no longer be had. */
+	files?: ReviewFile_Deserialize[] | null,
+	/**  False when changes from the base branch may be mixed in. */
+	exact: boolean,
+};
+
+/**  What changed since the last review. */
+export type SinceReview_Serialize = {
+	at: string,
+	/**  True for a review submitted on GitHub, false for a mark made here. */
+	on_github: boolean,
+	/**  `None` when the reviewed version can no longer be had. */
+	files: ReviewFile_Serialize[] | null,
+	/**  False when changes from the base branch may be mixed in. */
+	exact: boolean,
 };
 
 /**  A stored check's error as kept in `gh_status.error_code`. */

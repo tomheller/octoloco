@@ -42,6 +42,7 @@ mod repo_ignore_tests;
 pub mod repo_mute;
 #[cfg(test)]
 mod repo_mute_tests;
+pub mod review;
 pub mod review_session;
 #[cfg(test)]
 mod review_session_tests;
@@ -200,6 +201,7 @@ fn migration_steps() -> Vec<M<'static>> {
         M::up(include_str!("../../migrations/0016_hide_drafts.sql")),
         M::up(include_str!("../../migrations/0017_repo_activity.sql")),
         M::up(include_str!("../../migrations/0018_talk_events.sql")),
+        M::up(include_str!("../../migrations/0019_pr_review.sql")),
     ]
 }
 

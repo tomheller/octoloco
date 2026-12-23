@@ -76,8 +76,20 @@ fn n11_c1_deletes_closed_and_merged_prs_older_than_retention_days() {
     conn.execute("INSERT INTO pr_local_state (pr_id) VALUES ('ghost')", [])
         .unwrap();
 
+    for id in ["old-closed", "keep-open"] {
+        conn.execute("INSERT INTO pr_review (pr_id) VALUES (?1)", [id])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO pr_file_viewed (pr_id, path, blob, viewed_at) VALUES (?1, 'a', 'b', 't')",
+            [id],
+        )
+        .unwrap();
+    }
+
     let report = run_retention(&mut conn, NOW, 30).unwrap();
 
+    assert_eq!(ids(&conn, "pr_review", "pr_id"), vec!["keep-open"]);
+    assert_eq!(ids(&conn, "pr_file_viewed", "pr_id"), vec!["keep-open"]);
     assert_eq!(report.prs_deleted, 2);
     assert_eq!(report.local_state_deleted, 3);
     assert_eq!(ids(&conn, "pull_request", "node_id"), vec!["keep-open"]);
