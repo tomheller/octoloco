@@ -43,6 +43,18 @@ describe("workspaces wiring: the Workspaces view in the app", () => {
     await waitFor(() => expect(titles()).toEqual(["Web fix", "Api fix"]));
   });
 
+  it("the snoozed badge counts the snoozed PRs of the selected workspace", async () => {
+    const api = mockApi();
+    api.workspaces = [{ id: 7, name: "Frontend" }];
+    api.workspaceReposById = { 7: [{ repo_id: 1, full_name: "acme/web", muted: false }] };
+    api.inbox = { rows: { NeedsMe: [], Pinned: [], Waiting: [], Done: [], Snoozed: [WEB, API] }, tally: { needs_me: 0, pinned: 0, waiting: 0, done: 0, snoozed: 2 } };
+    render(App, { api });
+    const entry = await screen.findByRole("link", { name: "Snoozed" });
+    await waitFor(() => expect(entry.textContent).toContain("2"));
+    await fireEvent.click(await screen.findByRole("button", { name: "Frontend" }));
+    await waitFor(() => expect(entry.textContent).toContain("1"));
+  });
+
   it("selecting in the Workspaces view scopes the inbox and the mute panel lists that workspace's repos", async () => {
     const api = await ready();
     await fireEvent.click(screen.getByRole("button", { name: "Workspaces" }));

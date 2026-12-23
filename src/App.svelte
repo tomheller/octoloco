@@ -423,7 +423,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     const rows = Object.fromEntries(
       Object.entries(data.rows).map(([b, rs]) => [b, rs.filter((r) => scope.has(r.repo_id))]),
     ) as typeof data.rows;
-    const tally = { needs_me: rows.NeedsMe.length, pinned: rows.Pinned.length, waiting: rows.Waiting.length, done: rows.Done.length, snoozed: 0 };
+    const tally = { needs_me: rows.NeedsMe.length, pinned: rows.Pinned.length, waiting: rows.Waiting.length, done: rows.Done.length, snoozed: rows.Snoozed?.length ?? 0 };
     return { ...$inbox, data: { ...data, rows, tally } };
   });
   /** True while the inbox shows a PR in its split view; the left rail shrinks to icons. */
