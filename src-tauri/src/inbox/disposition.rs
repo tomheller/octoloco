@@ -5,7 +5,7 @@
 //! prior state. [`undo`] writes that state back and returns the [`Undo`]
 //! for the state it replaced, so undoing an undo redoes the action.
 //!
-//! `mark_done` sets `handled_until` to the latest `pr_event.occurred_at` of
+//! `mark_done` and `snooze` set `handled_until` to the latest `pr_event.occurred_at` of
 //! that PR (`None` when the PR has no events), so only events after it
 //! resurface the PR.
 
@@ -51,9 +51,11 @@ pub fn mark_done(conn: &mut Connection, pr_id: &str, now: &str) -> DbResult<Undo
     Ok(undo_for(pr_id, prior))
 }
 
-/// Snoozes `pr_id` until `until`.
+/// Snoozes `pr_id` until `until`; what has happened so far is handled, so
+/// only newer activity brings it back early.
 pub fn snooze(conn: &mut Connection, pr_id: &str, until: &str) -> DbResult<Undo> {
-    let prior = db::snooze(conn, pr_id, until)?;
+    let handled = latest_event_time(conn, pr_id)?;
+    let prior = db::snooze(conn, pr_id, until, handled.as_deref())?;
     Ok(undo_for(pr_id, prior))
 }
 

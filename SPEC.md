@@ -81,7 +81,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - I7 [approved, must] Others' drafts show as WAITING / DRAFT, not NEEDS_ME, unless they mention me (I16). | gate: src-tauri/src/inbox/derive_tests.rs | serves: I1
 - I8 [approved, must] A PR open with no activity for `stale_days` is flagged stale. | gate: src-tauri/src/inbox/stale_tests.rs
 - I9 [approved, must] `inbox_list(filter)` and `inbox_counts()` return correct buckets on fixtures. | gate: src-tauri/src/inbox/query_tests.rs
-- I10 [approved, must] `mark_done` sets `handled_until` to the latest event time; `snooze`, `pin`, `unpin` and `undo` all work. | gate: src-tauri/src/inbox/disposition_tests.rs
+- I10 [approved, must] `mark_done` and `snooze` set `handled_until` to the latest event time; `snooze`, `pin`, `unpin` and `undo` all work. | gate: src-tauri/src/inbox/disposition_tests.rs
 - I11 [approved, must] My own activity never resurfaces a PR. | gate: src-tauri/src/inbox/resurface_tests.rs | serves: I3
 - I12 [approved, must] The scheduler tick wakes expired snoozes without waiting for a sync. | gate: src-tauri/src/inbox/snooze_tests.rs | serves: I3
 - I13 [approved, must] Pinned PRs sort to the top of their bucket regardless of disposition. | gate: src-tauri/src/inbox/query_tests.rs | serves: U1

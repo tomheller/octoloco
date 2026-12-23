@@ -165,13 +165,24 @@ pub fn mark_done(
     })
 }
 
-/// Snoozes `pr_id` until `until`.
-pub fn snooze(conn: &mut Connection, pr_id: &str, until: &str) -> DbResult<LocalSnapshot> {
+/// Snoozes `pr_id` until `until`, with `handled_until` the latest event time
+/// seen, so only later activity ends the snooze early. An existing later
+/// `handled_until` is kept.
+pub fn snooze(
+    conn: &mut Connection,
+    pr_id: &str,
+    until: &str,
+    handled_until: Option<&str>,
+) -> DbResult<LocalSnapshot> {
     check_pr(pr_id)?;
     check_time("snoozed_until", Some(until))?;
+    check_time("handled_until", handled_until)?;
     apply(conn, pr_id, |s| {
         s.disposition = Disposition::Snoozed;
         s.snoozed_until = Some(until.to_string());
+        if s.handled_until.as_deref() < handled_until {
+            s.handled_until = handled_until.map(str::to_string);
+        }
     })
 }
 
@@ -216,8 +227,13 @@ impl Db {
     }
 
     /// [`snooze`] on the writer connection.
-    pub fn snooze(&self, pr_id: &str, until: &str) -> DbResult<LocalSnapshot> {
-        self.write(|c| snooze(c, pr_id, until))
+    pub fn snooze(
+        &self,
+        pr_id: &str,
+        until: &str,
+        handled_until: Option<&str>,
+    ) -> DbResult<LocalSnapshot> {
+        self.write(|c| snooze(c, pr_id, until, handled_until))
     }
 
     /// [`set_pinned`] on the writer connection.

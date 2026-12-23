@@ -47,7 +47,7 @@ fn done_creates_row_and_returns_defaults() {
 fn each_action_returns_the_prior_snapshot() {
     let mut conn = open_in_memory().unwrap();
     seed_viewed(&conn);
-    let p0 = snooze(&mut conn, "PR1", LATER).unwrap();
+    let p0 = snooze(&mut conn, "PR1", LATER, None).unwrap();
     assert_eq!(p0, LocalSnapshot::default());
     let p1 = set_pinned(&mut conn, "PR1", true).unwrap();
     assert_eq!(p1.disposition, Disposition::Snoozed);
@@ -70,7 +70,7 @@ fn restore_writes_snapshot_back_exactly() {
     let mut conn = open_in_memory().unwrap();
     seed_viewed(&conn);
     set_pinned(&mut conn, "PR1", true).unwrap();
-    let before = snooze(&mut conn, "PR1", LATER).unwrap();
+    let before = snooze(&mut conn, "PR1", LATER, None).unwrap();
     let mid = mark_done(&mut conn, "PR1", NOW, Some(EV)).unwrap();
     let replaced = restore_local_state(&mut conn, "PR1", &mid).unwrap();
     assert_eq!(state(&conn, "PR1"), mid);
@@ -93,7 +93,7 @@ fn no_remote_table_or_viewed_column_is_touched() {
     seed_viewed(&conn);
     let before = conn.total_changes();
     mark_done(&mut conn, "PR1", NOW, None).unwrap();
-    snooze(&mut conn, "PR1", LATER).unwrap();
+    snooze(&mut conn, "PR1", LATER, None).unwrap();
     set_pinned(&mut conn, "PR1", true).unwrap();
     restore_local_state(&mut conn, "PR1", &LocalSnapshot::default()).unwrap();
     // One row changed per action, all on pr_local_state.
@@ -123,7 +123,7 @@ fn bad_input_is_refused_before_any_write_without_echo() {
     for err in [
         mark_done(&mut conn, "PR1", bad, None).unwrap_err(),
         mark_done(&mut conn, "PR1", NOW, Some(bad)).unwrap_err(),
-        snooze(&mut conn, "PR1", bad).unwrap_err(),
+        snooze(&mut conn, "PR1", bad, None).unwrap_err(),
         set_pinned(&mut conn, "", true).unwrap_err(),
         restore_local_state(
             &mut conn,

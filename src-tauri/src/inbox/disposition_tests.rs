@@ -157,7 +157,7 @@ fn snooze_sets_snoozed_until_and_disposition() {
     let u = snooze(&mut conn, "P1", LATER).unwrap();
     assert_eq!(
         row(&conn, "P1"),
-        Some(row_of("SNOOZED", 0, None, Some(LATER), None))
+        Some(row_of("SNOOZED", 0, None, Some(LATER), Some(E2)))
     );
     assert_eq!(u.prior, LocalSnapshot::default());
 }

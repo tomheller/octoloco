@@ -212,7 +212,7 @@ fn undo_takes_the_token_back_in_and_returns_the_redo_token() {
     assert_eq!(stored(&t.db), Some(before_snooze));
     assert_eq!(
         redo,
-        token("SNOOZED", true, None, Some(T_UNTIL), None),
+        token("SNOOZED", true, None, Some(T_UNTIL), Some(T_LATEST)),
         "undo returns the state it replaced"
     );
     // Undoing the undo redoes the snooze.
