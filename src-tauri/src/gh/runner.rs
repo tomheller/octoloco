@@ -165,6 +165,10 @@ fn classify(stderr: &str) -> GhError {
         GhError::NotAuthenticated
     } else if s.contains("rate limit") {
         GhError::RateLimited { reset: 0 }
+    } else if s.contains("saml") {
+        // GitHub's sentence names a token, so it would be withheld below; the
+        // detail sync needs to know that this is about one org's sign-on.
+        GhError::Network("blocked by the organization's SAML sign-on".into())
     } else {
         // Never pass through anything that could carry a credential.
         let line = s.lines().next().unwrap_or("");
@@ -314,6 +318,12 @@ mod tests {
                 GhError::NotAuthenticated,
             ),
             ("API rate limit exceeded", GhError::RateLimited { reset: 0 }),
+            // It names a token, yet says which org's sign-on is in the way.
+            (
+                "Resource protected by organization SAML enforcement. You must grant \
+                 your OAuth token access to this organization.",
+                GhError::Network("blocked by the organization's SAML sign-on".into()),
+            ),
             (
                 "dial tcp: no route",
                 GhError::Network("dial tcp: no route".into()),
