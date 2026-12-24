@@ -237,21 +237,23 @@
   <div class="head">
     <h2 id="repos-title">Repos</h2>
     <span class="sub" data-testid="repos-count">{cloned} of {total} cloned</span>
+    <span class="head-acts">
+      <button type="button" class="link" data-testid="repos-refresh" disabled={refreshing} onclick={() => api.refreshRepoCatalog(true)}>{refreshing ? "Refreshing…" : "Refresh from GitHub"}</button>
+      {#if rescan}
+        <button type="button" class="link" data-testid="repos-rescan" disabled={scanning} onclick={() => sync(true, true)}>{scanning ? "Scanning…" : "Rescan folders"}</button>
+      {/if}
+    </span>
+  </div>
+  <div class="controls">
+    <input class="filter" type="search" placeholder="Filter repos" aria-label="Filter repos" bind:value={filter} />
+    <Select label="Show" bind:value={show} options={REPO_SHOW} onchange={(v) => remember("octoloco.repos.show", v)} />
+    <Select label="Sort by" bind:value={sort} options={REPO_SORT} onchange={(v) => remember("octoloco.repos.sort", v)} />
     {#if orgs.length > 1 && !searching}
       <span class="fold">
         <button type="button" class="link" onclick={() => setAll(true)} disabled={collapsed.length === 0}>Expand all</button>
         <button type="button" class="link" onclick={() => setAll(false)} disabled={orgs.every(([o]) => collapsed.includes(o))}>Collapse all</button>
       </span>
     {/if}
-    <button type="button" class="link" data-testid="repos-refresh" disabled={refreshing} onclick={() => api.refreshRepoCatalog(true)}>{refreshing ? "Refreshing…" : "Refresh from GitHub"}</button>
-    {#if rescan}
-      <button type="button" class="link" data-testid="repos-rescan" disabled={scanning} onclick={() => sync(true, true)}>{scanning ? "Scanning…" : "Rescan folders"}</button>
-    {/if}
-    <span class="controls">
-      <Select label="Show" bind:value={show} options={REPO_SHOW} onchange={(v) => remember("octoloco.repos.show", v)} />
-      <Select label="Sort by" bind:value={sort} options={REPO_SORT} onchange={(v) => remember("octoloco.repos.sort", v)} />
-      <input class="filter" type="search" placeholder="Filter repos" aria-label="Filter repos" bind:value={filter} />
-    </span>
   </div>
 
   {#if failed}
@@ -332,12 +334,12 @@
                 {:else if $cloneRunning[r.repo_id] !== undefined}
                   <button type="button" onclick={() => cancelOne(r)}>Cancel</button>
                 {:else if $cloneFailures[r.repo_id]}
-                  <button type="button" class="primary" aria-label={`Retry ${r.full_name}`} onclick={() => clone(r)}>Retry</button>
+                  <button type="button" aria-label={`Retry ${r.full_name}`} onclick={() => clone(r)}>Retry</button>
                   {#if httpsMightHelp($cloneFailures[r.repo_id])}
                     <button type="button" aria-label={`Retry ${r.full_name} over HTTPS`} onclick={() => clone(r, false)}>Try HTTPS</button>
                   {/if}
                 {:else}
-                  <button type="button" class="primary" aria-label={`Clone ${r.full_name}`} onclick={() => clone(r)}>Clone</button>
+                  <button type="button" aria-label={`Clone ${r.full_name}`} onclick={() => clone(r)}>Clone</button>
                 {/if}
               </span>
             </li>
@@ -368,10 +370,11 @@
 
 <style>
   .repos { padding: var(--s-5) var(--s-7); font: var(--t-body); color: var(--text); max-width: 960px; overflow: auto; }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
+  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-3); }
+  .head-acts { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: var(--s-2); }
   h2 { margin: 0; font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; }
   .sub, .muted { color: var(--muted); }
-  .controls { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); }
   .filter { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); min-width: 220px; }
   .org { margin-bottom: var(--s-5); }
   .org-h { display: flex; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-2); }
@@ -380,7 +383,7 @@
   .fold-btn:disabled { opacity: 1; cursor: default; }
   .chev { display: inline-flex; color: var(--muted); transition: transform 0.12s; }
   .chev.open { transform: rotate(90deg); }
-  .fold { display: inline-flex; gap: var(--s-2); }
+  .fold { margin-left: auto; display: inline-flex; gap: var(--s-3); }
   .fold .link { height: auto; padding: 0; border: 0; background: none; color: var(--text-2); font: var(--t-chip); }
   ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
   li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--border); }

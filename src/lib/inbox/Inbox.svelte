@@ -488,7 +488,7 @@
   <section class="pane" aria-labelledby="inbox-h">
     <div class="head">
       <div class="head-main">
-        <h1 id="inbox-h">{title}</h1>
+        <h1 id="inbox-h" class:page={!!bucketView}>{title}</h1>
         {#if vm && !bucketView}
           {#if vm.headline.kind === "left"}
             <p class="headline" data-testid="inbox-headline" data-kind="left">
@@ -849,6 +849,9 @@
     text-transform: uppercase;
     color: var(--muted);
   }
+  /* A list of its own is a page like Repos and Worktrees, with their title. */
+  h1.page { font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; text-transform: none; color: var(--text); }
+  .split h1.page { font-size: 26px; }
   .headline {
     margin: 0;
     font: var(--t-heading);

@@ -126,27 +126,27 @@
     <h2 id="worktree-manager-title">Worktrees</h2>
     <span class="sub">{worktrees.length} {worktrees.length === 1 ? "worktree" : "worktrees"}</span>
     {#if onscan}
-      <button type="button" class="btn sm" data-testid="worktree-scan" disabled={scanning} onclick={scan}>{scanning ? "Scanning…" : "Rescan folders"}</button>
-    {/if}
-    {#if worktrees.length > 0}
-      <span class="controls">
-        <Select label="Show" bind:value={show} options={TREE_SHOW} onchange={(v) => remember("octoloco.worktrees.show", v)} />
-        <Select label="Sort by" bind:value={sort} options={TREE_SORT} onchange={(v) => remember("octoloco.worktrees.sort", v)} />
-        <input class="filter" type="search" placeholder="Filter worktrees" aria-label="Filter worktrees" bind:value={filter} />
-      </span>
+      <span class="head-acts"><button type="button" class="btn sm" data-testid="worktree-scan" disabled={scanning} onclick={scan}>{scanning ? "Scanning…" : "Rescan folders"}</button></span>
     {/if}
   </header>
+  {#if worktrees.length > 0}
+    <div class="controls">
+      <input class="filter" type="search" placeholder="Filter worktrees" aria-label="Filter worktrees" bind:value={filter} />
+      <Select label="Show" bind:value={show} options={TREE_SHOW} onchange={(v) => remember("octoloco.worktrees.show", v)} />
+      <Select label="Sort by" bind:value={sort} options={TREE_SORT} onchange={(v) => remember("octoloco.worktrees.sort", v)} />
+    </div>
+  {/if}
   {#if scanNote}<p class="empty" role="status" data-testid="worktree-scan-note">{scanNote}</p>{/if}
 
   {#if closed.length > 0}
     <div class="cleanup" data-testid="worktree-cleanup">
       {#if askClean}
         <span role="alert" class="ask">Remove {closed.length} {closed.length === 1 ? "worktree" : "worktrees"} of merged or closed PRs? Ones with uncommitted changes are kept.</span>
-        <button type="button" class="btn danger" disabled={busy} data-testid="worktree-cleanup-confirm" onclick={cleanClosed}>Confirm clean up</button>
-        <button type="button" class="btn" onclick={() => (askClean = false)}>Keep</button>
+        <button type="button" class="btn sm danger" disabled={busy} data-testid="worktree-cleanup-confirm" onclick={cleanClosed}>Confirm clean up</button>
+        <button type="button" class="btn sm" onclick={() => (askClean = false)}>Keep</button>
       {:else}
         <span>{closed.length} {closed.length === 1 ? "worktree belongs" : "worktrees belong"} to merged or closed PRs.</span>
-        <button type="button" class="btn" data-testid="worktree-cleanup-ask" onclick={() => (askClean = true)}>Clean up…</button>
+        <button type="button" class="btn sm" data-testid="worktree-cleanup-ask" onclick={() => (askClean = true)}>Clean up…</button>
       {/if}
     </div>
   {/if}
@@ -164,21 +164,22 @@
             <code title={wt.path}>{relToRoot(wt.path, root)}</code>
             <span class="branch">{wt.repo ? `${wt.repo} · ` : ""}{wt.branch || "no branch (detached)"}</span>
           </span>
-          {#if wt.pr_closed}<span class="pill" data-testid="worktree-closed">PR merged or closed</span>{/if}
+          <span class="tags">
+            {#if wt.pr_closed}<span class="pill" data-testid="worktree-closed">PR merged or closed</span>{/if}
+            {#if wt.managed === false}<span class="pill own" title="Octoloco did not make this one, so it will not remove it." data-testid="worktree-own">Made by you</span>{/if}
+          </span>
           <span class="acts">
             {#if pending === wt.path}
               <span role="alert" class="ask">Remove {wt.path}?</span>
-              <button type="button" class="btn danger" disabled={busy} onclick={() => confirmRemove(wt.path)}>Confirm remove</button>
-              <button type="button" class="btn" onclick={() => (pending = null)}>Keep</button>
+              <button type="button" class="btn sm danger" disabled={busy} onclick={() => confirmRemove(wt.path)}>Confirm remove</button>
+              <button type="button" class="btn sm" onclick={() => (pending = null)}>Keep</button>
             {:else}
               {#if onlaunch}
-                <button type="button" class="btn" data-testid="worktree-editor" onclick={() => onlaunch(wt.path, "editor")}>Editor</button>
-                <button type="button" class="btn" data-testid="worktree-terminal" onclick={() => onlaunch(wt.path, "terminal")}>Terminal</button>
+                <button type="button" class="btn sm" data-testid="worktree-editor" onclick={() => onlaunch(wt.path, "editor")}>Editor</button>
+                <button type="button" class="btn sm" data-testid="worktree-terminal" onclick={() => onlaunch(wt.path, "terminal")}>Terminal</button>
               {/if}
               {#if wt.managed !== false}
-                <button type="button" class="btn" onclick={() => (pending = wt.path)}>Remove</button>
-              {:else}
-                <span class="own" title="Octoloco did not make this one, so it will not remove it." data-testid="worktree-own">Made by you</span>
+                <button type="button" class="btn sm" onclick={() => (pending = wt.path)}>Remove</button>
               {/if}
             {/if}
           </span>
@@ -195,22 +196,26 @@
 
 <style>
   .worktree-manager { padding: var(--s-5) var(--s-7); font: var(--t-body); color: var(--text); max-width: 960px; }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3); margin-bottom: var(--s-4); }
+  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-3); }
+  .head-acts { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: var(--s-2); }
   h2 { margin: 0; font: var(--t-count); font-size: 44px; line-height: 1.1; letter-spacing: -0.02em; }
   .sub { color: var(--muted); }
-  .controls { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-bottom: var(--s-4); }
   .filter { height: 30px; width: 220px; padding: 0 var(--s-3); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: var(--t-body); }
   .cleanup { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
   .empty { color: var(--muted); }
-  ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--border); }
-  li { display: grid; grid-template-columns: 28px minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-1); border-top: 1px solid var(--border); }
+  ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+  ul:empty { display: none; }
+  li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-top: 1px solid var(--border); }
+  li:first-child { border-top: 0; }
+  .tags { display: inline-flex; gap: var(--s-1); }
   .ic { color: var(--muted); display: inline-flex; }
   .what { display: flex; flex-direction: column; gap: var(--s-0_5); min-width: 0; }
   code { font: var(--t-mono); color: var(--text); overflow-wrap: anywhere; }
   .branch { font: var(--t-mono); color: var(--muted); }
   .pill { flex: none; padding: 2px var(--s-2); border-radius: var(--r-sm); background: var(--wait-bg); color: var(--wait-fg); font: var(--t-chip); font-weight: 500; white-space: nowrap; }
   .acts { display: inline-flex; align-items: center; gap: var(--s-2); }
-  .own { color: var(--muted); font: var(--t-chip); }
+  .pill.own { background: var(--neutral-bg); color: var(--neutral-fg); }
   .ask { color: var(--attn-fg); font-weight: 500; }
   .btn.danger { border-color: var(--danger); background: var(--fail-bg); color: var(--fail-fg); }
   [role="status"] { margin-top: var(--s-3); color: var(--text-2); }

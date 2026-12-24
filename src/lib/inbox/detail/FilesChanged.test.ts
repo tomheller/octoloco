@@ -41,7 +41,7 @@ describe("U9 clause 1 (item 124): Files changed lists each file with path and li
       "src/moved.ts",
     ]);
     expect(rows.map((r) => within(r).getByTestId("file-additions").textContent)).toEqual(["+12", "+40", "+0", "+1"]);
-    expect(rows.map((r) => within(r).getByTestId("file-deletions").textContent)).toEqual(["-3", "-0", "-88", "-1"]);
+    expect(rows.map((r) => within(r).getByTestId("file-deletions").textContent)).toEqual(["−3", "−0", "−88", "−1"]);
   });
 
   it("added, removed and renamed files carry a status word; modified ones do not", async () => {
@@ -57,7 +57,7 @@ describe("U9 clause 1 (item 124): Files changed lists each file with path and li
   it("the tally counts files and sums the lines", async () => {
     const section = await pane();
     expect(within(section).getByTestId("detail-files-tally").textContent?.replace(/\s+/g, " ").trim()).toBe(
-      "4 files, +53 -92",
+      "4 files, +53 −92",
     );
   });
 

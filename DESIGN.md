@@ -1,8 +1,9 @@
 # Octoloco — Design
 
 Local-first desktop app (Tauri + Svelte) that gets one developer to inbox zero on GitHub pull requests.
-Calm, fast, keyboard-driven. **Read-only against GitHub**: the only actions are *open in browser* and
-local git actions (worktree, open in editor/terminal). All triage state (done, snooze, pin, last-seen)
+Calm, fast, keyboard-driven. **Read-only against GitHub, with one exception**: a review you submit
+yourself (Finish review). Everything else is *open in browser* or a local git action (worktree, open in
+editor/terminal). All triage state (done, snooze, pin, last-seen)
 lives in the local SQLite cache — see `docs/schema.sql` and `docs/sync-design.md`.
 
 - Live canvas (hi-fi screens, current look): https://claude.ai/artifact/5dmunZhL1WFFeYqvPAoD3A
@@ -96,11 +97,22 @@ Checks · Files changed (list only). Sections are flat (a quiet label over the b
 single lines (collapsible). Right panel 272px: reviewers (user/team/bot + state), Local (clone, worktree), labels, branch.
 
 ### Review view
-Fills the window over the app (`r`, or Review changes). Header: PR, viewed progress, Mark as reviewed.
+Fills the window over the app (`r`, or Review changes). Header: PR, viewed progress, Finish review with the number of
+comments not sent yet.
 Tools: All changes / Since my review, Unified / Side by side, Hide whitespace. File tree on the left with a
 viewed box per file, one file at a time on the right, keys in the footer. Added lines use `--ok-bg`, removed
 ones `--fail-bg`, the changed part of a line a stronger tint of the same. Images: Side by side · Onion ·
-Swipe · Pixel diff, at Fit, 100% or 400%. Nothing here is sent to GitHub.
+Swipe · Pixel diff, at Fit, 100% or 400%.
+
+**Comments** all look the same (a card with its place, a chip and the text): *Not sent yet* on mine that wait, author
+and time on those from GitHub, resolved ones folded. A line comment sits under its last line, a file comment under the
+file's name, an image comment under the image with the number of its area. Drag over the line numbers, or shift-click,
+for several lines; a `+` shows on the numbers that take a comment. *Mark an area* on an image draws a numbered box.
+Typed text is never thrown away: leaving a comment open keeps it as a waiting one.
+
+**Finish review** (`r`) is a popover under its button and the only place that sends: Comment / Approve / Request
+changes / Only mark as reviewed (stays local), a summary, the waiting comments, and above the button in words what is
+missing or what went wrong. On my own PR, Approve and Request changes are off. The button says what it will do.
 
 ---
 
@@ -112,11 +124,13 @@ Swipe · Pixel diff, at Fit, 100% or 400%. Nothing here is sent to GitHub.
 - **Human vs bot.** Human = round initials avatar. Team = outlined square with users icon.
   Bot = filled `--bot-bg` square with bot icon + `BOT` tag, `--bot-fg` name. Bot color is never used for humans.
 - **One loud thing per row** — the reason chip. Everything else is muted meta.
-- **One primary button per view** (`--primary`).
+- **One primary button per view** (`--primary`). A button that repeats in every row (Clone) is never primary.
 - **Inbox zero** is quiet: concentric hairline rings + check, "Inbox zero", next-up links (snoozed returning, waiting). No confetti.
 - Light and dark are equal citizens; dark uses lighter tints for fg and deep low-chroma bgs. Text ≥ 4.5:1 everywhere.
 - Fonts: Geist (UI), Geist Mono (repo#num, SHAs, paths, sizes, kbd) with tabular numerals, Instrument Serif for the "N left" count and page titles.
 - Surfaces are warm paper (`--bg #F6F5F1`), the accent is ultramarine (`--primary #3D3DE8`; dark `#A3A3FF`). Settings-style pages are flat: hairline-separated rows, no card boxes.
+- **List pages** (Repos, Worktrees) share one frame: title and count with the page's buttons on the right; below it filter, Show and Sort by from the left; then rows in one bordered card. Snoozed, Waiting, Done and Pinned carry the same title.
+- Removed lines are written with a minus sign (−38), never a hyphen.
 - Icons: 24-grid stroke icons, 1.8px stroke, round caps (Lucide-compatible shapes). Sizes 13–17px.
 
 ## 3b. Logo, tray & badges (`design/logo/`)

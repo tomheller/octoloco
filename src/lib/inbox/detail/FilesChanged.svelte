@@ -23,7 +23,7 @@
   {#if view.files.length}
     <p class="tally" data-testid="detail-files-tally">
       {view.files.length} file{view.files.length === 1 ? "" : "s"},
-      <span class="add">+{view.additions}</span> <span class="del">-{view.deletions}</span>
+      <span class="add">+{view.additions}</span> <span class="del">−{view.deletions}</span>
       {#if onreview}<button type="button" class="btn sm" data-testid="files-review" onclick={onreview}>Review changes</button>{/if}
     </p>
     {#if insights.risks.length || insights.noTests}
@@ -41,7 +41,7 @@
           <span class="path" data-testid="file-path">{f.path}</span>
           {#if word}<span class="status" data-testid="file-status">{word}</span>{/if}
           <span class="add" data-testid="file-additions">+{f.additions}</span>
-          <span class="del" data-testid="file-deletions">-{f.deletions}</span>
+          <span class="del" data-testid="file-deletions">−{f.deletions}</span>
         </li>
       {/each}
     </ul>
