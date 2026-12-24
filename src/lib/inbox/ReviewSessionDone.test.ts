@@ -2,10 +2,11 @@
 // (or snoozing it) from the detail pane moves the session on, the session's own
 // Done button does the same Done as the row key, and the summary still names a
 // PR that left the Needs-me list while the session ran.
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { inboxRow } from "./fixtures";
 import ReviewSession from "./ReviewSession.svelte";
+import type { SessionState } from "./sessionState";
 
 const A = inboxRow({ node_id: "PR_A", number: 1, title: "Alpha" });
 const B = inboxRow({ node_id: "PR_B", number: 2, title: "Beta" });
@@ -109,6 +110,46 @@ describe("the summary of a PR that left the list", () => {
   it("keeps showing the current PR if it leaves the list while it is on screen", async () => {
     const view = await start();
     await view.rerender({ rows: [B, C] });
+    expect(current()).toContain("Alpha");
+  });
+});
+
+describe("the review view in a session (U67)", () => {
+  it("opens each PR's changes as the session lands on it, unless turned off", async () => {
+    localStorage.clear();
+    const onread = vi.fn();
+    await start({ onread });
+    expect(onread.mock.calls).toEqual([["PR_A"]]);
+    await click("Next");
+    expect(onread).toHaveBeenLastCalledWith("PR_B");
+    cleanup();
+    render(ReviewSession, { props: { rows: [A], onread } });
+    await fireEvent.click(screen.getByTestId("session-read"));
+    await fireEvent.click(screen.getByLabelText(/Alpha/));
+    await click("Start session");
+    expect(onread).toHaveBeenCalledTimes(2);
+    localStorage.clear();
+  });
+
+  it("moves on from there, and ends after the last PR", async () => {
+    let state: SessionState | null = null;
+    const ondone = vi.fn(async (_id: string) => true);
+    await start({ onread: vi.fn(), ondone, onstate: (s: SessionState | null) => (state = s) });
+    expect(state).toMatchObject({ id: "PR_A", at: 1, total: 3, budget: null });
+    expect(await state!.next("done")).toBe(true);
+    await vi.waitFor(() => expect(state).toMatchObject({ id: "PR_B", at: 2 }));
+    await state!.next("skipped");
+    await vi.waitFor(() => expect(state).toMatchObject({ id: "PR_C", at: 3 }));
+    await state!.next("done");
+    await vi.waitFor(() => expect(state).toBeNull());
+    expect(ondone.mock.calls).toEqual([["PR_A"], ["PR_C"]]);
+    expect(screen.getByTestId("session-completed").textContent).toBe("Completed: 2");
+  });
+
+  it("stays on a PR that could not be marked done", async () => {
+    let state: SessionState | null = null;
+    await start({ ondone: async () => false, onstate: (s: SessionState | null) => (state = s) });
+    expect(await state!.next("done")).toBe(false);
     expect(current()).toContain("Alpha");
   });
 });

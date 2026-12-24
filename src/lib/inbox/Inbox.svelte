@@ -38,6 +38,7 @@
   import type { AccountInfo } from "../bindings";
   import InboxDetail from "./InboxDetail.svelte";
   import ReviewSession from "./ReviewSession.svelte";
+  import type { SessionState } from "./sessionState";
   import VirtualList from "./VirtualList.svelte";
   import { ciGlyph, diffParts, estLabel, formatAge, newEventsLabel, reviewGlyph } from "./rowMeta";
   import { inboxErrorMessage, type InboxScreenState } from "./screen";
@@ -118,6 +119,7 @@
     onopen = () => {},
     onworktree = () => {},
     onreview = null,
+    onsession,
     ongowaiting = () => {},
     onclose = () => {},
     loadDetail,
@@ -162,6 +164,8 @@
     onworktree?: (row: InboxRow) => void;
     /** Opens the review view for the selected PR (U58). */
     onreview?: ((row: InboxRow) => void) | null;
+    /** What the running review session is on (U67); null when none runs. */
+    onsession?: (s: SessionState | null) => void;
     /** The inbox-zero "waiting on others" link (g w). */
     ongowaiting?: () => void;
     /** Called when Esc closes the open detail pane. */
@@ -560,7 +564,7 @@
       <p class="loading" role="status" data-testid="inbox-loading">Loading your inbox…</p>
     {:else if vm && reviewing && !bucketView}
       <div class="session">
-        <ReviewSession bind:this={session} rows={needsMe} onselect={onsessionselect} ondone={actionsApi ? (id) => doneFromSession(id) : undefined} api={actionsApi ?? null} />
+        <ReviewSession bind:this={session} rows={needsMe} onselect={onsessionselect} onread={onreview ? (id) => { const r = needsMe.find((n) => n.node_id === id); if (r) onreview(r); } : undefined} onstate={onsession} ondone={actionsApi ? (id) => doneFromSession(id) : undefined} api={actionsApi ?? null} />
         <button type="button" class="close-btn" onclick={() => (reviewing = false)}>Close</button>
       </div>
     {:else if vm}

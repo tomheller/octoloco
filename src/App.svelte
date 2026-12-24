@@ -15,6 +15,7 @@
   import type { AccountInfo, ScanSummary, WorktreeInfo_Serialize } from "./lib/bindings";
   import OpenFlow from "./lib/worktree/OpenFlow.svelte";
   import ReviewView from "./lib/review/ReviewView.svelte";
+  import type { SessionState } from "./lib/inbox/sessionState";
   import { planFor, type LaunchChoice, type OpenPlan } from "./lib/worktree/openFlow";
 import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/claude/review";
   import { batchAdvice, clearFailure, isFailure, MESSAGES as CLONE_MESSAGES, recordFailure, stopsBatch } from "./lib/repos/failures";
@@ -358,6 +359,15 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   }
   /** U58: the PR whose changes fill the window (the r key); null when closed. */
   let review = $state<{ node_id: string; repo_id: number; repo_full_name: string; number: number; title: string } | null>(null);
+  /** U67: the running review session, and what was just sent, for the review view. */
+  let session = $state.raw<SessionState | null>(null);
+  let justSent = $state<string | null>(null);
+  $effect(() => {
+    // The session ended from the review view: its summary is behind it.
+    if (session === null && untrack(() => inSession)) review = null;
+    inSession = session !== null && review?.node_id === session.id;
+  });
+  let inSession = false;
   function startReview() {
     const row = inboxScreen?.focusedPr();
     if (row && !openFlow) review = row;
@@ -795,6 +805,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
       bucketView={inboxBucketView}
       onworktree={() => void startOpenFlow()}
       onreview={startReview}
+      onsession={(s) => (session = s)}
       ongowaiting={() => (view = "Waiting")}
       onopen={() => (detailOpen = true)}
       onclose={() => (detailOpen = false)}
@@ -823,7 +834,10 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   />
 {/if}
 {#if review}
-  <ReviewView {api} pr={review} onclose={() => (review = null)} />
+  {#key review.node_id}
+    <ReviewView {api} pr={review} session={session?.id === review.node_id ? session : null} said={justSent}
+      onsent={(s) => (justSent = s)} onclose={() => { review = null; justSent = null; }} />
+  {/key}
 {/if}
 <Palette bind:this={palette} rows={paletteRows} {keymap} actions={paletteActions} onopen={paletteOpen} />
 <KeymapHelp rows={keymap.helpRows()} open={helpOpen} onclose={() => (helpOpen = false)} />

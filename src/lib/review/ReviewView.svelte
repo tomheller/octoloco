@@ -19,14 +19,25 @@
   import { targetOf } from "./suggest";
   import { IMAGE_MODES, loadPrefs, savePrefs, type ReviewPrefs } from "./prefs";
   import { treeOrder, treeRows } from "./tree";
+  import type { SessionState } from "../inbox/sessionState";
+  import { fmtClock } from "../inbox/sessionTime";
 
   let {
     api,
     pr,
+    session = null,
+    said = null,
+    onsent,
     onclose,
   }: {
     api: Pick<Api, "openReview" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
+    /** The review session this PR is in (U67). */
+    session?: SessionState | null;
+    /** What was sent for the PR before this one. */
+    said?: string | null;
+    /** A review was sent; the words name what and where. */
+    onsent?: (what: string | null) => void;
     onclose: () => void;
   } = $props();
 
@@ -299,7 +310,17 @@
     choice = "Comment";
     finishing = false;
     sent = SENT[verdict];
-    await api.refresh();
+    onsent?.(`${sent}: ${pr.repo_full_name}#${pr.number}`);
+    void api.refresh();
+    if (session) await moveOn("done");
+  }
+  /** On to the session's next PR (U67); what was typed here is kept. */
+  let moving = $state(false);
+  async function moveOn(m: "done" | "skipped") {
+    if (!session || moving || sending) return;
+    moving = true;
+    saveFailed = !(await session.next(m));
+    moving = false;
   }
   /** How many threads there were before the comments just sent; null when none are awaited. */
   let unsynced: number | null = null;
@@ -489,6 +510,14 @@
       <span class="ref">{pr.repo_full_name}#{pr.number}</span>
       <h2>{pr.title}</h2>
     </div>
+    {#if said && !sent}<span class="ok" role="status" data-testid="review-said"><Icon name="check" size={14} />{said}</span>{/if}
+    {#if session}
+      <span class="count session" data-testid="review-session" class:over={session.budget !== null && session.elapsed >= session.budget}>
+        {session.at} of {session.total} · {fmtClock(session.elapsed)}{session.budget === null ? "" : ` of ${fmtClock(session.budget)}`}{session.paused ? " · paused" : ""}
+      </span>
+      <button type="button" class="btn sm" data-testid="session-skip" disabled={moving || sending} onclick={() => { onsent?.(null); void moveOn("skipped"); }}>Skip</button>
+      <button type="button" class="btn sm" data-testid="session-done" disabled={moving || sending} title="Marks it done in the inbox without sending anything" onclick={() => { onsent?.(null); void moveOn("done"); }}>{session.at === session.total ? "Done, end session" : "Done, next PR"}</button>
+    {/if}
     {#if data && files.length}
       <span class="count" data-testid="review-progress">{seen} of {files.length} viewed</span>
       <progress max={files.length} value={seen} aria-label="Files viewed"></progress>
@@ -674,6 +703,8 @@
   h2 { margin: 0; font: var(--t-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   h3 { margin: 0; font: var(--t-heading); }
   .count { font: var(--t-chip); color: var(--text-2); white-space: nowrap; }
+  .session { font-variant-numeric: tabular-nums; }
+  .session.over { color: var(--fail-fg); }
   progress { appearance: none; width: 96px; height: 6px; border: 0; border-radius: var(--r-pill); overflow: hidden; background: var(--hover); }
   progress::-webkit-progress-bar { background: var(--hover); }
   progress::-webkit-progress-value { background: var(--primary); }

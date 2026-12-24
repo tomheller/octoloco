@@ -19,15 +19,18 @@
   //   summary -> completed and skipped counts, minutes spent per PR against
   //              its estimate; a planned session is saved to the local history
   //              (D10) as it ends; "New session" returns to select
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import type { InboxRow, LeftOut, PlannedPr, SessionOrder, SessionPlan } from "../bindings";
   import type { Api } from "../api";
   import { estLabel } from "./rowMeta";
   import { budgetShare, fmtClock, fmtSpent } from "./sessionTime";
+  import { loadRead, saveRead, type SessionState } from "./sessionState";
 
   let {
     rows,
     onselect = () => {},
+    onread,
+    onstate,
     ondone,
     api = null,
     clock = () => Date.now(),
@@ -40,6 +43,10 @@
     rows: InboxRow[];
     /** Called with the PR id each time navigation lands on a PR. */
     onselect?: (id: string) => void;
+    /** Opens the PR's changes (U67); without it the session does not offer to. */
+    onread?: (id: string) => void;
+    /** Told what the running session is on, and null when none runs. */
+    onstate?: (s: SessionState | null) => void;
     /**
      * Marks the PR done in the inbox, as the Done key does anywhere; resolves
      * true once it is. Without it the session's Done only records the result.
@@ -205,6 +212,7 @@
     }
     index = i;
     onselect(queue[i]);
+    if (read) onread?.(queue[i]);
   }
 
   function start() {
@@ -285,6 +293,33 @@
     recorded = "error" in r ? "failed" : "saved";
   }
 
+  /** Opens each PR in the review view as the session lands on it (U67). */
+  let read = $state(loadRead());
+  function setRead(on: boolean) {
+    read = on;
+    saveRead(on);
+  }
+
+  /** From the review view: the PR is dealt with there, and after the last one the session ends. */
+  async function next(m: Mark): Promise<boolean> {
+    const id = current;
+    if (id === null || phase !== "active") return false;
+    const last = index >= queue.length - 1;
+    if (m === "skipped") mark("skipped");
+    else {
+      await done();
+      if (marks[id] !== "done") return false;
+    }
+    if (last) await end();
+    // Moving on from the review view stays in it.
+    else if (!read && current !== null) onread?.(current);
+    return true;
+  }
+  $effect(() => {
+    onstate?.(phase === "active" && current !== null ? { id: current, at: index + 1, total: queue.length, elapsed, budget: timed ? budget * 60 : null, paused, next } : null);
+  });
+  onDestroy(() => onstate?.(null));
+
   function reset() {
     picked = [];
     queue = [];
@@ -299,6 +334,12 @@
     phase = "select";
   }
 </script>
+
+{#snippet reading()}
+  {#if onread}
+    <label class="read"><input type="checkbox" checked={read} data-testid="session-read" onchange={(e) => setRead(e.currentTarget.checked)} />Open each PR's changes</label>
+  {/if}
+{/snippet}
 
 <section class="review-session" aria-label="Review session">
   {#if phase === "select"}
@@ -334,6 +375,7 @@
     {/if}
     <footer class="foot">
       <button type="button" class="go" disabled={picked.length === 0} onclick={start}>Start session</button>
+      {@render reading()}
     </footer>
   {:else if phase === "plan"}
     <header class="bar">
@@ -407,6 +449,7 @@
     {/if}
     <footer class="foot">
       <button type="button" class="go" disabled={planItems.length === 0 || planning} onclick={startPlan}>Start session</button>
+      {@render reading()}
     </footer>
   {:else if phase === "active"}
     <h2>Review session</h2>
@@ -507,7 +550,8 @@
   .left { opacity: 0.85; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* Pinned to the bottom of the panel, just above Close, however short the list. */
-  .foot { flex: none; margin-top: auto; padding-bottom: var(--s-1); }
+  .foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin-top: auto; padding-bottom: var(--s-1); }
+  .read { display: inline-flex; align-items: center; gap: var(--s-2); font: var(--t-chip); color: var(--text-2); cursor: pointer; }
   .go { padding: var(--s-1) var(--s-4); border: 1px solid var(--primary); border-radius: var(--r-md); background: var(--primary); color: var(--on-primary); font: var(--t-row); cursor: pointer; }
   .go:disabled { opacity: 0.5; cursor: default; }
   .pos { color: var(--muted); font: var(--t-mono); }

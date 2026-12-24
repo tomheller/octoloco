@@ -525,3 +525,44 @@ describe("images", () => {
     expect(onclose).toHaveBeenCalled();
   });
 });
+
+describe("in a review session (U67)", () => {
+  const inSession = async (next: () => Promise<boolean>) => {
+    api.openReviewImpl = async () => ({ ok: review({ summary: "Looks good" }) });
+    const onsent = vi.fn();
+    render(ReviewView, { api, pr, onclose: vi.fn(), onsent, said: "Approved: acme/web#9", session: { id: "PR_1", at: 1, total: 3, elapsed: 65, budget: 1800, paused: false, next } });
+    await screen.findByTestId("review-progress");
+    return onsent;
+  };
+
+  it("shows where the session is, and sending a review moves it on", async () => {
+    const next = vi.fn(async () => true);
+    const onsent = await inSession(next);
+    expect(screen.getByTestId("review-session").textContent!.trim()).toBe("1 of 3 · 1:05 of 30:00");
+    screen.getByTestId("review-said");
+    await press("r");
+    await fireEvent.click(screen.getByTestId("submit"));
+    await waitFor(() => expect(next).toHaveBeenCalledWith("done"));
+    expect(onsent).toHaveBeenCalledWith("Comments sent: acme/web#1");
+  });
+
+  it("does not move on when the review was not sent", async () => {
+    const next = vi.fn(async () => true);
+    await inSession(next);
+    api.submitReviewImpl = async () => ({ error: "NotSent" });
+    await press("r");
+    await fireEvent.click(screen.getByTestId("submit"));
+    await screen.findByText(/Nothing was sent/);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("skips without sending, and says when the inbox could not be changed", async () => {
+    const next = vi.fn(async () => false);
+    await inSession(next);
+    await fireEvent.click(screen.getByTestId("session-skip"));
+    await fireEvent.click(screen.getByTestId("session-done"));
+    expect(next.mock.calls).toEqual([["skipped"], ["done"]]);
+    await screen.findByText("That could not be saved.");
+    expect(api.submitReviewCalls).toEqual([]);
+  });
+});
