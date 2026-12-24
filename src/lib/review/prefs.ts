@@ -2,10 +2,13 @@
 import type { Mode } from "./diff";
 
 export type ImageMode = "side" | "onion" | "swipe" | "pixels";
+export type Order = "folders" | "reading";
 export interface ReviewPrefs {
   mode: Mode;
   hideWhitespace: boolean;
   image: ImageMode;
+  /** How the files are listed (U71). */
+  order: Order;
 }
 
 const KEY = "octoloco.review.view";
@@ -23,6 +26,7 @@ export function loadPrefs(): ReviewPrefs {
     mode: MODES.find((m) => m === p.mode) ?? "unified",
     hideWhitespace: p.hideWhitespace === true,
     image: IMAGE_MODES.find((m) => m === p.image) ?? "side",
+    order: p.order === "reading" ? "reading" : "folders",
   };
 }
 

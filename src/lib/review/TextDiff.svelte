@@ -6,6 +6,7 @@
   import { foldsWith, hunkOf, rowHas, rowSpot, sameSpot, type Lines } from "./anchor";
   import { buildRows, lines, wordMarks, type Mode, type Row } from "./diff";
   import { escapeHtml, markRange } from "./html";
+  import { moveAt, type MoveMark } from "./moves";
 
   let {
     path,
@@ -21,6 +22,8 @@
     picked = null,
     onpick,
     below,
+    moves = [],
+    onjump,
   }: {
     path: string;
     oldPath?: string | null;
@@ -41,6 +44,9 @@
     onpick?: (l: Lines) => void;
     /** What is shown under a line. */
     below?: Snippet<[LineSpot]>;
+    /** Blocks that only moved (U72). */
+    moves?: readonly MoveMark[];
+    onjump?: (to: NonNullable<MoveMark["to"]>) => void;
   } = $props();
 
   /** Rows drawn at first; a huge file draws more on request. */
@@ -96,6 +102,7 @@
 
   /** Brings a line into view, wherever it is. */
   export async function reveal(s: LineSpot) {
+    if (open !== "all") open = new Set([...open, ...foldsWith(changes, [s])]);
     const row = rows.findIndex((r) => rowHas(r, s));
     if (row < 0) return;
     if (row >= cap) cap = row + PAGE;
@@ -175,13 +182,21 @@
   {@const can = onpick && takes(rowSpot(r, r.t === "change" && side === "old", split)) >= 0 && (i !== null || !split)}
   <span class="no {cls}" class:can data-side={can ? side : undefined} title={can ? "Comment on this line. Drag for several." : undefined}>{i === null ? "" : i + 1}</span>
 {/snippet}
+{#snippet movedTag(side: "old" | "new", i: number)}
+  {@const m = moveAt(moves, side === "old", i + 1)}
+  {#if m?.text && m.start.line === i + 1}
+    {#if m.to}
+      <button type="button" class="moved" data-testid="moved" title="Go to {m.to.path}:{m.to.spot.line}" onclick={() => onjump?.(m.to!)}>{m.text}</button>
+    {:else}<span class="moved" data-testid="moved">{m.text}</span>{/if}
+  {/if}
+{/snippet}
 {#snippet cell(side: "old" | "new", r: Row, i: number | null, changed: boolean)}
   {@render no(side, r, i, changed && i !== null ? (side === "new" ? "add" : "del") : "")}
   {#if i === null}
     <span class="line void"></span>
   {:else}
     <!-- eslint-disable-next-line svelte/no-at-html-tags : escaped by highlight.js or escapeHtml -->
-    <span class="line" class:add={changed && side === "new"} class:del={changed && side === "old"}>{@html code(side, i, changed)}{#if changed && noEnd(side, i)}<span class="eof">no newline at end</span>{/if}</span>
+    <span class="line" class:add={changed && side === "new"} class:del={changed && side === "old"} class:same={changed && !!moveAt(moves, side === "old", i + 1)}>{#if changed}{@render movedTag(side, i)}{/if}{@html code(side, i, changed)}{#if changed && noEnd(side, i)}<span class="eof">no newline at end</span>{/if}</span>
   {/if}
 {/snippet}
 
@@ -212,7 +227,7 @@
         {:else if r.new === null}
           {@render no("old", r, r.old, "del")}
           {@render no("old", r, null, "del")}
-          <span class="line del"><span class="sr">Removed: </span>{@html code("old", r.old!, true)}{#if noEnd("old", r.old!)}<span class="eof">no newline at end</span>{/if}</span>
+          <span class="line del" class:same={!!moveAt(moves, true, r.old! + 1)}><span class="sr">Removed: </span>{@render movedTag("old", r.old!)}{@html code("old", r.old!, true)}{#if noEnd("old", r.old!)}<span class="eof">no newline at end</span>{/if}</span>
         {:else}
           {@render no("new", r, null, "add")}
           {@render cell("new", r, r.new, true)}
@@ -245,6 +260,11 @@
   .line { padding: 0 var(--s-2); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; min-height: 1.6em; }
   .add { background: var(--ok-bg); }
   .del { background: var(--fail-bg); }
+  /* Moved, not written: it steps back behind what is new. */
+  .line.same { background: var(--neutral-bg); }
+  .moved { float: right; margin-left: var(--s-2); padding: 0 var(--s-1_5); border: 0; border-radius: var(--r-pill); background: var(--surface); color: var(--text-2); font: var(--t-chip); user-select: none; -webkit-user-select: none; }
+  button.moved { cursor: pointer; }
+  button.moved:hover { color: var(--primary); }
   .no.can { cursor: pointer; }
   .no.can:hover, .row.chosen .no { background: var(--sel); color: var(--text); }
   .choosing { user-select: none; -webkit-user-select: none; cursor: pointer; }

@@ -152,6 +152,8 @@ export const commands = {
 	deleteReviewDraft: (prId: string, id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_review_draft", { prId, id }, options),
 	/**  Keeps the review's summary until it is submitted. */
 	setReviewSummary: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_review_summary", { prId, body }, options),
+	/**  The blocks the PR only moved (U72). */
+	movedCode: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<MovedBlock[]>("moved_code", { prId }, options),
 	/**
 	 *  Submits the waiting comments and the summary as one review on GitHub, for
 	 *  the commit `head` that is on screen.
@@ -667,6 +669,23 @@ export type MarkViewedError =
 /**  Writing the local database failed. */
 "Database";
 
+/**  A block the PR only moved. */
+export type MovedBlock = {
+	from: MovedSide,
+	to: MovedSide,
+	count: number,
+	/**  The lines are equal but for the space around them. */
+	reindented: boolean,
+	/**  It stayed where it was and was only indented anew. */
+	in_place: boolean,
+};
+
+/**  One end of a block that only moved (U72), in lines counted from 1. */
+export type MovedSide = {
+	path: string,
+	line: number,
+};
+
 /**  Why a policy is rejected. */
 export type NotifyPolicyError = "BadQuietHours" | "UnknownReason" | "Database";
 
@@ -1155,6 +1174,10 @@ export type ReviewFile_Deserialize = {
 	submodule: boolean,
 	/**  Marked viewed in exactly this version. */
 	viewed: boolean,
+	/**  What it is for: core, test, docs or generated (U71). */
+	kind: string,
+	/**  Its place in the suggested reading order. */
+	rank: number,
 };
 
 /**  One changed file. */
@@ -1173,6 +1196,10 @@ export type ReviewFile_Serialize = {
 	submodule: boolean,
 	/**  Marked viewed in exactly this version. */
 	viewed: boolean,
+	/**  What it is for: core, test, docs or generated (U71). */
+	kind: string,
+	/**  Its place in the suggested reading order. */
+	rank: number,
 };
 
 /**  One version of an image. */

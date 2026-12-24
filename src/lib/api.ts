@@ -50,6 +50,7 @@ import {
   type DraftInput_Serialize,
   type FileDiff,
   type ReviewDraft_Serialize,
+  type MovedBlock,
   type ReviewVerdict,
   type SubmitError,
   type ReviewData_Serialize,
@@ -189,6 +190,8 @@ export interface Api {
   sendReply(prId: string, threadId: string, body: string): Promise<Result<null, SubmitError>>;
   /** Resolves a thread on GitHub, or reopens it (U68). */
   resolveThread(prId: string, threadId: string, resolved: boolean): Promise<Result<null, SubmitError>>;
+  /** The blocks the PR only moved (U72). */
+  movedCode(prId: string): Promise<Result<MovedBlock[], ReviewError>>;
   submitReview(prId: string, head: string, verdict: ReviewVerdict, anyway: boolean): Promise<Result<null, SubmitError>>;
   /** Cancels the open in flight for `prId`; the partial directory is removed (W9). */
   cancelOpenWorktree(prId: string): Promise<Result<null, never>>;
@@ -359,6 +362,7 @@ export const tauriApi: Api = {
   setDraftPrivate: (prId, id, on) => call(() => commands.setDraftPrivate(prId, id, on), REVIEW_CODES),
   sendReply: (prId, threadId, body) => call(() => commands.sendReply(prId, threadId, body), SUBMIT_CODES),
   resolveThread: (prId, threadId, resolved) => call(() => commands.resolveThread(prId, threadId, resolved), SUBMIT_CODES),
+  movedCode: (prId) => call(() => commands.movedCode(prId), REVIEW_CODES),
   submitReview: (prId, head, verdict, anyway) => call(() => commands.submitReview(prId, head, verdict, anyway), SUBMIT_CODES),
   cancelOpenWorktree: (prId) => call(async () => (await commands.cancelOpenWorktree(prId), null), []),
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),

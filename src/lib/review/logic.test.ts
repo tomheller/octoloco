@@ -112,10 +112,10 @@ describe("pixels", () => {
 
 describe("prefs", () => {
   it("keeps the choice and ignores what it does not know", () => {
-    savePrefs({ mode: "split", hideWhitespace: true, image: "swipe" });
-    expect(loadPrefs()).toEqual({ mode: "split", hideWhitespace: true, image: "swipe" });
+    savePrefs({ mode: "split", hideWhitespace: true, image: "swipe", order: "reading" });
+    expect(loadPrefs()).toEqual({ mode: "split", hideWhitespace: true, image: "swipe", order: "reading" });
     localStorage.setItem("octoloco.review.view", '{"mode":"x","image":3}');
-    expect(loadPrefs()).toEqual({ mode: "unified", hideWhitespace: false, image: "side" });
+    expect(loadPrefs()).toEqual({ mode: "unified", hideWhitespace: false, image: "side", order: "folders" });
     localStorage.setItem("octoloco.review.view", "null");
     expect(loadPrefs().mode).toBe("unified");
   });

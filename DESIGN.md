@@ -101,7 +101,8 @@ Fills the window over the app (`r`, or Review changes). Header: PR, viewed progr
 comments not sent yet.
 Tools: All changes / Since my review, Unified / Side by side, Hide whitespace. File tree on the left with a
 viewed box per file, one file at a time on the right, keys in the footer. Added lines use `--ok-bg`, removed
-ones `--fail-bg`, the changed part of a line a stronger tint of the same. Images: Side by side · Onion ·
+ones `--fail-bg`, the changed part of a line a stronger tint of the same. Files by folder or in *Reading order* (`o`). A moved block is grey instead of green or red, with *Moved from* and the way
+there. Images: Side by side · Onion ·
 Swipe · Pixel diff, at Fit, 100% or 400%.
 
 **Comments** all look the same (a card with its place, a chip and the text): *Not sent yet* on mine that wait, author

@@ -5,7 +5,7 @@
   // Finish review sends them (R5).
   import { onMount, tick } from "svelte";
   import type { Api } from "../api";
-  import type { Anchor, DiffChange, FileDiff, LineSpot, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
+  import type { Anchor, DiffChange, FileDiff, LineSpot, MovedBlock, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
   import { openOverlay } from "../keyboard/overlayFocus";
   import { MESSAGES, httpsMightHelp, isFailure, type CloneFailure } from "../repos/failures";
   import Icon from "../shell/Icon.svelte";
@@ -19,7 +19,8 @@
   import { targetOf } from "./suggest";
   import { threadWhy } from "./sendWords";
   import { IMAGE_MODES, loadPrefs, savePrefs, type ReviewPrefs } from "./prefs";
-  import { treeOrder, treeRows } from "./tree";
+  import { groupKey, readingOrder, readingRows, treeOrder, treeRows } from "./tree";
+  import { movesIn } from "./moves";
   import type { SessionState } from "../inbox/sessionState";
   import { fmtClock } from "../inbox/sessionTime";
 
@@ -31,7 +32,7 @@
     onsent,
     onclose,
   }: {
-    api: Pick<Api, "openReview" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
+    api: Pick<Api, "openReview" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
     /** The review session this PR is in (U67). */
     session?: SessionState | null;
@@ -59,7 +60,7 @@
   let prefs = $state<ReviewPrefs>(loadPrefs());
   let scope = $state<"all" | "since">("all");
   let filter = $state("");
-  let closed = $state.raw<ReadonlySet<string>>(new Set());
+  let closed = $state.raw<ReadonlySet<string>>(new Set([groupKey("generated")]));
   let path = $state<string | null>(null);
   /** The current file was entered backwards, so it starts at its last change. */
   let fromEnd = $state(false);
@@ -69,15 +70,25 @@
   let alive = true;
 
   const since = $derived(data?.since ?? null);
-  const files = $derived<ReviewFile[]>(treeOrder((scope === "since" ? since?.files : data?.files) ?? []));
+  const reading = $derived(prefs.order === "reading");
+  const files = $derived.by<ReviewFile[]>(() => {
+    const list = (scope === "since" ? since?.files : data?.files) ?? [];
+    return reading ? readingOrder(list) : treeOrder(list);
+  });
   const matching = $derived(filter.trim() ? files.filter((f) => f.path.toLowerCase().includes(filter.trim().toLowerCase())) : files);
-  const rows = $derived(treeRows(matching, filter.trim() ? new Set() : closed));
   const file = $derived(files.find((f) => f.path === path) ?? null);
+  /** A filter opens all; the group being read is never folded away. */
+  const shut = $derived(filter.trim() ? new Set<string>() : reading && file ? new Set([...closed].filter((c) => c !== groupKey(file.kind))) : closed);
+  const rows = $derived(reading ? readingRows(matching, shut) : treeRows(matching, shut));
   const seen = $derived(files.filter((f) => f.viewed).length);
   const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
 
+  /** The blocks the PR only moved (U72). */
+  let moved = $state.raw<MovedBlock[]>([]);
+
   async function load() {
     data = null;
+    moved = [];
     problem = null;
     const r = await api.openReview(pr.node_id);
     if (!alive) return;
@@ -87,6 +98,9 @@
     }
     data = r.ok;
     summary = r.ok.summary;
+    void api.movedCode(pr.node_id).then((m) => {
+      if (alive && "ok" in m && data?.head === r.ok.head) moved = m.ok;
+    });
     // Coming back to a PR: what is new since then is what there is to read.
     setScope(r.ok.since?.files?.length ? "since" : "all");
   }
@@ -408,6 +422,25 @@
     })();
   });
 
+  /** A line to bring into view once its file is there. */
+  let jump = $state.raw<{ path: string; spot: LineSpot } | null>(null);
+  function goToLine(to: { path: string; spot: LineSpot }) {
+    if (!files.some((f) => f.path === to.path)) scope = "all";
+    const f = files.find((x) => x.path === to.path);
+    if (!f) return;
+    go(f);
+    if (f.image && !f.binary) asText = true;
+    jump = to;
+  }
+  $effect(() => {
+    const j = jump;
+    if (!j || path !== j.path || !current) return;
+    void tick().then(async () => {
+      await text?.reveal(j.spot);
+      if (jump === j) jump = null;
+    });
+  });
+
   let body: HTMLElement | undefined = $state();
   let text: TextDiff | undefined = $state();
   function go(f: ReviewFile | null, end = false) {
@@ -482,6 +515,7 @@
       u: () => setPrefs({ mode: prefs.mode === "split" ? "unified" : "split" }),
       h: () => setPrefs({ hideWhitespace: !prefs.hideWhitespace }),
       x: () => text?.toggleAll(),
+      o: () => setPrefs({ order: reading ? "folders" : "reading" }),
       c: () => { if (isImage) drawing = !!whole && !drawing; else text?.pickChange(); },
       f: () => compose("File"),
       r: openFinish,
@@ -641,18 +675,22 @@
     <div class="panes">
       <nav class="tree" aria-label="Changed files">
         <input type="search" placeholder="Filter files" aria-label="Filter files" bind:value={filter} onkeydown={(e) => { if (e.key === "Escape" && filter) { e.preventDefault(); filter = ""; } }} />
+        <div class="seg order" role="group" aria-label="Order of files">
+          <button type="button" aria-pressed={!reading} data-testid="order-folders" title="By folder (o)" onclick={() => setPrefs({ order: "folders" })}>Folders</button>
+          <button type="button" aria-pressed={reading} data-testid="order-reading" title="What the change is about first, then tests, docs and generated files (o)" onclick={() => setPrefs({ order: "reading" })}>Reading order</button>
+        </div>
         <ul>
           {#each rows as r (r.t === "dir" ? `d:${r.path}` : `f:${r.file.path}`)}
             {#if r.t === "dir"}
               <li>
-                <button type="button" class="dir" style="padding-left:{8 + r.depth * 12}px" aria-expanded={!closed.has(r.path) || !!filter.trim()} onclick={() => toggleDir(r.path)}>
-                  <Icon name={closed.has(r.path) && !filter.trim() ? "chevron" : "chevdown"} size={11} /><span class="name">{r.name}</span>
+                <button type="button" class="dir" style="padding-left:{8 + r.depth * 12}px" aria-expanded={!shut.has(r.path)} onclick={() => toggleDir(r.path)}>
+                  <Icon name={shut.has(r.path) ? "chevron" : "chevdown"} size={11} /><span class="name">{r.name}</span>{#if r.count}<span class="n">{r.count}</span>{/if}
                 </button>
               </li>
             {:else}
               <li class="f" class:on={r.file.path === path} class:seen={r.file.viewed}>
                 <button type="button" style="padding-left:{8 + r.depth * 12}px" data-testid="review-file" data-path={r.file.path} aria-current={r.file.path === path} title={r.file.old_path ? `${r.file.old_path} → ${r.file.path}` : r.file.path} onclick={() => go(r.file)}>
-                  <span class="dot {r.file.status}" title={WORD[r.file.status] ?? "Modified"}></span><span class="name">{r.name}</span>
+                  <span class="dot {r.file.status}" title={WORD[r.file.status] ?? "Modified"}></span><span class="name">{r.name}{#if r.dir}<span class="in">{r.dir}</span>{/if}</span>
                   {#if count(r.file.path)}<span class="talk" title="Comments"><Icon name="thread" size={12} />{count(r.file.path)}</span>{/if}
                   {#if r.file.additions}<span class="add">+{r.file.additions}</span>{/if}
                   {#if r.file.deletions}<span class="del">−{r.file.deletions}</span>{/if}
@@ -722,7 +760,7 @@
               {#if !t.changes.length}<p class="none">{prefs.hideWhitespace ? "Only whitespace changed." : "No lines changed."}</p>{/if}
               {#key current.key}
                 <TextDiff bind:this={text} path={file.path} oldPath={file.old_path} before={t.old} after={t.new} changes={t.changes} mode={prefs.mode} {fromEnd}
-                  hunks={hunks?.key === hunkKey ? hunks?.list : []} {oldSide} {spots} picked={composingLines} onpick={(l) => compose({ Lines: l })} {below} />
+                  hunks={hunks?.key === hunkKey ? hunks?.list : []} {oldSide} {spots} picked={composingLines} onpick={(l) => compose({ Lines: l })} {below} moves={oldSide ? movesIn(moved, file.path) : []} onjump={goToLine} />
               {/key}
             {/if}
           {/key}
@@ -739,6 +777,7 @@
       <span><Kbd keys="u" /> layout</span>
       <span><Kbd keys="h" /> whitespace</span>
       <span><Kbd keys="x" /> unchanged lines</span>
+      <span><Kbd keys="o" /> order of files</span>
       {#if since?.files}<span><Kbd keys="s" /> since my review</span>{/if}
       {#if isImage}<span><Kbd keys="1–4" /> image view</span>{/if}
       <span><Kbd keys="Esc" /> close</span>
@@ -786,6 +825,9 @@
   li.on { background: var(--sel); }
   li.seen .name { color: var(--muted); }
   .dir { color: var(--text-2); }
+  .in { margin-left: var(--s-1_5); color: var(--muted); }
+  .order { display: flex; margin-bottom: var(--s-2); }
+  .order button { flex: 1; }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dot { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--muted); }
   .dot.added { background: var(--ok-fg); }

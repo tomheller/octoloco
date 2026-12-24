@@ -16,6 +16,8 @@ use super::review_draft::{self as draft, ReviewDraft, ReviewThread};
 use crate::db::review::{self as store, Fetched, Reviewed};
 use crate::db::{Db, DbError};
 use crate::git::GitError;
+use crate::git::moved;
+use crate::git::reading;
 use crate::git::review::{self as git, FileChange, Image, TextDiff, Tips};
 
 /// Why a review command failed. Codes only: never a path or git's text.
@@ -69,6 +71,29 @@ pub struct ReviewFile {
     pub submodule: bool,
     /// Marked viewed in exactly this version.
     pub viewed: bool,
+    /// What it is for: core, test, docs or generated (U71).
+    pub kind: String,
+    /// Its place in the suggested reading order.
+    pub rank: u32,
+}
+
+/// One end of a block that only moved (U72), in lines counted from 1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct MovedSide {
+    pub path: String,
+    pub line: u32,
+}
+
+/// A block the PR only moved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct MovedBlock {
+    pub from: MovedSide,
+    pub to: MovedSide,
+    pub count: u32,
+    /// The lines are equal but for the space around them.
+    pub reindented: bool,
+    /// It stayed where it was and was only indented anew.
+    pub in_place: bool,
 }
 
 /// A head that was reviewed, and when.
@@ -200,9 +225,13 @@ fn image_type(path: &str) -> Option<&'static str> {
 }
 
 fn files(changes: Vec<FileChange>, viewed: &HashMap<String, String>) -> Vec<ReviewFile> {
+    let ranks = reading::ranks(&changes);
     changes
         .into_iter()
-        .map(|f| ReviewFile {
+        .zip(ranks)
+        .map(|(f, rank)| ReviewFile {
+            kind: reading::kind(&f.path).as_str().into(),
+            rank,
             // A removed file is viewed as the version that was removed.
             viewed: f
                 .new_blob
@@ -350,6 +379,30 @@ pub fn review_file_with(
     )
 }
 
+/// The blocks the PR only moved, in the version fetched last.
+pub fn moved_code_with(db: &Db, pr_id: &str) -> Result<Vec<MovedBlock>, ReviewError> {
+    let pr = load(db, pr_id)?;
+    let tips = git::local_tips(&pr.clone, pr.number).ok_or(ReviewError::Fetch)?;
+    let (from, _, files) = changes(&pr.clone, &tips)?;
+    let blocks = moved::moved(&pr.clone, &from, &tips.head, &files)?;
+    Ok(blocks
+        .into_iter()
+        .map(|m| MovedBlock {
+            from: MovedSide {
+                path: files[m.from_file].path.clone(),
+                line: m.from_line,
+            },
+            to: MovedSide {
+                path: files[m.to_file].path.clone(),
+                line: m.to_line,
+            },
+            count: m.count,
+            reindented: m.reindented,
+            in_place: m.in_place,
+        })
+        .collect())
+}
+
 pub fn review_image_with(
     db: &Db,
     pr_id: &str,
@@ -426,6 +479,17 @@ pub async fn review_file(
         )
     })
     .await
+}
+
+/// The blocks the PR only moved (U72).
+#[tauri::command]
+#[specta::specta]
+pub async fn moved_code(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+) -> Result<Vec<MovedBlock>, ReviewError> {
+    let db = Arc::clone(&db);
+    blocking(move || moved_code_with(&db, &pr_id)).await
 }
 
 /// One version of an image as a `data:` URL.

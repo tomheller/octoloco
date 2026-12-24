@@ -8,7 +8,7 @@ import ReviewView from "./ReviewView.svelte";
 const pr = { node_id: "PR_1", repo_id: 3, repo_full_name: "acme/web", number: 1, title: "Add billing" };
 const F = (path: string, over = {}) => ({
   path, old_path: null, status: "modified", additions: 1, deletions: 1, old_blob: `${path}@1`, new_blob: `${path}@2`,
-  binary: false, image: false, submodule: false, viewed: false, ...over,
+  binary: false, image: false, submodule: false, viewed: false, kind: "core", rank: 0, ...over,
 });
 const review = (over: Partial<ReviewData_Serialize> = {}): ReviewData_Serialize => ({
   head: "a".repeat(40), files: [F("a.ts"), F("b.ts"), F("lib/c.ts")], since: null, mark: null, offline: false, merged: false, own: false, drafts: [], summary: "", threads: [], ...over,
@@ -646,5 +646,39 @@ describe("answering threads, notes and saved replies (U68 to U70)", () => {
     await fireEvent.click(screen.getByTitle("Please add a test."));
     expect((screen.getByRole("textbox", { name: /^Comment on/ }) as HTMLTextAreaElement).value).toBe("Please add a test.");
     expect(screen.queryByTestId("saved-replies")).toBeNull();
+  });
+});
+
+describe("reading order and moved code (U71, U72)", () => {
+  const names = () => screen.getAllByTestId("review-file").map((e) => e.dataset.path);
+
+  it("lists what the change is about first and folds generated files", async () => {
+    const files = [F("Cargo.lock", { kind: "generated", rank: 3 }), F("a.test.ts", { kind: "test", rank: 2 }), F("lib/c.ts", { rank: 1 }), F("z.ts", { rank: 0 })];
+    await open(review({ files }));
+    expect(names()).toEqual(["lib/c.ts", "a.test.ts", "Cargo.lock", "z.ts"]);
+    await fireEvent.click(screen.getByTestId("order-reading"));
+    expect(names()).toEqual(["z.ts", "lib/c.ts", "a.test.ts"]);
+    // The keys follow it, and the last group opens when it is reached.
+    await fireEvent.click(screen.getAllByTestId("review-file")[0]);
+    for (const _ of [1, 2, 3]) await press("j");
+    expect(screen.getByTestId("review-path").textContent).toBe("Cargo.lock");
+    expect(names()).toContain("Cargo.lock");
+    await press("o");
+    expect(names()[0]).toBe("lib/c.ts");
+  });
+
+  it("marks a block that only moved and goes to its other end", async () => {
+    api.moved = [{ from: { path: "a.ts", line: 2 }, to: { path: "b.ts", line: 2 }, count: 1, reindented: true, in_place: false }];
+    await open(review({ files: [F("a.ts"), F("b.ts")] }));
+    await screen.findByText("Moved to b.ts:2, spacing changed");
+    await fireEvent.click(screen.getByTestId("moved"));
+    await screen.findByText("Moved from a.ts:2, spacing changed");
+    expect(screen.getByTestId("review-path").textContent).toBe("b.ts");
+  });
+
+  it("says when only the spacing changed", async () => {
+    api.moved = [{ from: { path: "a.ts", line: 2 }, to: { path: "a.ts", line: 2 }, count: 1, reindented: true, in_place: true }];
+    await open(review({ files: [F("a.ts")] }));
+    expect((await screen.findByTestId("moved")).textContent).toBe("Only the spacing changed");
   });
 });

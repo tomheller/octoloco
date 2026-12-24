@@ -4,9 +4,11 @@
 pub mod clone;
 pub mod clone_scan;
 pub mod cmd;
+pub mod moved;
 pub mod open;
 pub mod open_worktree;
 pub mod progress;
+pub mod reading;
 pub mod reconcile;
 pub mod review;
 pub mod worktree;
