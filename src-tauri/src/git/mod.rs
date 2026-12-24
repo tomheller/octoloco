@@ -5,6 +5,7 @@ pub mod clone;
 pub mod clone_scan;
 pub mod cmd;
 pub mod find;
+pub mod map;
 pub mod moved;
 pub mod open;
 pub mod open_worktree;

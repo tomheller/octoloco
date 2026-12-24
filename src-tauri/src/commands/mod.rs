@@ -24,6 +24,7 @@ pub mod ping;
 pub mod reminders;
 pub mod repo_catalog;
 pub mod repo_ignore;
+pub mod repo_map;
 pub mod repo_mute;
 pub mod repos;
 pub mod retention;

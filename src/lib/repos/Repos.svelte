@@ -23,6 +23,7 @@
     rescan = undefined,
     accounts = [],
     onOpenSettings = undefined,
+    onmap = undefined,
   }: {
     api: Pick<Api, "listRepos" | "cloneRepo" | "cancelCloneRepo" | "onRepoClone" | "listRepoOrgs" | "refreshRepoCatalog" | "onRepoCatalog">;
     /** Called after a repo's clone state changed (the inbox re-reads its local paths). */
@@ -34,6 +35,8 @@
     /** The gh accounts; one that is signed in but not synced is named, because its orgs are missing here. */
     accounts?: AccountInfo[];
     onOpenSettings?: () => void;
+    /** Opens a repo's branch map (U77). */
+    onmap?: (repo: RepoInfo_Serialize) => void;
   } = $props();
 
   type Row = RepoInfo_Serialize;
@@ -329,6 +332,9 @@
                 {/if}
               </span>
               <span class="acts">
+                {#if onmap && (r.local_path || r.open_prs > 0)}
+                  <button type="button" aria-label={`Branch map of ${r.full_name}`} title="Your PRs and branches along {r.default_branch ?? "the default branch"}" onclick={() => onmap(r)}>Branch map</button>
+                {/if}
                 {#if r.local_path}
                   <span class="state ok"><Icon name="check" size={13} />Cloned</span>
                 {:else if $cloneRunning[r.repo_id] !== undefined}

@@ -39,7 +39,7 @@ fn commit(clone: &Path, rev: &str) -> Option<String> {
 }
 
 /// A branch name safe inside a refspec.
-fn branch_ok(b: &str) -> bool {
+pub(super) fn branch_ok(b: &str) -> bool {
     !b.is_empty() && b.len() <= 255 && !b.chars().any(|c| c.is_control() || " :~^?*[\\".contains(c))
 }
 

@@ -83,6 +83,25 @@ api.reviewFileImpl = async (a: string | null, b: string | null) => {
 api.reviewImageImpl = async (_p: string, k: string) => { const url = k[0] === "c" ? chart(k === "c2") : `data:image/svg+xml;base64,${btoa(blobs[k])}`; return { ok: { Data: { url, bytes: Math.round(url.length * 0.75) } } }; };
 const RP = (id: number, org: string, name: string, over: any = {}) => ({ repo_id: id, org, name, full_name: `${org}/${name}`, default_branch: "main", is_archived: false, local_path: null, clone_target: `/home/tom/code/${org}/${name}`, open_prs: 0, pushed_at: ago(24 * id), contributed: id < 3, ...over });
 api.repos = [RP(1, "acme", "api", { local_path: "/home/tom/code/acme/api", open_prs: 5 }), RP(2, "acme", "web", { open_prs: 2 }), RP(3, "acme", "infra"), RP(4, "acme", "legacy-billing", { is_archived: true }), RP(5, "lumen", "docs"), RP(6, "lumen", "sdk", { local_path: "/home/tom/code/lumen/sdk" })];
+// U77: a stack of three, one PR beside it, a local branch and a leftover.
+const MP = (n: number, title: string, author: string, over: any = {}) => ({ node_id: "PR_" + n, number: n, title, url: "", author, mine: author === "tomheller", draft: false, needs_me: null, conflict: false, ci_failing: false, approved: false, ...over });
+const MB = (id: string, name: string, over: any = {}) => ({ id, name, pr: null, old_pr: null, base_only: false, parent: null, ahead: 1, behind: 0, steps_back: null, folder: null, in_clone: false, ...over });
+const branchMap = (cloned: boolean, fetched_at: string | null) => {
+  const branches = [
+    MB("pr:411", "usage-api", { pr: MP(411, "Usage API", "priya-r", { approved: true }), ahead: 4, behind: 9, steps_back: 6 }),
+    MB("pr:412", "priya/billing-usage", { pr: MP(412, "Add usage-based billing page", "priya-r", { needs_me: "REVIEW_REQUESTED" }), parent: "pr:411", ahead: 7, behind: 2, folder: "/home/tom/code/acme/web.worktrees/pr-412" }),
+    MB("pr:418", "invoices-pdf", { pr: MP(418, "Invoices as PDF", "priya-r", { draft: true }), parent: "pr:412", ahead: 3 }),
+    MB("pr:419", "currency", { pr: MP(419, "Show the currency of the account next to every amount, also in the export and the emails", "marcus-b", { ci_failing: true }), parent: "pr:411", ahead: 2 }),
+    MB("pr:655", "onboarding", { pr: MP(655, "Rework the onboarding checklist", "tomheller", { needs_me: "CHANGES_REQUESTED", conflict: true }), ahead: 12, behind: 41, steps_back: 23, folder: "/home/tom/code/acme/web", in_clone: true }),
+    MB("local:try-cache", "try-cache", { ahead: 2, behind: 60, steps_back: 38, folder: "/home/tom/code/acme/web.worktrees/try-cache" }),
+    MB("local:dark-mode", "dark-mode", { ahead: 5, behind: 60, steps_back: 38, old_pr: { number: 301, merged: true } }),
+    MB("local:typo", "typo", { ahead: 1, steps_back: 0 }),
+  ];
+  return { default_branch: "main", cloned, fetched_at, in_main: cloned ? 4 : 0, more: 0, branches: cloned ? branches : branches.filter((b) => b.pr).map((b) => ({ ...b, ahead: null, behind: null, steps_back: null, folder: null })) };
+};
+const isCloned = (id: number) => !!api.repos.find((r: any) => r.repo_id === id)?.local_path;
+api.repoMapImpl = async (id: number) => ({ ok: branchMap(isCloned(id), ago(30)) });
+api.refreshMapImpl = async (id: number) => (await new Promise((r) => setTimeout(r, 1500)), { ok: branchMap(isCloned(id), ago(0)) });
 api.db = [["acme", true], ["globex", true], ["lumen", true], ["initech", false]].map(([login, enabled]) => ({ login, enabled, personal: false }));
 api.repoOrgs = api.db.map((o: any) => ({ login: o.login, enabled: o.enabled, status: o.login === "globex" ? "Failed" : "Loaded", error: o.login === "globex" ? "Forbidden" : null }));
 api.status = { ok: [{ scope: "discovery:acme", last_started: ago(1), last_success: ago(1), last_error: null }] };

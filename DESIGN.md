@@ -138,6 +138,7 @@ missing or what went wrong. On my own PR, Approve and Request changes are off. T
 - Fonts: Geist (UI), Geist Mono (repo#num, SHAs, paths, sizes, kbd) with tabular numerals, Instrument Serif for the "N left" count and page titles.
 - Surfaces are warm paper (`--bg #F6F5F1`), the accent is ultramarine (`--primary #3D3DE8`; dark `#A3A3FF`). Settings-style pages are flat: hairline-separated rows, no card boxes.
 - **List pages** (Repos, Worktrees) share one frame: title and count with the page's buttons on the right; below it filter, Show and Sort by from the left; then rows in one bordered card. Snoozed, Waiting, Done and Pinned carry the same title.
+- **Branch map** (from a repo's row) takes the Repos page's place. The default branch runs down the left as a quiet line; branches are the accent colour and join it below their lowest PR, with the newest of a stack on top. A filled dot needs me. Changes in between are one small row ("6 changes earlier"). Everything the lines say is also said in words.
 - Removed lines are written with a minus sign (−38), never a hyphen.
 - Icons: 24-grid stroke icons, 1.8px stroke, round caps (Lucide-compatible shapes). Sizes 13–17px.
 

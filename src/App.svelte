@@ -19,6 +19,7 @@
   import { planFor, type LaunchChoice, type OpenPlan } from "./lib/worktree/openFlow";
 import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/claude/review";
   import { batchAdvice, clearFailure, isFailure, MESSAGES as CLONE_MESSAGES, recordFailure, stopsBatch } from "./lib/repos/failures";
+  import BranchMap from "./lib/repos/BranchMap.svelte";
   import Repos from "./lib/repos/Repos.svelte";
   import OrgFailures from "./lib/status/OrgFailures.svelte";
   import Wizard, { type CloneFolder } from "./lib/onboarding/Wizard.svelte";
@@ -38,7 +39,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   import { anyOrgEnabled, firstRunSteps, orgListView } from "./lib/orgs/picker";
   import { ghPanel } from "./lib/status/ghPanel";
   import { syncRunView } from "./lib/status/syncRun";
-  import type { Org } from "./lib/bindings";
+  import type { MapPr, Org } from "./lib/bindings";
   import { isPrList, type InboxBucketView, type View } from "./lib/shell/view";
   import { tauriApi, type Api } from "./lib/api";
   import { localHhMm, safeTime, statusPill, type GhResultIn, type ScopeRowIn, type SyncEventIn } from "./lib/status/pill";
@@ -371,6 +372,20 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     inSession = session !== null && review?.node_id === session.id;
   });
   let inSession = false;
+  /** U77: the repo whose branch map takes the Repos view's place; null shows the list. */
+  let mapOf = $state<{ repo_id: number; full_name: string } | null>(null);
+  function reviewFromMap(p: MapPr) {
+    if (mapOf) review = { node_id: p.node_id, repo_id: mapOf.repo_id, repo_full_name: mapOf.full_name, number: p.number, title: p.title };
+  }
+  async function openFromMap(p: MapPr) {
+    view = "inbox";
+    await tick();
+    // One the inbox leaves out, such as a muted repo's, still has its changes.
+    if (!inboxScreen?.openPr(p.node_id)) {
+      view = "repos";
+      reviewFromMap(p);
+    }
+  }
   function startReview() {
     const row = inboxScreen?.focusedPr();
     if (row && !openFlow) review = row;
@@ -749,8 +764,12 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
   {:else if shownView === "settings"}
     <Settings {api} {gh} {ghPhase} {formatTime} {updater} onSaved={() => void inbox.refresh().catch(() => {})}
       leaving={settingsDirty && view !== "settings"} onDirty={(d) => (settingsDirty = d)} onStay={() => (view = "settings")} />
+  {:else if shownView === "repos" && mapOf}
+    {#key mapOf.repo_id}
+      <BranchMap {api} repo={mapOf} {now} onopen={(p) => void openFromMap(p)} onreview={reviewFromMap} onclose={() => (mapOf = null)} />
+    {/key}
   {:else if shownView === "repos"}
-    <Repos {api} {accounts} onOpenSettings={() => (view = "settings")} onPickOrgs={() => (view = "orgs")} rescan={() => scanClones()} />
+    <Repos {api} onmap={(r) => (mapOf = r)} {accounts} onOpenSettings={() => (view = "settings")} onPickOrgs={() => (view = "orgs")} rescan={() => scanClones()} />
   {:else if shownView === "worktrees"}
     <Manager {worktrees} root={codeRoot} isClean={async () => true} onremove={removeWorktreeByPath} onscan={worktreesApi.scan ? scanWorktrees : undefined} onOpenRepos={() => (view = "repos")} onlaunch={(path, target) => void launchWorktree(path, target)} />
   {:else if shownView === "orgs"}

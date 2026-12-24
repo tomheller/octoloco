@@ -120,6 +120,8 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::worktree::remove_worktree,
             commands::worktree::launch_worktree,
             commands::repos::list_repos,
+            commands::repo_map::repo_map,
+            commands::repo_map::refresh_repo_map,
             commands::repo_catalog::list_repo_orgs,
             commands::repo_catalog::refresh_repo_catalog,
             commands::repos::clone_repo,

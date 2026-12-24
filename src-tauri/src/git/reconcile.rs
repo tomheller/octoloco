@@ -176,6 +176,17 @@ pub fn mapped_clones(conn: &Connection) -> Result<Vec<MappedClone>, GitError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Every live working tree of a clone, its own first. Runs git only.
+pub fn all_worktrees(clone: &Path) -> Result<Vec<Listed>, GitError> {
+    let text = git(clone, &["worktree", "list", "--porcelain"])?;
+    Ok(parse_porcelain(&text)
+        .into_iter()
+        .enumerate()
+        .filter(|(i, l)| *i == 0 || !l.prunable)
+        .map(|(_, l)| l)
+        .collect())
+}
+
 /// The live linked worktrees of one clone, without its main working tree
 /// (which git always lists first). Runs git; touches no database.
 pub fn linked_worktrees(clone: &Path) -> Result<Vec<Listed>, GitError> {

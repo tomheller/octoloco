@@ -52,6 +52,8 @@ import {
   type ReviewDraft_Serialize,
   type Applied,
   type CiNotes,
+  type MapError,
+  type RepoMap_Serialize,
   type StackPr,
   type FixError,
   type ThreadNotes_Serialize,
@@ -222,6 +224,10 @@ export interface Api {
   setRepoLocalPath(repoId: number, path: string): Promise<Result<null, ClonesError>>;
   /** Every repo of the enabled orgs with its clone state (the Repos view). */
   listRepos(): Promise<Result<RepoInfo_Serialize[], RepoCommandError>>;
+  /** A repo's branch map as this machine knows it (U77). */
+  repoMap(repoId: number): Promise<Result<RepoMap_Serialize, MapError>>;
+  /** Fetches the branches first; changes no branch of the clone. */
+  refreshRepoMap(repoId: number): Promise<Result<RepoMap_Serialize, MapError>>;
   /** Every stored org with where its repo list stands (never starts gh). */
   listRepoOrgs(): Promise<Result<RepoOrg[], OrgsError>>;
   /** Starts reading the repo lists that are due, or all of them with `force`; onRepoCatalog announces each org. */
@@ -287,6 +293,7 @@ const WORKTREE_CODES: readonly WorktreeCommandError[] = [
   "Database",
 ];
 const REVIEW_CODES: readonly ReviewError[] = ["UnknownPr", "NotCloned", "GitMissing", "Fetch", "NoBase", "Git", "Invalid", "Database"];
+const MAP_CODES: readonly MapError[] = ["UnknownRepo", "NotCloned", "GitMissing", "Fetch", "Git", "Database"];
 const FIX_CODES: readonly FixError[] = ["NoWorktree", "Offline", "NoSuggestion", "Changed", "NoFile", "Write", "Editor", "Local"];
 const SUBMIT_CODES: readonly SubmitError[] = [
   "NotSent", "GhMissing", "NotAllowed", "WrongAccount", "Moved", "PendingThere", "OwnPr", "BadPlace", "Refused",
@@ -398,6 +405,8 @@ export const tauriApi: Api = {
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),
   launchWorktree: (path, target) => call(() => commands.launchWorktree(path, target), LAUNCH_CODES),
   listRepos: () => call(() => commands.listRepos(), REPO_CODES),
+  repoMap: (repoId) => call(() => commands.repoMap(repoId), MAP_CODES),
+  refreshRepoMap: (repoId) => call(() => commands.refreshRepoMap(repoId), MAP_CODES),
   listRepoOrgs: () => call(() => commands.listRepoOrgs(), ORGS_CODES),
   refreshRepoCatalog: (force) => call(async () => (await commands.refreshRepoCatalog(force), null), []),
   onRepoCatalog: (cb) => events.reposCatalog.listen((e) => cb(e.payload)),

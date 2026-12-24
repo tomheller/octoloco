@@ -214,6 +214,10 @@ export const commands = {
 	/**  Opens worktree `path` in the configured editor or terminal. */
 	launchWorktree: (path: string, target: ConfiguredCommand, options?: InvokeOptions) => __TAURI_INVOKE<null>("launch_worktree", { path, target }, options),
 	listRepos: (options?: InvokeOptions) => __TAURI_INVOKE<RepoInfo_Serialize[]>("list_repos", undefined, options),
+	/**  A repo's branch map as this machine knows it. */
+	repoMap: (repoId: number, options?: InvokeOptions) => __TAURI_INVOKE<RepoMap_Serialize>("repo_map", { repoId }, options),
+	/**  Fetches from GitHub, then reads the branch map. */
+	refreshRepoMap: (repoId: number, options?: InvokeOptions) => __TAURI_INVOKE<RepoMap_Serialize>("refresh_repo_map", { repoId }, options),
 	/**  The stored orgs, enabled or not, for the Repos view (database only). */
 	listRepoOrgs: (options?: InvokeOptions) => __TAURI_INVOKE<RepoOrg_Serialize[]>("list_repo_orgs", undefined, options),
 	/**
@@ -762,6 +766,106 @@ export type LineSpot = {
  */
 export type LocalReviewError = "BadPrId" | "InvalidNote" | "InvalidChecklist" | "Database";
 
+/**  One branch on the map. */
+export type MapBranch = MapBranch_Serialize | MapBranch_Deserialize;
+
+/**  One branch on the map. */
+export type MapBranch_Deserialize = {
+	/**  Stable between reads. */
+	id: string,
+	name: string,
+	/**
+	 *  The open PR; without one it is a branch of the clone, or one a PR
+	 *  builds on.
+	 */
+	pr?: MapPr_Deserialize | null,
+	old_pr?: OldPr | null,
+	/**  It is only known as what a PR builds on. */
+	base_only: boolean,
+	/**  The branch it builds on, by `id`; none is the default branch. */
+	parent?: string | null,
+	/**  Commits it adds to what it builds on, and lacks from it. */
+	ahead?: number | null,
+	behind?: number | null,
+	/**
+	 *  How many changes back it left the default branch; only when it builds
+	 *  on that.
+	 */
+	steps_back?: number | null,
+	/**  The folder it is checked out in. */
+	folder?: string | null,
+	/**  That folder is the clone itself. */
+	in_clone: boolean,
+};
+
+/**  One branch on the map. */
+export type MapBranch_Serialize = {
+	/**  Stable between reads. */
+	id: string,
+	name: string,
+	/**
+	 *  The open PR; without one it is a branch of the clone, or one a PR
+	 *  builds on.
+	 */
+	pr: MapPr_Serialize | null,
+	old_pr: OldPr | null,
+	/**  It is only known as what a PR builds on. */
+	base_only: boolean,
+	/**  The branch it builds on, by `id`; none is the default branch. */
+	parent: string | null,
+	/**  Commits it adds to what it builds on, and lacks from it. */
+	ahead: number | null,
+	behind: number | null,
+	/**
+	 *  How many changes back it left the default branch; only when it builds
+	 *  on that.
+	 */
+	steps_back: number | null,
+	/**  The folder it is checked out in. */
+	folder: string | null,
+	/**  That folder is the clone itself. */
+	in_clone: boolean,
+};
+
+export type MapError = "UnknownRepo" | "NotCloned" | "GitMissing" | 
+/**  The branches could not be fetched. */
+"Fetch" | "Git" | "Database";
+
+/**  The PR of a branch. */
+export type MapPr = MapPr_Serialize | MapPr_Deserialize;
+
+/**  The PR of a branch. */
+export type MapPr_Deserialize = {
+	node_id: string,
+	number: number,
+	title: string,
+	url: string,
+	author?: string | null,
+	mine: boolean,
+	draft: boolean,
+	/**  Why it is in my inbox under "Needs me", if it is. */
+	needs_me?: string | null,
+	conflict: boolean,
+	ci_failing: boolean,
+	approved: boolean,
+};
+
+/**  The PR of a branch. */
+export type MapPr_Serialize = {
+	node_id: string,
+	number: number,
+	title: string,
+	url: string,
+	author: string | null,
+	mine: boolean,
+	draft: boolean,
+	/**  Why it is in my inbox under "Needs me", if it is. */
+	needs_me: string | null,
+	conflict: boolean,
+	ci_failing: boolean,
+	approved: boolean,
+};
+
 /**  Why `mark_pr_viewed` failed. Codes only: never the refused value. */
 export type MarkViewedError = 
 /**  The head sha is not a git sha (40 or 64 hex digits). */
@@ -790,6 +894,12 @@ export type MovedSide = {
 
 /**  Why a policy is rejected. */
 export type NotifyPolicyError = "BadQuietHours" | "UnknownReason" | "Database";
+
+/**  A merged or closed PR a leftover branch belonged to. */
+export type OldPr = {
+	number: number,
+	merged: boolean,
+};
 
 /**  One stored org as the UI shows it. */
 export type Org = {
@@ -1140,6 +1250,38 @@ export type RepoInfo_Serialize = {
 	pushed_at: string | null,
 	/**  The account that syncs its org recently contributed to it (S27). */
 	contributed: boolean,
+};
+
+export type RepoMap = RepoMap_Serialize | RepoMap_Deserialize;
+
+export type RepoMap_Deserialize = {
+	default_branch: string,
+	cloned: boolean,
+	/**  When the map last fetched. */
+	fetched_at?: string | null,
+	branches: MapBranch_Deserialize[],
+	/**
+	 *  Branches of the clone left out: all their commits are in the default
+	 *  branch already.
+	 */
+	in_main: number,
+	/**  PRs and branches left out because there are too many. */
+	more: number,
+};
+
+export type RepoMap_Serialize = {
+	default_branch: string,
+	cloned: boolean,
+	/**  When the map last fetched. */
+	fetched_at: string | null,
+	branches: MapBranch_Serialize[],
+	/**
+	 *  Branches of the clone left out: all their commits are in the default
+	 *  branch already.
+	 */
+	in_main: number,
+	/**  PRs and branches left out because there are too many. */
+	more: number,
 };
 
 /**  Why a repo mute command failed; never includes a supplied value. */
