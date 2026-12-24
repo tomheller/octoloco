@@ -50,6 +50,7 @@ import {
   type DraftInput_Serialize,
   type FileDiff,
   type ReviewDraft_Serialize,
+  type CiNotes,
   type MovedBlock,
   type ReviewVerdict,
   type SubmitError,
@@ -192,6 +193,8 @@ export interface Api {
   resolveThread(prId: string, threadId: string, resolved: boolean): Promise<Result<null, SubmitError>>;
   /** The blocks the PR only moved (U72). */
   movedCode(prId: string): Promise<Result<MovedBlock[], ReviewError>>;
+  /** What failing checks say about the PR's lines (U73). */
+  ciNotes(prId: string): Promise<Result<CiNotes | null, ReviewError>>;
   submitReview(prId: string, head: string, verdict: ReviewVerdict, anyway: boolean): Promise<Result<null, SubmitError>>;
   /** Cancels the open in flight for `prId`; the partial directory is removed (W9). */
   cancelOpenWorktree(prId: string): Promise<Result<null, never>>;
@@ -363,6 +366,7 @@ export const tauriApi: Api = {
   sendReply: (prId, threadId, body) => call(() => commands.sendReply(prId, threadId, body), SUBMIT_CODES),
   resolveThread: (prId, threadId, resolved) => call(() => commands.resolveThread(prId, threadId, resolved), SUBMIT_CODES),
   movedCode: (prId) => call(() => commands.movedCode(prId), REVIEW_CODES),
+  ciNotes: (prId) => call(() => commands.ciNotes(prId), REVIEW_CODES),
   submitReview: (prId, head, verdict, anyway) => call(() => commands.submitReview(prId, head, verdict, anyway), SUBMIT_CODES),
   cancelOpenWorktree: (prId) => call(async () => (await commands.cancelOpenWorktree(prId), null), []),
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),

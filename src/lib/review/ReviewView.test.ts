@@ -682,3 +682,27 @@ describe("reading order and moved code (U71, U72)", () => {
     expect((await screen.findByTestId("moved")).textContent).toBe("Only the spacing changed");
   });
 });
+
+describe("messages of failing checks (U73)", () => {
+  const C = (path: string, line: number, over = {}) => ({ check: "lint", url: null, failure: true, path, start: line, end: line, title: "", message: `bad ${path}`, ...over });
+
+  it("shows them at their lines and goes from one to the next", async () => {
+    api.ci = { head: "a".repeat(40), notes: [C("a.ts", 2), C("b.ts", 999), C("other.ts", 4)] };
+    await open(review({ files: [F("a.ts"), F("b.ts")] }));
+    const next = await screen.findByTestId("ci-next");
+    expect(next.textContent).toContain("2 from failing checks");
+    await waitFor(() => expect(screen.getByText("bad a.ts").closest(".below")).not.toBeNull());
+    expect(screen.getByTestId("ci-elsewhere").textContent).toContain("other.ts");
+    await press("e");
+    await press("e");
+    // A line the file does not have: above the file instead.
+    expect((await screen.findByText("bad b.ts")).closest(".notes")).not.toBeNull();
+  });
+
+  it("leaves out what was said about another commit", async () => {
+    api.ci = { head: "b".repeat(40), notes: [C("a.ts", 2)] };
+    await open(review({ files: [F("a.ts")] }));
+    await screen.findByTestId("text-diff");
+    expect(screen.queryByTestId("ci-next")).toBeNull();
+  });
+});

@@ -154,6 +154,8 @@ export const commands = {
 	setReviewSummary: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_review_summary", { prId, body }, options),
 	/**  The blocks the PR only moved (U72). */
 	movedCode: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<MovedBlock[]>("moved_code", { prId }, options),
+	/**  What the failing checks of the PR's head say about its lines. */
+	ciNotes: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<CiNotes_Serialize | null>("ci_notes", { prId }, options),
 	/**
 	 *  Submits the waiting comments and the summary as one review on GitHub, for
 	 *  the commit `head` that is on screen.
@@ -316,6 +318,51 @@ export type CheckRun_Serialize = {
 export type ChecklistEntry = {
 	label: string,
 	checked: boolean,
+};
+
+export type CiNote = CiNote_Serialize | CiNote_Deserialize;
+
+export type CiNote_Deserialize = {
+	check: string,
+	/**  The check on GitHub. */
+	url?: string | null,
+	/**  False for a warning. */
+	failure: boolean,
+	path: string,
+	/**  Lines of the new version, counted from 1. */
+	start: number,
+	end: number,
+	title: string,
+	message: string,
+};
+
+export type CiNote_Serialize = {
+	check: string,
+	/**  The check on GitHub. */
+	url: string | null,
+	/**  False for a warning. */
+	failure: boolean,
+	path: string,
+	/**  Lines of the new version, counted from 1. */
+	start: number,
+	end: number,
+	title: string,
+	message: string,
+};
+
+/**  The messages and the commit they are about. */
+export type CiNotes = CiNotes_Serialize | CiNotes_Deserialize;
+
+/**  The messages and the commit they are about. */
+export type CiNotes_Deserialize = {
+	head: string,
+	notes: CiNote_Deserialize[],
+};
+
+/**  The messages and the commit they are about. */
+export type CiNotes_Serialize = {
+	head: string,
+	notes: CiNote_Serialize[],
 };
 
 export type CloneStep = "Started" | "Line" | "Done";

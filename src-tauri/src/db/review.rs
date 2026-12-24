@@ -362,3 +362,27 @@ pub fn submitted(
     tx.commit()?;
     Ok(())
 }
+
+/// What the checks of `head` said, as JSON, replacing what was kept.
+pub fn set_ci_notes(conn: &Connection, pr_id: &str, head: &str, notes: &str) -> DbResult<()> {
+    check_pr(pr_id)?;
+    check_sha("head", head)?;
+    conn.execute(
+        "INSERT INTO pr_review (pr_id, ci_head, ci_notes) VALUES (?1, ?2, ?3)
+         ON CONFLICT(pr_id) DO UPDATE SET ci_head = excluded.ci_head, ci_notes = excluded.ci_notes",
+        [pr_id, head, notes],
+    )?;
+    Ok(())
+}
+
+/// The head and the JSON kept last.
+pub fn ci_notes(conn: &Connection, pr_id: &str) -> DbResult<Option<(String, String)>> {
+    Ok(conn
+        .query_row(
+            "SELECT ci_head, ci_notes FROM pr_review
+              WHERE pr_id = ?1 AND ci_head IS NOT NULL AND ci_notes IS NOT NULL",
+            [pr_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}

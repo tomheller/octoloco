@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod allowlist;
+pub mod annotations;
 pub mod check;
 #[cfg(test)]
 mod check_tests;

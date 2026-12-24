@@ -561,7 +561,7 @@ fn outgoing(
 static SENDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// gh as the account that owns the PR, and its login.
-async fn client_for_pr<S: ClientSource>(
+pub(super) async fn client_for_pr<S: ClientSource>(
     src: &S,
     db: &Arc<Db>,
     pr_id: &str,

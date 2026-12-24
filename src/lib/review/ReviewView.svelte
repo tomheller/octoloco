@@ -5,17 +5,19 @@
   // Finish review sends them (R5).
   import { onMount, tick } from "svelte";
   import type { Api } from "../api";
-  import type { Anchor, DiffChange, FileDiff, LineSpot, MovedBlock, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
+  import type { Anchor, CiNote, DiffChange, FileDiff, LineSpot, MovedBlock, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
   import { openOverlay } from "../keyboard/overlayFocus";
   import { MESSAGES, httpsMightHelp, isFailure, type CloneFailure } from "../repos/failures";
   import Icon from "../shell/Icon.svelte";
   import Kbd from "../ui/Kbd.svelte";
+  import CiCard from "./CiCard.svelte";
   import Composer from "./Composer.svelte";
   import FinishPanel, { type Choice } from "./FinishPanel.svelte";
   import ImageDiff from "./ImageDiff.svelte";
   import Note from "./Note.svelte";
   import TextDiff from "./TextDiff.svelte";
   import { areaOf, linesOf, placeName, sameSpot } from "./anchor";
+  import { lines } from "./diff";
   import { targetOf } from "./suggest";
   import { threadWhy } from "./sendWords";
   import { IMAGE_MODES, loadPrefs, savePrefs, type ReviewPrefs } from "./prefs";
@@ -32,7 +34,7 @@
     onsent,
     onclose,
   }: {
-    api: Pick<Api, "openReview" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
+    api: Pick<Api, "openReview" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
     /** The review session this PR is in (U67). */
     session?: SessionState | null;
@@ -85,10 +87,26 @@
 
   /** The blocks the PR only moved (U72). */
   let moved = $state.raw<MovedBlock[]>([]);
+  /** What failing checks say about this version (U73). */
+  let ci = $state.raw<CiNote[]>([]);
+  const ciIn = (p: string) => ci.filter((c) => c.path === p);
+  const ciEnd = (c: CiNote): LineSpot => ({ old: false, line: c.end });
+  /** First those in the PR's files, in the order of the list. */
+  const ciHere = $derived(files.flatMap((f) => ciIn(f.path)));
+  const ciElsewhere = $derived(ci.filter((c) => !data?.files.some((f) => f.path === c.path)));
+  let ciAt = $state(-1);
+  function nextCi() {
+    if (!ciHere.length) return;
+    ciAt = (ciAt + 1) % ciHere.length;
+    const c = ciHere[ciAt];
+    goToLine({ path: c.path, spot: ciEnd(c) });
+  }
 
   async function load() {
     data = null;
     moved = [];
+    ci = [];
+    ciAt = -1;
     problem = null;
     const r = await api.openReview(pr.node_id);
     if (!alive) return;
@@ -98,6 +116,10 @@
     }
     data = r.ok;
     summary = r.ok.summary;
+    void api.ciNotes(pr.node_id).then((c) => {
+      // Their lines are those of one commit only.
+      if (alive && "ok" in c && c.ok && data?.head === r.ok.head && c.ok.head === r.ok.head) ci = c.ok.notes;
+    });
     void api.movedCode(pr.node_id).then((m) => {
       if (alive && "ok" in m && data?.head === r.ok.head) moved = m.ok;
     });
@@ -192,7 +214,11 @@
   const onGitHub = (t: ReviewThread_Serialize) => !t.id.startsWith("sent-");
   const composingLines = $derived(composing ? linesOf(composing.anchor) : null);
   const composingArea = $derived(composing ? areaOf(composing.anchor) : null);
-  const spots = $derived([...items.filter(inline).map((i) => linesOf(i.anchor)!.end), ...(composingLines ? [composingLines.end] : [])]);
+  /** A message on a line the file does not have is shown above it. */
+  const ciInline = (c: CiNote) => asLines && newText !== null && c.end <= newLength;
+  const newLength = $derived(newText === null ? 0 : lines(newText).length);
+  const ciFile = $derived(file && !isImage && !(want && !current) ? ciIn(file.path) : []);
+  const spots = $derived([...ciFile.filter(ciInline).map(ciEnd), ...items.filter(inline).map((i) => linesOf(i.anchor)!.end), ...(composingLines ? [composingLines.end] : [])]);
   const marks = $derived([
     ...areas.map((i, n) => ({ key: i.key, n: n + 1, area: areaOf(i.anchor)! })),
     ...(composingArea ? [{ key: "new", n: null, area: composingArea }] : []),
@@ -515,6 +541,7 @@
       u: () => setPrefs({ mode: prefs.mode === "split" ? "unified" : "split" }),
       h: () => setPrefs({ hideWhitespace: !prefs.hideWhitespace }),
       x: () => text?.toggleAll(),
+      e: nextCi,
       o: () => setPrefs({ order: reading ? "folders" : "reading" }),
       c: () => { if (isImage) drawing = !!whole && !drawing; else text?.pickChange(); },
       f: () => compose("File"),
@@ -589,6 +616,7 @@
   {/if}
 {/snippet}
 {#snippet below(s: LineSpot)}
+  {#each ciFile.filter((c) => ciInline(c) && sameSpot(ciEnd(c), s)) as c, i (i)}<CiCard note={c} place={c.start !== c.end} />{/each}
   {#each items.filter((i) => inline(i) && sameSpot(linesOf(i.anchor)!.end, s)) as i (i.key)}{@render note(i, null)}{/each}
   {#if composingLines && sameSpot(composingLines.end, s)}{@render writer()}{/if}
 {/snippet}
@@ -668,6 +696,9 @@
         <button type="button" aria-pressed={prefs.mode === "split"} data-testid="mode-split" onclick={() => setPrefs({ mode: "split" })}>Side by side</button>
       </div>
       <label><input type="checkbox" checked={prefs.hideWhitespace} data-testid="hide-whitespace" onchange={(e) => setPrefs({ hideWhitespace: e.currentTarget.checked })} />Hide whitespace</label>
+      {#if ciHere.length}
+        <button type="button" class="btn sm" data-testid="ci-next" title="Go to the next message from a failing check (e)" onclick={nextCi}><span class="bad"><Icon name="xc" size={14} /></span>{ciHere.length} from failing checks</button>
+      {/if}
       {#if data.offline}<span class="warn" role="status" data-testid="review-offline">GitHub could not be reached. These are the changes fetched before.</span>{/if}
       {#if scope === "since" && since && !since.exact}<span class="warn" role="status" data-testid="review-inexact">The base branch changed too, so some lines here may come from it.</span>{/if}
       {#if saveFailed}<span class="warn" role="alert">That could not be saved.</span>{/if}
@@ -691,6 +722,7 @@
               <li class="f" class:on={r.file.path === path} class:seen={r.file.viewed}>
                 <button type="button" style="padding-left:{8 + r.depth * 12}px" data-testid="review-file" data-path={r.file.path} aria-current={r.file.path === path} title={r.file.old_path ? `${r.file.old_path} → ${r.file.path}` : r.file.path} onclick={() => go(r.file)}>
                   <span class="dot {r.file.status}" title={WORD[r.file.status] ?? "Modified"}></span><span class="name">{r.name}{#if r.dir}<span class="in">{r.dir}</span>{/if}</span>
+                  {#if ciIn(r.file.path).length}<span class="bad" title="Messages from failing checks"><Icon name="xc" size={12} />{ciIn(r.file.path).length}</span>{/if}
                   {#if count(r.file.path)}<span class="talk" title="Comments"><Icon name="thread" size={12} />{count(r.file.path)}</span>{/if}
                   {#if r.file.additions}<span class="add">+{r.file.additions}</span>{/if}
                   {#if r.file.deletions}<span class="del">−{r.file.deletions}</span>{/if}
@@ -701,6 +733,12 @@
           {/each}
         </ul>
         {#if files.length && !matching.length}<p class="none">No file matches.</p>{/if}
+        {#if ciElsewhere.length}
+          <details class="elsewhere" data-testid="ci-elsewhere">
+            <summary>{ciElsewhere.length} from failing checks in files this PR does not change</summary>
+            {#each ciElsewhere as c, i (i)}<p class="where">{c.path}</p><CiCard note={c} place />{/each}
+          </details>
+        {/if}
       </nav>
       <main bind:this={body}>
         {#if !files.length}
@@ -726,8 +764,10 @@
             <label class="viewed"><input type="checkbox" checked={file.viewed} data-testid="viewed" onchange={() => void toggleViewed(file, true)} />Viewed</label>
           </div>
           {#key `${scope}:${file.path}`}
-            {#if onFile.length || writingOnFile}
+            {@const ciAbove = ciFile.filter((c) => !ciInline(c))}
+            {#if onFile.length || writingOnFile || ciAbove.length}
               <div class="notes">
+                {#each ciAbove as c, i (i)}<CiCard note={c} place />{/each}
                 {#each onFile as i (i.key)}{@render note(i, null)}{/each}
                 {#if writingOnFile}{@render writer()}{/if}
               </div>
@@ -778,6 +818,7 @@
       <span><Kbd keys="h" /> whitespace</span>
       <span><Kbd keys="x" /> unchanged lines</span>
       <span><Kbd keys="o" /> order of files</span>
+      {#if ciHere.length}<span><Kbd keys="e" /> failing checks</span>{/if}
       {#if since?.files}<span><Kbd keys="s" /> since my review</span>{/if}
       {#if isImage}<span><Kbd keys="1–4" /> image view</span>{/if}
       <span><Kbd keys="Esc" /> close</span>
@@ -825,6 +866,10 @@
   li.on { background: var(--sel); }
   li.seen .name { color: var(--muted); }
   .dir { color: var(--text-2); }
+  .bad { display: inline-flex; align-items: center; gap: 2px; color: var(--fail-fg); }
+  .elsewhere { margin-top: var(--s-3); padding-top: var(--s-2); border-top: 1px solid var(--border); }
+  .elsewhere summary { padding: var(--s-1) var(--s-2); color: var(--text-2); cursor: pointer; }
+  .where { margin: var(--s-2) 0 var(--s-1); font: var(--t-mono); color: var(--muted); overflow-wrap: anywhere; }
   .in { margin-left: var(--s-1_5); color: var(--muted); }
   .order { display: flex; margin-bottom: var(--s-2); }
   .order button { flex: 1; }

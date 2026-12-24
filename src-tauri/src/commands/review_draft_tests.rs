@@ -512,3 +512,28 @@ async fn a_thread_is_answered_and_resolved_at_once() {
     );
     assert!(t.open().threads[0].resolved);
 }
+
+#[tokio::test]
+async fn what_checks_said_last_is_there_when_github_is_not() {
+    use crate::commands::ci_notes::{CiNote, ci_notes_with};
+    let t = setup("rvd-ci");
+    // This stand-in for GitHub knows nothing of checks.
+    let gh = src("tom");
+    assert_eq!(ci_notes_with(&gh, &t.db, PR_ID).await, Ok(None));
+    let note = CiNote {
+        check: "lint".into(),
+        url: None,
+        failure: true,
+        path: "code.txt".into(),
+        start: 6,
+        end: 6,
+        title: String::new(),
+        message: "no".into(),
+    };
+    let json = serde_json::to_string(&[&note]).unwrap();
+    let head = "a".repeat(40);
+    t.db.write(|c| store::set_ci_notes(c, PR_ID, &head, &json))
+        .unwrap();
+    let got = ci_notes_with(&gh, &t.db, PR_ID).await.unwrap().unwrap();
+    assert_eq!((got.head, got.notes), (head, vec![note]));
+}

@@ -48,6 +48,15 @@ fn matches(pattern: &str, name: &str) -> bool {
     rest.ends_with(last)
 }
 
+/// Whether the user ignores check `name` of `workflow`. The pull request page
+/// shows "workflow / job"; either spelling works.
+pub(super) fn is_ignored(ignored: &[String], name: &str, workflow: Option<&str>) -> bool {
+    let full = workflow.map(|w| format!("{w} / {name}"));
+    ignored
+        .iter()
+        .any(|p| matches(p, name) || full.as_deref().is_some_and(|f| matches(p, f)))
+}
+
 /// The CI state of one PR node without the ignored checks: `FAILURE`,
 /// `PENDING` or `SUCCESS`. `None` when it cannot be told (no checks in the
 /// answer, or more than one page with nothing red on the first), so the
@@ -59,15 +68,10 @@ pub fn state_without(node: &Value, ignored: &[String]) -> Option<&'static str> {
     for c in contexts.get("nodes")?.as_array()? {
         let run = c.get("__typename").and_then(Value::as_str) == Some("CheckRun");
         let name = text(c, if run { "name" } else { "context" });
-        // The pull request page shows "workflow / job"; either spelling works.
-        let full = c
+        let flow = c
             .pointer("/checkSuite/workflowRun/workflow/name")
-            .and_then(Value::as_str)
-            .map(|w| format!("{w} / {name}"));
-        if ignored
-            .iter()
-            .any(|p| matches(p, &name) || full.as_deref().is_some_and(|f| matches(p, f)))
-        {
+            .and_then(Value::as_str);
+        if is_ignored(ignored, &name, flow) {
             continue;
         }
         let (failed, waiting) = if run {

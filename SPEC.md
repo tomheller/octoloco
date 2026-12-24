@@ -178,6 +178,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U70 [approved, must] A comment can be kept as a private note on its lines. A note is never sent, moves along with its lines like a comment, and can be made a comment later. | gate: src-tauri/src/commands/review_draft_tests.rs | serves: U62
 - U71 [approved, aim] The review view can list files in a suggested reading order: what the change is about first, the folder with the most changes leading, then tests, docs, and generated files and lockfiles folded. | gate: src-tauri/src/git/reading.rs | serves: U58
 - U72 [approved, aim] Blocks of three lines or more that a PR only moved, also to another file, are marked on both ends with the way to the other, and tell when only their spacing changed. | gate: src-tauri/src/git/moved_tests.rs | serves: U58
+- U73 [approved, must] What failing checks say about a line shows at that line in the review view, with a count per file and a key for the next one; messages on files the PR does not change are listed apart. Ignored checks (S25) and other commits are left out, and the last answer is kept for when GitHub cannot be reached. | gate: src-tauri/src/gh/annotations.rs | serves: U58
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs
