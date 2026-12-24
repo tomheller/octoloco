@@ -62,13 +62,17 @@ pub struct ReviewDraft {
     pub private: bool,
 }
 
-/// One comment of a thread on GitHub; `body` is the start of its text.
+/// One comment of a thread on GitHub.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct ThreadNote {
     pub author: Option<String>,
     pub body: String,
     pub at: String,
     pub url: Option<String>,
+    /// False when `body` may be only the start of its text.
+    pub whole: bool,
+    /// Its id, when it suggests a change that can be applied (U75).
+    pub apply: Option<String>,
 }
 
 /// A review thread on GitHub.
@@ -80,6 +84,8 @@ pub struct ReviewThread {
     pub anchor: Anchor,
     pub resolved: bool,
     pub outdated: bool,
+    /// Ticked off in the feedback list (U75).
+    pub done: bool,
     pub notes: Vec<ThreadNote>,
 }
 
@@ -274,7 +280,7 @@ fn area_line(a: &Area) -> String {
 
 /// Reads [`area_line`] back from a comment's plain text: the area, and the
 /// text after it.
-fn read_area(body: &str) -> Option<(Area, &str)> {
+pub(super) fn read_area(body: &str) -> Option<(Area, &str)> {
     let rest = body.strip_prefix("Marked area of the ")?;
     let (side, rest) = rest.split_once(" version: ")?;
     let (inside, after) = rest.split_once(" px)")?;
@@ -327,10 +333,15 @@ fn threads(c: &rusqlite::Connection, pr_id: &str) -> Result<Vec<ReviewThread>, D
             },
             resolved: r.get(6)?,
             outdated,
+            done: false,
             notes: Vec::new(),
         })
     })?;
     let mut out = rows.collect::<Result<Vec<_>, _>>()?;
+    let done = store::done_threads(c, pr_id)?;
+    for t in &mut out {
+        t.done = done.contains(&t.id);
+    }
     let mut st = c.prepare(
         "SELECT author_login, coalesce(body_preview, ''), created_at, url FROM comment
           WHERE thread_id = ?1 ORDER BY created_at, id",
@@ -343,6 +354,8 @@ fn threads(c: &rusqlite::Connection, pr_id: &str) -> Result<Vec<ReviewThread>, D
                     body: r.get(1)?,
                     at: r.get(2)?,
                     url: r.get(3)?,
+                    whole: false,
+                    apply: None,
                 })
             })?
             .collect::<Result<_, _>>()?;

@@ -386,3 +386,33 @@ pub fn ci_notes(conn: &Connection, pr_id: &str) -> DbResult<Option<(String, Stri
         )
         .optional()?)
 }
+
+/// Ticks a thread off at `at`, or takes the tick away.
+pub fn set_thread_done(
+    conn: &Connection,
+    pr_id: &str,
+    thread_id: &str,
+    at: Option<&str>,
+) -> DbResult<()> {
+    check_pr(pr_id)?;
+    let Some(at) = at else {
+        conn.execute(
+            "DELETE FROM thread_done WHERE pr_id = ?1 AND thread_id = ?2",
+            [pr_id, thread_id],
+        )?;
+        return Ok(());
+    };
+    conn.execute(
+        "INSERT INTO thread_done (pr_id, thread_id, done_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(pr_id, thread_id) DO NOTHING",
+        [pr_id, thread_id, at],
+    )?;
+    Ok(())
+}
+
+pub fn done_threads(conn: &Connection, pr_id: &str) -> DbResult<Vec<String>> {
+    Ok(conn
+        .prepare("SELECT thread_id FROM thread_done WHERE pr_id = ?1")?
+        .query_map([pr_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}

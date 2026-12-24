@@ -6,6 +6,7 @@ pub mod clones;
 pub mod detail;
 pub mod disposition;
 pub mod editor_test;
+pub mod fix;
 pub mod gh_status;
 pub mod inbox;
 pub mod local_review;

@@ -5,7 +5,7 @@
   // Finish review sends them (R5).
   import { onMount, tick } from "svelte";
   import type { Api } from "../api";
-  import type { Anchor, CiNote, DiffChange, FileDiff, LineSpot, MovedBlock, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
+  import type { Anchor, CiNote, DiffChange, FileDiff, FixError, LineSpot, MovedBlock, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
   import { openOverlay } from "../keyboard/overlayFocus";
   import { MESSAGES, httpsMightHelp, isFailure, type CloneFailure } from "../repos/failures";
   import Icon from "../shell/Icon.svelte";
@@ -13,6 +13,7 @@
   import CiCard from "./CiCard.svelte";
   import Composer from "./Composer.svelte";
   import FinishPanel, { type Choice } from "./FinishPanel.svelte";
+  import Feedback from "./Feedback.svelte";
   import FindPanel from "./FindPanel.svelte";
   import ImageDiff from "./ImageDiff.svelte";
   import Note from "./Note.svelte";
@@ -20,6 +21,8 @@
   import { areaOf, linesOf, placeName, sameSpot } from "./anchor";
   import { lines } from "./diff";
   import { targetOf } from "./suggest";
+  import { feedbackOrder, settled } from "./feedback";
+  import { fixWhy } from "./fixWords";
   import { threadWhy } from "./sendWords";
   import { IMAGE_MODES, loadPrefs, savePrefs, type ReviewPrefs } from "./prefs";
   import { groupKey, readingOrder, readingRows, treeOrder, treeRows } from "./tree";
@@ -35,7 +38,7 @@
     onsent,
     onclose,
   }: {
-    api: Pick<Api, "openReview" | "findInRepo" | "repoFile" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
+    api: Pick<Api, "openReview" | "fullThreads" | "applySuggestion" | "openInEditor" | "setThreadDone" | "openWorktree" | "findInRepo" | "repoFile" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
     /** The review session this PR is in (U67). */
     session?: SessionState | null;
@@ -117,6 +120,8 @@
     }
     data = r.ok;
     summary = r.ok.summary;
+    pane = r.ok.own && r.ok.threads.some((t) => !settled(t)) ? "feedback" : "files";
+    void loadWhole();
     void api.ciNotes(pr.node_id).then((c) => {
       // Their lines are those of one commit only.
       if (alive && "ok" in c && c.ok && data?.head === r.ok.head && c.ok.head === r.ok.head) ci = c.ok.notes;
@@ -207,7 +212,7 @@
   /** While the file is read nothing is listed that belongs to a line in it. */
   const onFile = $derived(items.filter((i) => !inline(i) && !onImage(i) && !(want && !current && linesOf(i.anchor) && i.draft?.placed !== false)));
 
-  let composing = $state.raw<{ file: ReviewFile; anchor: Anchor; reply?: string; text?: string } | null>(null);
+  let composing = $state.raw<{ file: Pick<ReviewFile, "path" | "old_blob" | "new_blob">; anchor: Anchor; reply?: string; text?: string } | null>(null);
   let editing = $state<number | null>(null);
   let drawing = $state(false);
   const writingOnFile = $derived(composing?.anchor === "File" && !composing.reply);
@@ -250,17 +255,17 @@
     composing = { file: whole, anchor };
   }
   function answer(t: ReviewThread_Serialize) {
-    if (!file) return;
+    const at = file ?? { path: t.path, old_blob: null, new_blob: null };
     editing = null;
     drawing = false;
-    composing = { file, anchor: "File", reply: t.id };
+    composing = { file: at, anchor: "File", reply: t.id };
   }
   let problems = $state<Record<string, string | null>>({});
   async function sendNow(t: ReviewThread_Serialize, body: string): Promise<string | null> {
     const c = composing;
     const r = await saving(api.sendReply(pr.node_id, t.id, body));
     if (!("ok" in r)) return threadWhy(r.error);
-    t.notes.push({ author: "You", body: body.trimEnd(), at: new Date().toISOString(), url: null });
+    t.notes.push({ author: "You", body: body.trimEnd(), at: new Date().toISOString(), url: null, whole: true, apply: null });
     if (composing === c) composing = null;
     void api.refresh();
     return null;
@@ -380,10 +385,10 @@
     // Shown as sent until the sync brings them back as GitHub has them.
     const before = data.threads.length;
     for (const d of outgoing) {
-      const said = { author: "You", body: d.body, at: new Date().toISOString(), url: null };
+      const said = { author: "You", body: d.body, at: new Date().toISOString(), url: null, whole: true, apply: null };
       const t = threadOf(d);
       if (t) t.notes.push(said);
-      else data.threads.push({ id: `sent-${d.id}`, path: d.path, anchor: d.anchor, resolved: false, outdated: false, notes: [said] });
+      else data.threads.push({ id: `sent-${d.id}`, path: d.path, anchor: d.anchor, resolved: false, outdated: false, done: false, notes: [said] });
     }
     if (data.threads.length > before) unsynced = before;
     data.drafts = data.drafts.filter((d) => d.private);
@@ -411,6 +416,7 @@
     if (!alive || unsynced === null || !data || !("ok" in again) || again.ok.head !== data.head || again.ok.threads.length <= unsynced) return;
     unsynced = null;
     data.threads = again.ok.threads;
+    void loadWhole();
   }
   async function reload() {
     closeFinish();
@@ -467,6 +473,75 @@
       if (jump === j) jump = null;
     });
   });
+
+  // Working through the feedback on my own PR (U75).
+  let pane = $state<"files" | "feedback">("files");
+  const own = $derived(data?.own ?? false);
+  const feedback = $derived(feedbackOrder(data?.threads ?? [], files.map((f) => f.path)));
+  let feedbackId = $state<string | null>(null);
+  /** A thread on a file that is not in the list, shown by itself. */
+  const loose = $derived(!file && pane === "feedback" ? (feedback.find((t) => t.id === feedbackId) ?? null) : null);
+  /** The sync keeps only the start of each comment: here is the rest. */
+  async function loadWhole() {
+    if (!data?.threads.length) return;
+    const r = await api.fullThreads(pr.node_id);
+    if (!alive || !data || !("ok" in r)) return;
+    for (const t of data.threads) {
+      const full = r.ok.find((f) => f.id === t.id);
+      // Fewer than here: it was asked before my own answer was in.
+      if (full && full.notes.length >= t.notes.length) t.notes = full.notes;
+    }
+  }
+  function pickFeedback(t: ReviewThread_Serialize) {
+    feedbackId = t.id;
+    if (!files.some((f) => f.path === t.path)) scope = "all";
+    go(files.find((f) => f.path === t.path) ?? null);
+    target = `t${t.id}`;
+  }
+  function stepFeedback(delta: 1 | -1) {
+    const open = feedback.filter((t) => !settled(t));
+    const i = open.findIndex((t) => t.id === feedbackId);
+    const next = open[i < 0 ? 0 : i + delta];
+    if (next) pickFeedback(next);
+  }
+  async function setDone(t: ReviewThread_Serialize, on: boolean) {
+    t.done = on;
+    const r = await saving(api.setThreadDone(pr.node_id, t.id, on));
+    saveFailed = !("ok" in r);
+    if (saveFailed) t.done = !on;
+  }
+  let fixed = $state<Record<string, string | null>>({});
+  let offers = $state.raw<Record<string, { label: string; run: () => void } | null>>({});
+  async function fix(t: ReviewThread_Serialize, step: () => Promise<FixError | "Unknown" | null>) {
+    problems[t.id] = fixed[t.id] = null;
+    offers = { ...offers, [t.id]: null };
+    const e = await step();
+    if (e === null) return;
+    problems[t.id] = fixWhy(e);
+    if (e === "NoWorktree") offers = { ...offers, [t.id]: { label: "Open a worktree", run: () => void withWorktree(t, step) } };
+  }
+  async function withWorktree(t: ReviewThread_Serialize, step: () => Promise<FixError | "Unknown" | null>) {
+    offers = { ...offers, [t.id]: null };
+    problems[t.id] = null;
+    fixed[t.id] = "Opening a worktree…";
+    const r = await api.openWorktree(pr.node_id);
+    fixed[t.id] = null;
+    if ("ok" in r) await fix(t, step);
+    else problems[t.id] = "The worktree could not be opened. Try it from the inbox, which says why.";
+  }
+  const applyIn = (t: ReviewThread_Serialize, comment: string) =>
+    fix(t, async () => {
+      const r = await api.applySuggestion(pr.node_id, comment);
+      if (!("ok" in r)) return r.error;
+      fixed[t.id] = `Changed line ${r.ok.line} of ${r.ok.path} in your worktree. Commit and push it yourself.`;
+      void setDone(t, true);
+      return null;
+    });
+  const editIn = (t: ReviewThread_Serialize) =>
+    fix(t, async () => {
+      const r = await api.openInEditor(pr.node_id, t.path, linesOf(t.anchor)?.start.line ?? 1);
+      return "ok" in r ? null : r.error;
+    });
 
   // Looking beyond the diff (U74).
   let find = $state.raw<{ text: string; word: boolean } | null>(null);
@@ -541,8 +616,9 @@
     if (e.target instanceof Element && e.target.closest(".find")) return;
     if (e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && !/^(checkbox|radio|range)$/.test(e.target.type))) return;
     const act: Record<string, () => void> = {
-      j: () => stepFile(1),
-      k: () => stepFile(-1),
+      j: () => (pane === "feedback" ? stepFeedback(1) : stepFile(1)),
+      k: () => (pane === "feedback" ? stepFeedback(-1) : stepFile(-1)),
+      t: () => { if (own) pane = pane === "files" ? "feedback" : "files"; },
       n: () => stepChange(1),
       p: () => stepChange(-1),
       v: () => { if (file && !e.repeat) void toggleViewed(file, true); },
@@ -604,6 +680,9 @@
       onprivate={(on) => { if (i.draft) void setPrivate(i.draft, on); }}
       onreply={i.thread && onGitHub(i.thread) ? () => answer(i.thread!) : undefined}
       onresolve={i.thread && onGitHub(i.thread) ? (on) => resolve(i.thread!, on) : undefined}
+      onapply={own && i.thread ? (c) => void applyIn(i.thread!, c) : undefined}
+      oneditor={own && i.thread ? () => void editIn(i.thread!) : undefined}
+      offer={i.thread ? offers[i.thread.id] : null} done={i.thread ? fixed[i.thread.id] : null}
       problem={i.thread ? problems[i.thread.id] : null}>
       {#if i.thread}
         {#each (data?.drafts ?? []).filter((d) => d.reply_to === i.thread!.id) as d (d.id)}{@render note(mine(d), null)}{/each}
@@ -714,6 +793,15 @@
     </div>
     <div class="panes" class:finding={!!find}>
       <nav class="tree" aria-label="Changed files">
+        {#if own}
+          <div class="seg order" role="group" aria-label="What to go through">
+            <button type="button" aria-pressed={pane === "files"} data-testid="pane-files" title="The changed files (t)" onclick={() => (pane = "files")}>Files</button>
+            <button type="button" aria-pressed={pane === "feedback"} data-testid="pane-feedback" title="What reviewers said, to work through (t)" onclick={() => (pane = "feedback")}>Feedback <span class="n">{feedback.filter((t) => !settled(t)).length}</span></button>
+          </div>
+        {/if}
+        {#if pane === "feedback"}
+          <Feedback threads={feedback} at={feedbackId} onpick={pickFeedback} ondone={(t, on) => void setDone(t, on)} />
+        {:else}
         <input type="search" placeholder="Filter files" aria-label="Filter files" bind:value={filter} onkeydown={(e) => { if (e.key === "Escape" && filter) { e.preventDefault(); filter = ""; } }} />
         <div class="seg order" role="group" aria-label="Order of files">
           <button type="button" aria-pressed={!reading} data-testid="order-folders" title="By folder (o)" onclick={() => setPrefs({ order: "folders" })}>Folders</button>
@@ -748,9 +836,13 @@
             {#each ciElsewhere as c, i (i)}<p class="where">{c.path}</p><CiCard note={c} place />{/each}
           </details>
         {/if}
+        {/if}
       </nav>
       <main bind:this={body}>
-        {#if !files.length}
+        {#if loose}
+          <div class="head"><span class="path">{loose.path}</span><span class="tag">Not in the changes any more</span></div>
+          <div class="notes">{@render note({ key: `t${loose.id}`, anchor: loose.anchor, draft: null, thread: loose }, null)}</div>
+        {:else if !files.length}
           <div class="middle">
             <p data-testid="review-empty">
               {scope === "since" ? "Nothing changed since your review." : data.merged ? "The base branch already has these commits, so there is nothing left to compare." : "This pull request changes no files."}
@@ -821,7 +913,8 @@
       {/if}
     </div>
     <footer aria-label="Keys">
-      <span><Kbd keys="j k" /> file</span>
+      <span><Kbd keys="j k" /> {pane === "feedback" ? "feedback" : "file"}</span>
+      {#if own}<span><Kbd keys="t" /> {pane === "feedback" ? "files" : "feedback"}</span>{/if}
       <span><Kbd keys="n p" /> change</span>
       <span><Kbd keys="v" /> viewed</span>
       <span><Kbd keys="c" /> {isImage ? "mark an area" : "comment"}</span>

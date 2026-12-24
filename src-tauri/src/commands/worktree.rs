@@ -314,7 +314,7 @@ fn load_pr(conn: &Connection, pr_id: &str) -> Result<PrInfo, WorktreeCommandErro
     .ok_or(WorktreeCommandError::UnknownPr)
 }
 
-fn existing(db: &Db, pr_id: &str) -> Result<Option<WorktreeInfo>, WorktreeCommandError> {
+pub(super) fn existing(db: &Db, pr_id: &str) -> Result<Option<WorktreeInfo>, WorktreeCommandError> {
     let found = db.read(|c| {
         Ok(c.query_row(
             "SELECT w.id, w.path, COALESCE(w.branch, ''), COALESCE(w.head_sha, ''), w.created_at,

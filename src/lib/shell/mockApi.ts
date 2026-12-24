@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { CiNotes, FindResult, RepoFile, DiffChange, MovedBlock, ReviewVerdict, SubmitError, FileDiff, ReviewData_Serialize, ReviewError, ReviewImage, ReviewMark, AccountInfo, RepoCatalogChanged, RepoCloneProgress_Deserialize, RepoCommandError, RepoOrg, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
+import type { Applied, FixError, ThreadNotes_Serialize, CiNotes, FindResult, RepoFile, DiffChange, MovedBlock, ReviewVerdict, SubmitError, FileDiff, ReviewData_Serialize, ReviewError, ReviewImage, ReviewMark, AccountInfo, RepoCatalogChanged, RepoCloneProgress_Deserialize, RepoCommandError, RepoOrg, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -108,6 +108,11 @@ export interface MockApi extends Api {
   openReviewImpl: (prId: string) => Promise<{ ok: ReviewData_Serialize } | { error: ReviewError | "Unknown" }>;
   reviewFileImpl: (oldBlob: string | null, newBlob: string | null, ignoreWhitespace: boolean) => Promise<{ ok: FileDiff } | { error: ReviewError | "Unknown" }>;
   reviewImageImpl: (path: string, blob: string) => Promise<{ ok: ReviewImage } | { error: ReviewError | "Unknown" }>;
+  /** What fullThreads answers; the default leaves the stored ones as they are. */
+  full: ThreadNotes_Serialize[];
+  /** Every applySuggestion, openInEditor and setThreadDone call. */
+  fixCalls: unknown[][];
+  applyImpl: () => Promise<{ ok: Applied } | { error: FixError | "Unknown" }>;
   /** Every findInRepo(text, word) call, and what it and repoFile answer. */
   findCalls: Array<[string, boolean]>;
   found: FindResult;
@@ -548,6 +553,22 @@ export function mockApi(
     setReviewedCalls: [],
     commentHunksImpl: async () => ({ ok: [{ old_start: 0, old_count: 9999, new_start: 0, new_count: 9999 }] }),
     draftCalls: [],
+    full: [],
+    fixCalls: [],
+    applyImpl: async () => ({ error: "NoWorktree" }),
+    fullThreads: async () => ({ ok: m.full }),
+    async applySuggestion(prId, commentId) {
+      m.fixCalls.push(["apply", prId, commentId]);
+      return m.applyImpl();
+    },
+    async openInEditor(prId, path, line) {
+      m.fixCalls.push(["editor", prId, path, line]);
+      return { ok: null };
+    },
+    async setThreadDone(prId, threadId, done) {
+      m.fixCalls.push(["done", prId, threadId, done]);
+      return { ok: null };
+    },
     findCalls: [],
     found: { hits: [], files: [], more: false },
     async findInRepo(_prId, text, word) {

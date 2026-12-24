@@ -26,7 +26,11 @@
     onprivate,
     onreply,
     onresolve,
+    onapply,
+    oneditor,
     problem = null,
+    offer = null,
+    done = null,
     children,
     open = openExternal,
   }: {
@@ -47,8 +51,15 @@
     onprivate?: (on: boolean) => void;
     onreply?: () => void;
     onresolve?: (on: boolean) => Promise<void>;
-    /** Why the thread could not be resolved. */
+    /** Puts a comment's suggestion into my worktree (U75). */
+    onapply?: (comment: string) => void;
+    oneditor?: () => void;
+    /** Why something about the thread did not work. */
     problem?: string | null;
+    /** What would help with that. */
+    offer?: { label: string; run: () => void } | null;
+    /** What was just done about it. */
+    done?: string | null;
     /** What waits under a thread: my answers to it. */
     children?: Snippet;
     open?: OpenUrl;
@@ -112,6 +123,7 @@
       <span class="acts">
         {#if onreply}<button type="button" class="act" data-testid="thread-reply" onclick={(e) => { e.preventDefault(); onreply(); }}>Reply</button>{/if}
         {#if onresolve}<button type="button" class="act" data-testid="thread-resolve" disabled={busy} title="On GitHub, at once" onclick={(e) => { e.preventDefault(); void resolve(!thread.resolved); }}>{thread.resolved ? "Reopen" : "Resolve"}</button>{/if}
+        {#if oneditor}<button type="button" class="act" data-testid="thread-editor" title="Opens the file in your worktree, at this line" onclick={(e) => { e.preventDefault(); oneditor(); }}>Open in editor</button>{/if}
         {#if url}<button type="button" class="act" title={url} aria-label="Open on GitHub" onclick={(e) => { e.preventDefault(); void open(url); }}><Icon name="open" size={12} /></button>{/if}
       </span>
     </summary>
@@ -121,12 +133,14 @@
         <div>
           <span class="who">{c.author ?? "unknown"}</span>
           <time datetime={c.at} title={fullTime(c.at)}>{timeAgo(c.at, Date.now())}</time>
-          <div class="body"><CommentText body={c.body} was={thread.outdated ? null : target} cut={long(c.body)} /></div>
+          <div class="body"><CommentText body={c.body} was={thread.outdated ? null : target} cut={!c.whole && long(c.body)} /></div>
+          {#if c.apply && onapply}<button type="button" class="btn sm apply" data-testid="apply" title="Changes the file in your worktree. You commit and push it." onclick={() => onapply(c.apply!)}>Apply to my worktree</button>{/if}
         </div>
       </div>
     {/each}
     {@render children?.()}
-    {#if problem}<div class="gone" role="alert"><Icon name="warn" size={14} /><span>{problem}</span></div>{/if}
+    {#if problem}<div class="gone" role="alert"><Icon name="warn" size={14} /><span>{problem}</span>{#if offer}<button type="button" class="btn sm" data-testid="offer" onclick={offer.run}>{offer.label}</button>{/if}</div>{/if}
+    {#if done}<div class="did" role="status"><Icon name="check" size={14} /><span>{done}</span></div>{/if}
   </details>
 {/if}
 
@@ -138,5 +152,7 @@
   .said { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--s-2); }
   .who { font-weight: 600; }
   time { margin-left: var(--s-1); color: var(--muted); font: var(--t-mono); }
+  .apply { margin-top: var(--s-2); }
+  .did { display: flex; align-items: center; gap: var(--s-2); color: var(--ok-fg); }
   .gone { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); color: var(--attn-fg); }
 </style>

@@ -12,6 +12,7 @@ pub mod progress;
 pub mod reading;
 pub mod reconcile;
 pub mod review;
+pub mod suggestion;
 pub mod worktree;
 
 #[cfg(test)]

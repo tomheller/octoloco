@@ -50,7 +50,10 @@ import {
   type DraftInput_Serialize,
   type FileDiff,
   type ReviewDraft_Serialize,
+  type Applied,
   type CiNotes,
+  type FixError,
+  type ThreadNotes_Serialize,
   type FindResult,
   type RepoFile,
   type MovedBlock,
@@ -200,6 +203,13 @@ export interface Api {
   /** Finds text in the whole repo at the PR's head (U74). */
   findInRepo(prId: string, text: string, word: boolean): Promise<Result<FindResult, ReviewError>>;
   repoFile(prId: string, path: string): Promise<Result<RepoFile, ReviewError>>;
+  /** The PR's threads with every comment in full (U75). */
+  fullThreads(prId: string): Promise<Result<ThreadNotes_Serialize[], FixError>>;
+  /** Puts a comment's suggested change into the PR's worktree. */
+  applySuggestion(prId: string, commentId: string): Promise<Result<Applied, FixError>>;
+  openInEditor(prId: string, path: string, line: number): Promise<Result<null, FixError>>;
+  /** Ticks feedback off, on this machine only. */
+  setThreadDone(prId: string, threadId: string, done: boolean): Promise<Result<null, ReviewError>>;
   submitReview(prId: string, head: string, verdict: ReviewVerdict, anyway: boolean): Promise<Result<null, SubmitError>>;
   /** Cancels the open in flight for `prId`; the partial directory is removed (W9). */
   cancelOpenWorktree(prId: string): Promise<Result<null, never>>;
@@ -274,6 +284,7 @@ const WORKTREE_CODES: readonly WorktreeCommandError[] = [
   "Database",
 ];
 const REVIEW_CODES: readonly ReviewError[] = ["UnknownPr", "NotCloned", "GitMissing", "Fetch", "NoBase", "Git", "Invalid", "Database"];
+const FIX_CODES: readonly FixError[] = ["NoWorktree", "Offline", "NoSuggestion", "Changed", "NoFile", "Write", "Editor", "Local"];
 const SUBMIT_CODES: readonly SubmitError[] = [
   "NotSent", "GhMissing", "NotAllowed", "WrongAccount", "Moved", "PendingThere", "OwnPr", "BadPlace", "Refused",
   "LeftPending", "Unsure", "Empty", "Unplaced", "Busy", "NotCleared", "Local",
@@ -374,6 +385,10 @@ export const tauriApi: Api = {
   ciNotes: (prId) => call(() => commands.ciNotes(prId), REVIEW_CODES),
   findInRepo: (prId, text, word) => call(() => commands.findInRepo(prId, text, word), REVIEW_CODES),
   repoFile: (prId, path) => call(() => commands.repoFile(prId, path), REVIEW_CODES),
+  fullThreads: (prId) => call(() => commands.fullThreads(prId), FIX_CODES),
+  applySuggestion: (prId, commentId) => call(() => commands.applySuggestion(prId, commentId), FIX_CODES),
+  openInEditor: (prId, path, line) => call(() => commands.openInEditor(prId, path, line), FIX_CODES),
+  setThreadDone: (prId, threadId, done) => call(() => commands.setThreadDone(prId, threadId, done), REVIEW_CODES),
   submitReview: (prId, head, verdict, anyway) => call(() => commands.submitReview(prId, head, verdict, anyway), SUBMIT_CODES),
   cancelOpenWorktree: (prId) => call(async () => (await commands.cancelOpenWorktree(prId), null), []),
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),

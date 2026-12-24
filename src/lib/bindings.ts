@@ -154,6 +154,14 @@ export const commands = {
 	setReviewSummary: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_review_summary", { prId, body }, options),
 	/**  The blocks the PR only moved (U72). */
 	movedCode: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<MovedBlock[]>("moved_code", { prId }, options),
+	/**  The PR's review threads with their comments in full, from GitHub. */
+	fullThreads: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<ThreadNotes_Serialize[]>("full_threads", { prId }, options),
+	/**  Puts the suggested change of a comment into the PR's worktree. */
+	applySuggestion: (prId: string, commentId: string, options?: InvokeOptions) => __TAURI_INVOKE<Applied>("apply_suggestion", { prId, commentId }, options),
+	/**  Opens a file of the PR's worktree in the saved editor, at a line. */
+	openInEditor: (prId: string, path: string, line: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_in_editor", { prId, path, line }, options),
+	/**  Ticks a thread off in the feedback list, or takes the tick away. Local. */
+	setThreadDone: (prId: string, threadId: string, done: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_thread_done", { prId, threadId, done }, options),
 	/**  Finds text in the whole repo at the PR's head (U74). */
 	findInRepo: (prId: string, text: string, word: boolean, options?: InvokeOptions) => __TAURI_INVOKE<FindResult>("find_in_repo", { prId, text, word }, options),
 	/**  Any file of the repo at the PR's head (U74). */
@@ -268,6 +276,12 @@ export type Anchor = "File" | ({ Lines: {
 	start: LineSpot,
 	end: LineSpot,
 } }) & { Area?: never } | ({ Area: Area }) & { Lines?: never };
+
+/**  Where a suggestion went. */
+export type Applied = {
+	path: string,
+	line: number,
+};
 
 /**  A rectangle on one version of an image, in the image's own pixels. */
 export type Area = {
@@ -514,6 +528,23 @@ export type FindResult = {
 	/**  There is more than what is here. */
 	more: boolean,
 };
+
+/**  Why a fix step did not happen. Codes only; nothing changed on disk. */
+export type FixError = 
+/**  The PR has no worktree yet. */
+"NoWorktree" | 
+/**  GitHub could not be read. */
+"Offline" | 
+/**  The comment has no single suggestion for lines of the new version. */
+"NoSuggestion" | 
+/**  The lines are not in the worktree as the suggestion knew them. */
+"Changed" | 
+/**  The file is not in the worktree, or is no plain text file there. */
+"NoFile" | 
+/**  The file could not be written. */
+"Write" | 
+/**  No editor command is saved, or it could not be started. */
+"Editor" | "Local";
 
 export type GhStatus = GhStatus_Serialize | GhStatus_Deserialize;
 
@@ -1301,6 +1332,8 @@ export type ReviewThread_Deserialize = {
 	anchor: Anchor,
 	resolved: boolean,
 	outdated: boolean,
+	/**  Ticked off in the feedback list (U75). */
+	done: boolean,
 	notes: ThreadNote_Deserialize[],
 };
 
@@ -1312,6 +1345,8 @@ export type ReviewThread_Serialize = {
 	anchor: Anchor,
 	resolved: boolean,
 	outdated: boolean,
+	/**  Ticked off in the feedback list (U75). */
+	done: boolean,
 	notes: ThreadNote_Serialize[],
 };
 
@@ -1765,23 +1800,46 @@ export type TestNotifyError =
 /**  One review thread with its comments, oldest first. */
 export type Thread = Thread_Serialize | Thread_Deserialize;
 
-/**  One comment of a thread on GitHub; `body` is the start of its text. */
+/**  One comment of a thread on GitHub. */
 export type ThreadNote = ThreadNote_Serialize | ThreadNote_Deserialize;
 
-/**  One comment of a thread on GitHub; `body` is the start of its text. */
+/**  One comment of a thread on GitHub. */
 export type ThreadNote_Deserialize = {
 	author?: string | null,
 	body: string,
 	at: string,
 	url?: string | null,
+	/**  False when `body` may be only the start of its text. */
+	whole: boolean,
+	/**  Its id, when it suggests a change that can be applied (U75). */
+	apply?: string | null,
 };
 
-/**  One comment of a thread on GitHub; `body` is the start of its text. */
+/**  One comment of a thread on GitHub. */
 export type ThreadNote_Serialize = {
 	author: string | null,
 	body: string,
 	at: string,
 	url: string | null,
+	/**  False when `body` may be only the start of its text. */
+	whole: boolean,
+	/**  Its id, when it suggests a change that can be applied (U75). */
+	apply: string | null,
+};
+
+/**  A thread's comments in full. */
+export type ThreadNotes = ThreadNotes_Serialize | ThreadNotes_Deserialize;
+
+/**  A thread's comments in full. */
+export type ThreadNotes_Deserialize = {
+	id: string,
+	notes: ThreadNote_Deserialize[],
+};
+
+/**  A thread's comments in full. */
+export type ThreadNotes_Serialize = {
+	id: string,
+	notes: ThreadNote_Serialize[],
 };
 
 /**  One review thread with its comments, oldest first. */
