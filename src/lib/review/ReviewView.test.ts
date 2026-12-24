@@ -608,6 +608,15 @@ describe("answering threads, notes and saved replies (U68 to U70)", () => {
     expect(api.draftCalls).toEqual([]);
   });
 
+  it("unfolds a resolved thread to answer it", async () => {
+    await start({ threads: [gh({ resolved: true })] });
+    const t = (await screen.findByTestId("gh-thread")) as HTMLDetailsElement;
+    expect(t.open).toBe(false);
+    await fireEvent.click(screen.getByTestId("thread-reply"));
+    expect(t.open).toBe(true);
+    expect(t.contains(screen.getByTestId("composer"))).toBe(true);
+  });
+
   it("resolves a thread and reopens it, or says why not", async () => {
     await start({ threads: [gh()] });
     api.talkImpl = async () => ({ error: "NotAllowed" });
@@ -691,7 +700,7 @@ describe("messages of failing checks (U73)", () => {
     api.ci = { head: "a".repeat(40), notes: [C("a.ts", 2), C("b.ts", 999), C("other.ts", 4)] };
     await open(review({ files: [F("a.ts"), F("b.ts")] }));
     const next = await screen.findByTestId("ci-next");
-    expect(next.textContent).toContain("2 from failing checks");
+    expect(next.textContent).toContain("Failing checks: 2");
     await waitFor(() => expect(screen.getByText("bad a.ts").closest(".below")).not.toBeNull());
     expect(screen.getByTestId("ci-elsewhere").textContent).toContain("other.ts");
     await press("e");

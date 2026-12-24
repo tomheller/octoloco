@@ -267,7 +267,7 @@
   .del { background: var(--fail-bg); }
   /* Moved, not written: it steps back behind what is new. */
   .line.same { background: var(--neutral-bg); }
-  .moved { float: right; margin-left: var(--s-2); padding: 0 var(--s-1_5); border: 0; border-radius: var(--r-pill); background: var(--surface); color: var(--text-2); font: var(--t-chip); user-select: none; -webkit-user-select: none; }
+  .moved { float: right; margin-left: var(--s-2); padding: 0 var(--s-1_5); border: 0; border-radius: var(--r-pill); background: var(--surface); color: var(--text-2); font: var(--t-chip); line-height: 18px; user-select: none; -webkit-user-select: none; }
   button.moved { cursor: pointer; }
   button.moved:hover { color: var(--primary); }
   .no.can { cursor: pointer; }

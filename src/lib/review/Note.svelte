@@ -31,6 +31,7 @@
     problem = null,
     offer = null,
     done = null,
+    unfold = false,
     children,
     open = openExternal,
   }: {
@@ -58,6 +59,8 @@
     problem?: string | null;
     /** What would help with that. */
     offer?: { label: string; run: () => void } | null;
+    /** Something of mine is under a thread: never fold that away. */
+    unfold?: boolean;
     /** What was just done about it. */
     done?: string | null;
     /** What waits under a thread: my answers to it. */
@@ -115,7 +118,7 @@
     {/if}
   </article>
 {:else if thread}
-  <details class="note" data-testid="gh-thread" open={!thread.resolved}>
+  <details class="note" data-testid="gh-thread" open={unfold || !thread.resolved}>
     <summary class="note-head">
       <span class="chev" aria-hidden="true"><Icon name="chevron" size={12} /></span>
       {@render place(thread.anchor)}

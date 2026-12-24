@@ -700,6 +700,7 @@
       onprivate={(on) => { if (i.draft) void setPrivate(i.draft, on); }}
       onreply={i.thread && onGitHub(i.thread) ? () => answer(i.thread!) : undefined}
       onresolve={i.thread && onGitHub(i.thread) ? (on) => resolve(i.thread!, on) : undefined}
+      unfold={!!i.thread && (composing?.reply === i.thread.id || !!data?.drafts.some((d) => d.reply_to === i.thread!.id))}
       onapply={own && i.thread ? (c) => void applyIn(i.thread!, c) : undefined}
       oneditor={own && i.thread ? () => void editIn(i.thread!) : undefined}
       offer={i.thread ? offers[i.thread.id] : null} done={i.thread ? fixed[i.thread.id] : null}
@@ -821,7 +822,7 @@
       </div>
       <label><input type="checkbox" checked={prefs.hideWhitespace} data-testid="hide-whitespace" onchange={(e) => setPrefs({ hideWhitespace: e.currentTarget.checked })} />Hide whitespace</label>
       {#if ciHere.length}
-        <button type="button" class="btn sm" data-testid="ci-next" title="Go to the next message from a failing check (e)" onclick={nextCi}><span class="bad"><Icon name="xc" size={14} /></span>{ciHere.length} from failing checks</button>
+        <button type="button" class="btn sm" data-testid="ci-next" title="Go to the next message from a failing check (e)" onclick={nextCi}><span class="bad"><Icon name="xc" size={14} /></span>Failing checks: {ciHere.length}</button>
       {/if}
       {#if data.offline}<span class="warn" role="status" data-testid="review-offline">GitHub could not be reached. These are the changes fetched before.</span>{/if}
       {#if scope === "since" && since && !since.exact}<span class="warn" role="status" data-testid="review-inexact">The base branch changed too, so some lines here may come from it.</span>{/if}
@@ -868,7 +869,7 @@
         {#if files.length && !matching.length}<p class="none">No file matches.</p>{/if}
         {#if ciElsewhere.length}
           <details class="elsewhere" data-testid="ci-elsewhere">
-            <summary>{ciElsewhere.length} from failing checks in files this PR does not change</summary>
+            <summary>Failing checks in files this PR does not change: {ciElsewhere.length}</summary>
             {#each ciElsewhere as c, i (i)}<p class="where">{c.path}</p><CiCard note={c} place />{/each}
           </details>
         {/if}

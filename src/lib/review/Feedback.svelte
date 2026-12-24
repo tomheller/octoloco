@@ -54,7 +54,7 @@
   li.on { background: var(--sel); }
   input { flex: none; margin: 9px 0 0 var(--s-2); }
   button { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--s-1_5) var(--s-2); border: 0; background: none; color: var(--text); font: var(--t-body); text-align: left; cursor: pointer; }
-  .where { display: flex; gap: var(--s-1_5); font: var(--t-mono); color: var(--muted); overflow-wrap: anywhere; }
+  .where { display: flex; align-items: baseline; gap: var(--s-1_5); font: var(--t-mono); color: var(--muted); overflow-wrap: anywhere; }
   .old { font: var(--t-chip); }
   .text { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
   .more { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font: var(--t-chip); }
