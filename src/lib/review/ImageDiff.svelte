@@ -3,7 +3,9 @@
   // a swipe between them, or the pixels that differ. The parent makes a new
   // one per file. Images of different sizes are lined up at the top left.
   import type { Api } from "../api";
-  import type { ReviewFile } from "../bindings";
+  import type { Area, ReviewFile } from "../bindings";
+  import AreaLayer, { type Mark } from "./AreaLayer.svelte";
+  import Icon from "../shell/Icon.svelte";
   import { MAX_PIXELS, pixelDiff, share } from "./pixels";
   import type { ImageMode } from "./prefs";
 
@@ -13,12 +15,23 @@
     file,
     mode,
     onmode,
+    marks = [],
+    drawing = false,
+    ondrawing,
+    onmark,
+    onpick,
   }: {
     api: Pick<Api, "reviewImage">;
     prId: string;
     file: ReviewFile;
     mode: ImageMode;
     onmode: (m: ImageMode) => void;
+    /** Areas with a comment, and the one being written about. */
+    marks?: readonly Mark[];
+    drawing?: boolean;
+    ondrawing?: (on: boolean) => void;
+    onmark?: (a: Area) => void;
+    onpick?: (key: string) => void;
   } = $props();
 
   const LABELS: ReadonlyArray<[ImageMode, string]> = [["side", "Side by side"], ["onion", "Onion"], ["swipe", "Swipe"], ["pixels", "Pixel diff"]];
@@ -71,7 +84,7 @@
   let tolerance = $state(5);
   let stage: HTMLElement | undefined = $state();
   function drag(e: PointerEvent) {
-    if (shown !== "swipe" || !stage || e.buttons === 0) return;
+    if (drawing || shown !== "swipe" || !stage || e.buttons === 0) return;
     const r = stage.getBoundingClientRect();
     if (r.width > 0) swipe = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 1000) / 10;
   }
@@ -116,6 +129,11 @@
   const box = (s: { w: number; h: number }) => `width:${s.w * scale}px;height:${s.h * scale}px`;
 </script>
 
+{#snippet layer(s: { w: number; h: number }, old: boolean)}
+  {#if marks.length || drawing}
+    <AreaLayer {marks} {old} width={s.w} height={s.h} {drawing} onmark={(a) => onmark?.(a)} onpick={(k) => onpick?.(k)} />
+  {/if}
+{/snippet}
 {#snippet picture(label: string, s: Loaded | undefined, cls: string)}
   {#if s !== null}
     <figure>
@@ -124,11 +142,14 @@
         {#if s && "url" in s}<span data-testid="image-size">{s.w} × {s.h} · {size(s.bytes)}</span>{/if}
       </figcaption>
       {#if s === undefined}
-        <p class="note">Loading…</p>
+        <p class="info">Loading…</p>
       {:else if "problem" in s}
-        <p class="note" role="status">{s.problem}</p>
+        <p class="info" role="status">{s.problem}</p>
       {:else}
-        <img class="check" class:sharp={scale > 1} src={s.url} alt="{label} version of {file.path}" style={box(s)} />
+        <div class="frame" style={box(s)}>
+          <img class="check" class:sharp={scale > 1} src={s.url} alt="{label} version of {file.path}" style={box(s)} />
+          {@render layer(s, cls === "del")}
+        </div>
       {/if}
     </figure>
   {/if}
@@ -146,6 +167,9 @@
         <button type="button" aria-pressed={zoom === z} onclick={() => (zoom = z)}>{label}</button>
       {/each}
     </div>
+    {#if onmark && (a || b)}
+      <button type="button" class="btn sm" aria-pressed={drawing} data-testid="mark-area" title="Draw a box on the image and comment on it (c)" onclick={() => ondrawing?.(!drawing)}><Icon name="plus" size={13} />{drawing ? "Draw a box on the image" : "Mark an area"}</button>
+    {/if}
     {#if shown === "onion"}
       <label>Before <input type="range" min="0" max="100" bind:value={opacity} aria-label="How much of the new version shows" /> After</label>
     {:else if shown === "swipe"}
@@ -160,7 +184,7 @@
     {/if}
   </div>
   {#if pair && (pair.a.w !== pair.b.w || pair.a.h !== pair.b.h)}
-    <p class="note" data-testid="image-resized">The size changed from {pair.a.w} × {pair.a.h} to {pair.b.w} × {pair.b.h}.</p>
+    <p class="info" data-testid="image-resized">The size changed from {pair.a.w} × {pair.a.h} to {pair.b.w} × {pair.b.h}.</p>
   {/if}
 
   <div class="room" bind:clientWidth={room}>
@@ -171,9 +195,12 @@
       </div>
     {:else if shown === "pixels"}
       {#if result && "problem" in result}
-        <p class="note" role="status">{result.problem}</p>
+        <p class="info" role="status">{result.problem}</p>
       {:else}
+        <div class="frame" style={box(pair)}>
         <canvas class="plain" class:sharp={scale > 1} bind:this={canvas} style={box(pair)} aria-label="Differing pixels in pink over the faded new version"></canvas>
+        <div class="over" style={box(pair.b)}>{@render layer(pair.b, false)}</div>
+        </div>
       {/if}
     {:else}
       <!-- svelte-ignore a11y_no_static_element_interactions : the slider above does the same by keyboard -->
@@ -185,6 +212,7 @@
             style="{box(pair.b)};{shown === 'swipe' ? `clip-path:inset(0 0 0 ${(pair.w * scale * swipe) / 100}px)` : `opacity:${opacity / 100}`}" />
         </div>
         {#if shown === "swipe"}<span class="line" style="left:{swipe}%"></span>{/if}
+        <div class="over" style={box(pair.b)}>{@render layer(pair.b, false)}</div>
       </div>
     {/if}
   </div>
@@ -202,12 +230,15 @@
   figcaption { display: flex; gap: var(--s-2); margin-bottom: var(--s-2); color: var(--muted); }
   .add { color: var(--ok-fg); }
   .del { color: var(--fail-fg); }
-  .note { margin: 0 0 var(--s-3); color: var(--muted); }
+  .info { margin: 0 0 var(--s-3); color: var(--muted); }
   img, canvas { display: block; max-width: none; }
   .sharp { image-rendering: pixelated; }
   /* A checkerboard behind transparent parts. */
   .check { background: repeating-conic-gradient(var(--hover) 0% 25%, var(--surface) 0% 50%) 0 0 / 16px 16px; outline: 1px solid var(--border); outline-offset: 0; }
   .plain { background: var(--surface); outline: 1px solid var(--border); }
+  .frame { position: relative; }
+  .over { position: absolute; top: 0; left: 0; pointer-events: none; }
+  .btn[aria-pressed="true"] { border-color: var(--needs); background: var(--sel); }
   .stage { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
   .stage img { position: absolute; top: 0; left: 0; }
   /* A true crossfade: where both versions agree, nothing changes with the slider. */

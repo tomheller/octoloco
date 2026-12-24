@@ -46,7 +46,12 @@ import {
   type ConfiguredCommand,
   type LaunchError,
   type WorktreeCommandError,
+  type DiffChange,
+  type DraftInput_Serialize,
   type FileDiff,
+  type ReviewDraft,
+  type ReviewVerdict,
+  type SubmitError,
   type ReviewData_Serialize,
   type ReviewError,
   type ReviewImage,
@@ -168,6 +173,17 @@ export interface Api {
   setFileViewed(prId: string, path: string, blob: string | null): Promise<Result<null, ReviewError>>;
   /** Records the head just reviewed, or restores an earlier mark (U60). Local only. */
   setReviewed(prId: string, mark: ReviewMark | null): Promise<Result<null, ReviewError>>;
+  /** The parts of a file GitHub takes comments on (U62). */
+  commentHunks(prId: string, oldBlob: string | null, newBlob: string | null): Promise<Result<DiffChange[], ReviewError>>;
+  /** Keeps a comment on this machine until the review is submitted (U62). */
+  addReviewDraft(prId: string, draft: DraftInput_Serialize): Promise<Result<ReviewDraft, ReviewError>>;
+  /** Changes a waiting comment's text; `onFile` puts it on the whole file. */
+  updateReviewDraft(prId: string, id: number, body: string, onFile: boolean): Promise<Result<null, ReviewError>>;
+  deleteReviewDraft(prId: string, id: number): Promise<Result<null, ReviewError>>;
+  /** Keeps the unsent summary (U63). Local only. */
+  setReviewSummary(prId: string, body: string): Promise<Result<null, ReviewError>>;
+  /** Submits comments and summary as one review on GitHub: the only call that writes there (R5). */
+  submitReview(prId: string, head: string, verdict: ReviewVerdict, anyway: boolean): Promise<Result<null, SubmitError>>;
   /** Cancels the open in flight for `prId`; the partial directory is removed (W9). */
   cancelOpenWorktree(prId: string): Promise<Result<null, never>>;
   /** Launches the configured editor or terminal in the worktree at `path` (G3). */
@@ -241,6 +257,10 @@ const WORKTREE_CODES: readonly WorktreeCommandError[] = [
   "Database",
 ];
 const REVIEW_CODES: readonly ReviewError[] = ["UnknownPr", "NotCloned", "GitMissing", "Fetch", "NoBase", "Git", "Invalid", "Database"];
+const SUBMIT_CODES: readonly SubmitError[] = [
+  "NotSent", "GhMissing", "NotAllowed", "WrongAccount", "Moved", "PendingThere", "OwnPr", "BadPlace", "Refused",
+  "LeftPending", "Unsure", "Empty", "Unplaced", "Busy", "NotCleared", "Local",
+];
 const REPO_CODES: readonly RepoCommandError[] = [
   "UnknownRepo",
   "InvalidName",
@@ -325,6 +345,12 @@ export const tauriApi: Api = {
   reviewImage: (prId, path, blob) => call(() => commands.reviewImage(prId, path, blob), REVIEW_CODES),
   setFileViewed: (prId, path, blob) => call(() => commands.setFileViewed(prId, path, blob), REVIEW_CODES),
   setReviewed: (prId, mark) => call(() => commands.setReviewed(prId, mark), REVIEW_CODES),
+  commentHunks: (prId, oldBlob, newBlob) => call(() => commands.commentHunks(prId, oldBlob, newBlob), REVIEW_CODES),
+  addReviewDraft: (prId, draft) => call(() => commands.addReviewDraft(prId, draft), REVIEW_CODES),
+  updateReviewDraft: (prId, id, body, onFile) => call(() => commands.updateReviewDraft(prId, id, body, onFile), REVIEW_CODES),
+  deleteReviewDraft: (prId, id) => call(() => commands.deleteReviewDraft(prId, id), REVIEW_CODES),
+  setReviewSummary: (prId, body) => call(() => commands.setReviewSummary(prId, body), REVIEW_CODES),
+  submitReview: (prId, head, verdict, anyway) => call(() => commands.submitReview(prId, head, verdict, anyway), SUBMIT_CODES),
   cancelOpenWorktree: (prId) => call(async () => (await commands.cancelOpenWorktree(prId), null), []),
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),
   launchWorktree: (path, target) => call(() => commands.launchWorktree(path, target), LAUNCH_CODES),

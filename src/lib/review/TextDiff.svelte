@@ -1,8 +1,9 @@
 <script lang="ts">
   // One text file's changes (U58): unified or side by side, coloured, with
   // unchanged parts folded. The parent makes a new one per file.
-  import { onMount, tick, untrack } from "svelte";
-  import type { DiffChange } from "../bindings";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
+  import type { DiffChange, LineSpot } from "../bindings";
+  import { foldsWith, hunkOf, rowHas, rowSpot, sameSpot, type Lines } from "./anchor";
   import { buildRows, lines, wordMarks, type Mode, type Row } from "./diff";
   import { escapeHtml, markRange } from "./html";
 
@@ -14,6 +15,12 @@
     changes,
     mode,
     fromEnd = false,
+    hunks = [],
+    oldSide = true,
+    spots = [],
+    picked = null,
+    onpick,
+    below,
   }: {
     path: string;
     oldPath?: string | null;
@@ -23,6 +30,17 @@
     mode: Mode;
     /** Start at the last change, for coming back from the next file. */
     fromEnd?: boolean;
+    /** Where comments are taken. */
+    hunks?: readonly DiffChange[];
+    /** The old version is the PR's own, so its lines take comments too. */
+    oldSide?: boolean;
+    /** Lines with something under them; never folded away. */
+    spots?: readonly LineSpot[];
+    /** The lines being commented on. */
+    picked?: Lines | null;
+    onpick?: (l: Lines) => void;
+    /** What is shown under a line. */
+    below?: Snippet<[LineSpot]>;
   } = $props();
 
   /** Rows drawn at first; a huge file draws more on request. */
@@ -34,7 +52,8 @@
   let colour = $state.raw<{ old: string[]; new: string[] } | null>(null);
   let open = $state.raw<ReadonlySet<number> | "all">(new Set());
   let cap = $state(PAGE);
-  const rows = $derived(buildRows(changes, oldLines.length, mode, open));
+  const shownOpen = $derived(open === "all" ? open : new Set([...open, ...foldsWith(changes, spots)]));
+  const rows = $derived(buildRows(changes, oldLines.length, mode, shownOpen));
   /** The change the keys are on. */
   let at = $state(-1);
   let el: HTMLElement | undefined = $state();
@@ -75,6 +94,71 @@
     if (untrack(() => fromEnd) && changes.length) void goTo(changes.length - 1);
   });
 
+  /** Brings a line into view, wherever it is. */
+  export async function reveal(s: LineSpot) {
+    const row = rows.findIndex((r) => rowHas(r, s));
+    if (row < 0) return;
+    if (row >= cap) cap = row + PAGE;
+    await tick();
+    el?.querySelector(`[data-i="${row}"]`)?.scrollIntoView({ block: "center" });
+  }
+
+  // Choosing lines: press on a line number, drag for several, or shift-click
+  // to stretch the last choice. Only inside one stretch GitHub takes.
+  const split = $derived(mode === "split");
+  const takes = (s: LineSpot | null) => (s && (oldSide || !s.old) ? hunkOf(hunks, s) : -1);
+  let from = $state.raw<{ row: number; spot: LineSpot } | null>(null);
+  let to = $state.raw<{ row: number; spot: LineSpot } | null>(null);
+  let last: { row: number; spot: LineSpot } | null = null;
+  const rowOf = (e: Event) => {
+    const i = Number((e.target as Element | null)?.closest?.("[data-i]")?.getAttribute("data-i") ?? -1);
+    return rows[i] ? i : -1;
+  };
+  const stretch = (i: number, start: LineSpot) => {
+    const spot = rowSpot(rows[i], start.old, split);
+    return spot && takes(spot) === takes(start) && takes(spot) >= 0 ? { row: i, spot } : null;
+  };
+  function down(e: PointerEvent) {
+    const no = (e.target as Element | null)?.closest?.("[data-side]");
+    const i = rowOf(e);
+    if (!onpick || !no || i < 0 || e.button !== 0) return;
+    const r = rows[i];
+    const spot = rowSpot(r, r.t === "change" && no.getAttribute("data-side") === "old", split);
+    if (!spot || takes(spot) < 0) return;
+    e.preventDefault();
+    const far = e.shiftKey && last ? stretch(i, last.spot) : null;
+    from = far ? last : { row: i, spot };
+    to = far ?? from;
+  }
+  function move(e: PointerEvent) {
+    if (!from) return;
+    const i = rowOf(e);
+    if (i >= 0) to = stretch(i, from.spot) ?? to;
+  }
+  function up() {
+    if (!from || !to) return;
+    const [a, b] = from.row <= to.row ? [from, to] : [to, from];
+    last = from;
+    from = to = null;
+    onpick?.({ start: a.spot, end: b.spot });
+  }
+  const chosen = $derived.by((): [number, number] | null => {
+    if (from && to) return [Math.min(from.row, to.row), Math.max(from.row, to.row)];
+    if (!picked) return null;
+    return [rows.findIndex((r) => rowHas(r, picked.start)), rows.findIndex((r) => rowHas(r, picked.end))];
+  });
+  /** The change the keys are on (else the first), as lines to comment on. */
+  export function pickChange() {
+    const c = changes[Math.max(at, 0)];
+    if (!c || !onpick) return;
+    const old = c.new_count === 0;
+    const [start, count] = old ? [c.old_start, c.old_count] : [c.new_start, c.new_count];
+    const l = { start: { old, line: start + 1 }, end: { old, line: start + count } };
+    if (takes(l.start) >= 0 && takes(l.start) === takes(l.end)) onpick(l);
+  }
+  /** The marks under a row: those whose last line it is. */
+  const under = (r: Row) => (below ? spots.filter((s, i) => rowHas(r, s) && spots.findIndex((o) => sameSpot(o, s)) === i) : []);
+
   const code = (side: "old" | "new", i: number, changed: boolean) => {
     const html = colour?.[side][i] ?? escapeHtml((side === "old" ? oldLines : newLines)[i] ?? "");
     const m = changed ? marks[side].get(i) : undefined;
@@ -87,8 +171,12 @@
   const key = (r: Row) => (r.t === "gap" ? `g${r.id}` : `${r.old ?? ""}:${r.new ?? ""}`);
 </script>
 
-{#snippet cell(side: "old" | "new", i: number | null, changed: boolean)}
-  <span class="no" class:add={changed && side === "new" && i !== null} class:del={changed && side === "old" && i !== null}>{i === null ? "" : i + 1}</span>
+{#snippet no(side: "old" | "new", r: Row, i: number | null, cls: string)}
+  {@const can = onpick && takes(rowSpot(r, r.t === "change" && side === "old", split)) >= 0 && (i !== null || !split)}
+  <span class="no {cls}" class:can data-side={can ? side : undefined} title={can ? "Comment on this line. Drag for several." : undefined}>{i === null ? "" : i + 1}</span>
+{/snippet}
+{#snippet cell(side: "old" | "new", r: Row, i: number | null, changed: boolean)}
+  {@render no(side, r, i, changed && i !== null ? (side === "new" ? "add" : "del") : "")}
   {#if i === null}
     <span class="line void"></span>
   {:else}
@@ -97,8 +185,10 @@
   {/if}
 {/snippet}
 
-<div class="diff {mode}" bind:this={el} data-testid="text-diff" data-mode={mode}>
-  {#each rows.slice(0, cap) as r (key(r))}
+<svelte:window onpointerup={up} onpointercancel={() => (from = to = null)} />
+<!-- svelte-ignore a11y_no_static_element_interactions : by keyboard, c comments on the current change -->
+<div class="diff {mode}" class:choosing={!!from} bind:this={el} data-testid="text-diff" data-mode={mode} onpointerdown={down} onpointermove={move}>
+  {#each rows.slice(0, cap) as r, i (key(r))}
     {#if r.t === "gap"}
       <button type="button" class="gap" data-testid="diff-gap" onclick={() => { if (open !== "all") open = new Set([...open, r.id]); }}>
         Show {r.count} unchanged lines
@@ -108,24 +198,29 @@
       <div
         class="row"
         class:at={r.t === "change" && r.change === at}
+        class:chosen={chosen && i >= chosen[0] && i <= chosen[1]}
+        data-i={i}
         data-testid="diff-row"
         data-change={r.t === "change" && r.first ? r.change : undefined}
       >
         {#if mode === "split"}
-          {@render cell("old", r.old, changed)}
-          {@render cell("new", r.new, changed)}
+          {@render cell("old", r, r.old, changed)}
+          {@render cell("new", r, r.new, changed)}
         {:else if r.t === "same"}
-          <span class="no">{r.old + 1}</span>
-          {@render cell("new", r.new, false)}
+          {@render no("old", r, r.old, "")}
+          {@render cell("new", r, r.new, false)}
         {:else if r.new === null}
-          <span class="no del">{r.old! + 1}</span>
-          <span class="no del"></span>
+          {@render no("old", r, r.old, "del")}
+          {@render no("old", r, null, "del")}
           <span class="line del"><span class="sr">Removed: </span>{@html code("old", r.old!, true)}{#if noEnd("old", r.old!)}<span class="eof">no newline at end</span>{/if}</span>
         {:else}
-          <span class="no add"></span>
-          {@render cell("new", r.new, true)}
+          {@render no("new", r, null, "add")}
+          {@render cell("new", r, r.new, true)}
         {/if}
       </div>
+      {#each under(r) as s (`${s.old}:${s.line}`)}
+        <div class="below">{@render below?.(s)}</div>
+      {/each}
     {/if}
   {/each}
   {#if rows.length > cap}
@@ -150,6 +245,11 @@
   .line { padding: 0 var(--s-2); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; min-height: 1.6em; }
   .add { background: var(--ok-bg); }
   .del { background: var(--fail-bg); }
+  .no.can { cursor: pointer; }
+  .no.can:hover, .row.chosen .no { background: var(--sel); color: var(--text); }
+  .choosing { user-select: none; -webkit-user-select: none; cursor: pointer; }
+  .below { padding: var(--s-2) var(--s-3) var(--s-2) 104px; border-block: 1px solid var(--border); background: var(--bg); font: var(--t-body); }
+  .split .below { padding-left: 52px; }
   .no.add { color: var(--ok-fg); }
   .no.del { color: var(--fail-fg); }
   .void { background: var(--hover); }

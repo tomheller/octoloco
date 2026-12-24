@@ -1,17 +1,21 @@
 <script lang="ts">
-  // The review view (U58 to U61): a PR's changes over the whole window, read
+  // The review view (U58 to U65): a PR's changes over the whole window, read
   // from the local clone. The tree on the left, one file at a time in the
-  // middle. Nothing here is sent to GitHub: viewed files and the reviewed
-  // mark stay on this machine.
-  import { onMount } from "svelte";
+  // middle. Viewed files, comments and the summary stay on this machine until
+  // Finish review sends them (R5).
+  import { onMount, tick } from "svelte";
   import type { Api } from "../api";
-  import type { FileDiff, ReviewData_Serialize, ReviewError, ReviewFile } from "../bindings";
+  import type { Anchor, DiffChange, FileDiff, LineSpot, ReviewData_Serialize, ReviewDraft, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
   import { openOverlay } from "../keyboard/overlayFocus";
   import { MESSAGES, httpsMightHelp, isFailure, type CloneFailure } from "../repos/failures";
   import Icon from "../shell/Icon.svelte";
   import Kbd from "../ui/Kbd.svelte";
+  import Composer from "./Composer.svelte";
+  import FinishPanel, { type Choice } from "./FinishPanel.svelte";
   import ImageDiff from "./ImageDiff.svelte";
+  import Note from "./Note.svelte";
   import TextDiff from "./TextDiff.svelte";
+  import { areaOf, linesOf, placeName, sameSpot } from "./anchor";
   import { IMAGE_MODES, loadPrefs, savePrefs, type ReviewPrefs } from "./prefs";
   import { treeOrder, treeRows } from "./tree";
 
@@ -20,7 +24,7 @@
     pr,
     onclose,
   }: {
-    api: Pick<Api, "openReview" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo">;
+    api: Pick<Api, "openReview" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
     onclose: () => void;
   } = $props();
@@ -69,6 +73,7 @@
       return;
     }
     data = r.ok;
+    summary = r.ok.summary;
     // Coming back to a PR: what is new since then is what there is to read.
     setScope(r.ok.since?.files?.length ? "since" : "all");
   }
@@ -125,6 +130,220 @@
   });
   const current = $derived(shown && shown.key === want ? shown : null);
 
+  // Comments (U62, U64, U65): mine that wait, and the threads on GitHub.
+  type Item = { key: string; anchor: Anchor; draft: ReviewDraft | null; thread: ReviewThread_Serialize | null };
+  const items = $derived<Item[]>([
+    ...(data?.threads ?? []).filter((t) => t.path === path).map((t) => ({ key: `t${t.id}`, anchor: t.anchor, draft: null, thread: t })),
+    ...(data?.drafts ?? []).filter((d) => d.path === path).map((d) => ({ key: `d${d.id}`, anchor: d.anchor, draft: d, thread: null })),
+  ]);
+  const count = (p: string) => (data?.drafts ?? []).filter((d) => d.path === p).length + (data?.threads ?? []).filter((t) => t.path === p && !t.resolved).length;
+  /** The file in the whole PR: comments are about that, in every scope. */
+  const whole = $derived(data?.files.find((f) => f.path === path) ?? null);
+  /** Since my review, the old side is not the PR's, so its lines have no place here. */
+  const oldSide = $derived(scope === "all");
+  const asLines = $derived(!!current && "diff" in current && typeof current.diff === "object");
+  const inline = (i: Item) => {
+    const l = linesOf(i.anchor);
+    return !!l && asLines && i.draft?.placed !== false && (oldSide || (!l.start.old && !l.end.old));
+  };
+  const onImage = (i: Item) => !!areaOf(i.anchor) && isImage && i.draft?.placed !== false;
+  const areas = $derived(items.filter(onImage));
+  /** While the file is read nothing is listed that belongs to a line in it. */
+  const onFile = $derived(items.filter((i) => !inline(i) && !onImage(i) && !(want && !current && linesOf(i.anchor) && i.draft?.placed !== false)));
+
+  let composing = $state.raw<{ file: ReviewFile; anchor: Anchor; text?: string } | null>(null);
+  let editing = $state<number | null>(null);
+  let drawing = $state(false);
+  const composingLines = $derived(composing ? linesOf(composing.anchor) : null);
+  const composingArea = $derived(composing ? areaOf(composing.anchor) : null);
+  const spots = $derived([...items.filter(inline).map((i) => linesOf(i.anchor)!.end), ...(composingLines ? [composingLines.end] : [])]);
+  const marks = $derived([
+    ...areas.map((i, n) => ({ key: i.key, n: n + 1, area: areaOf(i.anchor)! })),
+    ...(composingArea ? [{ key: "new", n: null, area: composingArea }] : []),
+  ]);
+
+  let hunks = $state.raw<{ key: string; list: DiffChange[] } | null>(null);
+  const hunkCache = new Map<string, DiffChange[]>();
+  const hunkKey = $derived(whole && asLines ? `${whole.old_blob}:${whole.new_blob}` : null);
+  $effect(() => {
+    const [k, f] = [hunkKey, whole];
+    if (!k || !f) return;
+    const hit = hunkCache.get(k);
+    if (hit) {
+      hunks = { key: k, list: hit };
+      return;
+    }
+    void api.commentHunks(pr.node_id, f.old_blob ?? null, f.new_blob ?? null).then((r) => {
+      if (!alive || !("ok" in r)) return;
+      hunkCache.set(k, r.ok);
+      if (hunkKey === k) hunks = { key: k, list: r.ok };
+    });
+  });
+
+  function compose(anchor: Anchor) {
+    if (!whole) return;
+    editing = null;
+    drawing = false;
+    composing = { file: whole, anchor };
+  }
+  /** Saves under way: a review is sent only when they are done. */
+  const saves = new Set<Promise<unknown>>();
+  async function saving<T>(p: Promise<T>): Promise<T> {
+    saves.add(p);
+    try {
+      return await p;
+    } finally {
+      saves.delete(p);
+    }
+  }
+  const adder = (c: NonNullable<typeof composing>) => async (text: string) => {
+    const { file: f, anchor } = c;
+    const r = await saving(api.addReviewDraft(pr.node_id, { path: f.path, old_blob: f.old_blob ?? null, new_blob: f.new_blob ?? null, anchor, body: text }));
+    const ok = "ok" in r;
+    if (ok) data?.drafts.push(r.ok);
+    if (ok && composing === c) composing = null;
+    // Closed while saving and not kept: back it comes, words and all.
+    if (!ok && composing === null && alive && path === f.path) composing = { ...c, text };
+    saveFailed = !ok;
+    return ok;
+  };
+  const editor = (d: ReviewDraft) => async (text: string) => {
+    const r = await saving(api.updateReviewDraft(pr.node_id, d.id, text, false));
+    const ok = "ok" in r;
+    const now = data?.drafts.find((x) => x.id === d.id);
+    if (ok && now) now.body = text.trimEnd();
+    if (ok && editing === d.id) editing = null;
+    saveFailed = !ok;
+    return ok;
+  };
+  async function putOnFile(d: ReviewDraft) {
+    const r = await saving(api.updateReviewDraft(pr.node_id, d.id, d.body, true));
+    saveFailed = !("ok" in r);
+    if (!saveFailed) Object.assign(d, { anchor: "File", placed: true });
+  }
+  async function drop(d: ReviewDraft) {
+    const r = await saving(api.deleteReviewDraft(pr.node_id, d.id));
+    saveFailed = !("ok" in r);
+    if (!saveFailed && data) data.drafts = data.drafts.filter((x) => x.id !== d.id);
+  }
+
+  // Finish review (U63).
+  let finishButton: HTMLElement | undefined = $state();
+  let finishing = $state(false);
+  let choice = $state<Choice>("Comment");
+  let summary = $state("");
+  let sending = $state(false);
+  let submitError = $state<SubmitError | "Unknown" | null>(null);
+  let sent = $state<string | null>(null);
+  let summaryTimer: ReturnType<typeof setTimeout> | undefined;
+  function saveSummary() {
+    if (summaryTimer === undefined) return;
+    clearTimeout(summaryTimer);
+    summaryTimer = undefined;
+    void saving(api.setReviewSummary(pr.node_id, summary)).then((r) => (saveFailed = !("ok" in r)));
+  }
+  function summaryTyped() {
+    clearTimeout(summaryTimer);
+    summaryTimer = setTimeout(saveSummary, 400);
+  }
+  function openFinish() {
+    // A comment still being written is kept, so it is in the review.
+    composing = null;
+    editing = null;
+    drawing = false;
+    submitError = null;
+    finishing = true;
+  }
+  function closeFinish() {
+    saveSummary();
+    finishing = false;
+  }
+  const SENT: Record<string, string> = { Comment: "Comments sent", Approve: "Approved", RequestChanges: "Changes requested" };
+  async function submit(anyway: boolean) {
+    if (!data || sending) return;
+    if (choice === "Mark") {
+      closeFinish();
+      await mark(true);
+      return;
+    }
+    sending = true;
+    submitError = null;
+    // Written once more on purpose: it tells whether saving works now.
+    clearTimeout(summaryTimer);
+    summaryTimer = undefined;
+    await Promise.allSettled([...saves]);
+    saveFailed = !("ok" in (await api.setReviewSummary(pr.node_id, summary)));
+    if (saveFailed || composing) {
+      submitError = "Local";
+      sending = false;
+      return;
+    }
+    const verdict = choice;
+    const r = await api.submitReview(pr.node_id, data.head, verdict, anyway);
+    sending = false;
+    if (!alive) return void ("ok" in r && api.refresh());
+    if (!("ok" in r)) {
+      submitError = r.error;
+      return;
+    }
+    // Shown as sent until the sync brings them back as GitHub has them.
+    if (data.drafts.length) unsynced = data.threads.length;
+    data.threads.push(...data.drafts.map((d) => ({
+      id: `sent-${d.id}`, path: d.path, anchor: d.anchor, resolved: false, outdated: false,
+      notes: [{ author: "You", body: d.body, at: new Date().toISOString(), url: null }],
+    })));
+    data.drafts = [];
+    summary = "";
+    choice = "Comment";
+    finishing = false;
+    sent = SENT[verdict];
+    await api.refresh();
+  }
+  /** How many threads there were before the comments just sent; null when none are awaited. */
+  let unsynced: number | null = null;
+  async function synced() {
+    if (unsynced === null) return;
+    const again = await api.openReview(pr.node_id);
+    if (!alive || unsynced === null || !data || !("ok" in again) || again.ok.head !== data.head || again.ok.threads.length <= unsynced) return;
+    unsynced = null;
+    data.threads = again.ok.threads;
+  }
+  async function reload() {
+    closeFinish();
+    await Promise.allSettled([...saves]);
+    submitError = null;
+    if (!alive) return;
+    unsynced = null;
+    path = null;
+    await load();
+  }
+
+  /** The comment to bring into view once its file is there. */
+  let target = $state<Item["key"] | null>(null);
+  function show(d: ReviewDraft) {
+    closeFinish();
+    if (!files.some((f) => f.path === d.path)) scope = "all";
+    const f = files.find((x) => x.path === d.path);
+    if (!f) return;
+    go(f);
+    target = `d${d.id}`;
+  }
+  function pick(key: string) {
+    target = key;
+  }
+  $effect(() => {
+    const k = target;
+    if (!k || (want && !current)) return;
+    const i = items.find((x) => x.key === k);
+    void (async () => {
+      const l = i && inline(i) ? linesOf(i.anchor) : null;
+      await tick();
+      if (l) await text?.reveal(l.end);
+      dialog?.querySelector(`[data-note="${k}"]`)?.scrollIntoView?.({ block: "center" });
+      if (target === k) target = null;
+    })();
+  });
+
   let body: HTMLElement | undefined = $state();
   let text: TextDiff | undefined = $state();
   function go(f: ReviewFile | null, end = false) {
@@ -132,6 +351,9 @@
     path = f?.path ?? null;
     fromEnd = end;
     asText = false;
+    composing = null;
+    editing = null;
+    drawing = false;
     body?.scrollTo?.({ top: 0 });
   }
   function stepFile(delta: 1 | -1, end = false) {
@@ -185,8 +407,8 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented || !data) return;
-    if (e.target instanceof HTMLInputElement && e.target.type === "search") return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented || !data || finishing) return;
+    if (e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && !/^(checkbox|radio|range)$/.test(e.target.type))) return;
     const act: Record<string, () => void> = {
       j: () => stepFile(1),
       k: () => stepFile(-1),
@@ -196,6 +418,9 @@
       u: () => setPrefs({ mode: prefs.mode === "split" ? "unified" : "split" }),
       h: () => setPrefs({ hideWhitespace: !prefs.hideWhitespace }),
       x: () => text?.toggleAll(),
+      c: () => { if (isImage) drawing = !!whole && !drawing; else text?.pickChange(); },
+      f: () => compose("File"),
+      r: openFinish,
       s: () => { if (since?.files) setScope(scope === "since" ? "all" : "since"); },
     };
     const image = isImage ? IMAGE_MODES[Number(e.key) - 1] : undefined;
@@ -207,15 +432,19 @@
 
   let dialog: HTMLElement | undefined = $state();
   onMount(() => {
+    let unlisten: (() => void) | undefined;
+    void api.onSyncDone(() => void synced()).then((u) => (alive ? (unlisten = u) : u())).catch(() => {});
     void load();
-    const release = dialog ? openOverlay(dialog, onclose) : () => {};
+    const release = dialog ? openOverlay(dialog, () => (drawing ? (drawing = false) : onclose())) : () => {};
     // Tab stays in this window: what is behind it cannot be seen.
     const keepIn = (e: FocusEvent) => {
       if (dialog && e.target instanceof Node && !dialog.contains(e.target)) dialog.focus();
     };
     document.addEventListener("focusin", keepIn);
     return () => {
+      saveSummary();
       alive = false;
+      unlisten?.();
       document.removeEventListener("focusin", keepIn);
       release();
       // A running clone goes on: closing is not cancelling.
@@ -231,6 +460,27 @@
 
 <svelte:window onkeydown={onkey} />
 
+{#snippet note(i: Item, n: number | null)}
+  <div data-note={i.key}>
+    <Note draft={i.draft} thread={i.thread} {n} editing={!!i.draft && editing === i.draft.id}
+      onediting={(on) => { composing = null; editing = on && i.draft ? i.draft.id : null; }}
+      onedit={i.draft ? editor(i.draft) : undefined}
+      ondelete={() => { if (i.draft) void drop(i.draft); }}
+      onfile={() => { if (i.draft) void putOnFile(i.draft); }} />
+  </div>
+{/snippet}
+{#snippet writer()}
+  {#if composing}
+    {#key composing}
+      <Composer place={placeName(composing.anchor)} text={composing.text ?? ""} unsaved={!!composing.text} onsave={adder(composing)} oncancel={() => (composing = null)} />
+    {/key}
+  {/if}
+{/snippet}
+{#snippet below(s: LineSpot)}
+  {#each items.filter((i) => inline(i) && sameSpot(linesOf(i.anchor)!.end, s)) as i (i.key)}{@render note(i, null)}{/each}
+  {#if composingLines && sameSpot(composingLines.end, s)}{@render writer()}{/if}
+{/snippet}
+
 <div class="review" role="dialog" aria-modal="true" aria-label="Review changes" tabindex="-1" bind:this={dialog} data-testid="review-view">
   <header>
     <div class="what">
@@ -242,18 +492,15 @@
       <progress max={files.length} value={seen} aria-label="Files viewed"></progress>
     {/if}
     {#if data}
-      {#if marked}
+      {#if sent}
+        <span class="ok" role="status" data-testid="review-sent"><Icon name="check" size={14} />{sent}</span>
+      {:else if marked}
         <span class="ok" role="status" data-testid="review-marked"><Icon name="check" size={14} />Reviewed</span>
         <button type="button" class="btn sm" onclick={() => void mark(false)}>Undo</button>
-      {:else}
-        <button
-          type="button"
-          class="btn sm"
-          class:primary={files.length > 0 && seen === files.length}
-          data-testid="review-mark"
-          title="Remembers this version on this machine, so next time you see only what changed. Nothing is sent to GitHub."
-          onclick={() => void mark(true)}>Mark as reviewed</button>
       {/if}
+      <button type="button" class="btn sm" class:primary={!composing && editing === null} data-testid="finish-open" aria-expanded={finishing} bind:this={finishButton} onclick={() => (finishing ? closeFinish() : openFinish())}>
+        Finish review{#if data.drafts.length}<span class="badge" title="Comments not sent yet">{data.drafts.length}</span>{/if}
+      </button>
     {/if}
     <button type="button" class="btn sm" aria-label="Close review" title="Close (Esc)" onclick={onclose}><Icon name="x" size={14} /></button>
   </header>
@@ -320,8 +567,9 @@
               <li class="f" class:on={r.file.path === path} class:seen={r.file.viewed}>
                 <button type="button" style="padding-left:{8 + r.depth * 12}px" data-testid="review-file" data-path={r.file.path} aria-current={r.file.path === path} title={r.file.old_path ? `${r.file.old_path} → ${r.file.path}` : r.file.path} onclick={() => go(r.file)}>
                   <span class="dot {r.file.status}" title={WORD[r.file.status] ?? "Modified"}></span><span class="name">{r.name}</span>
+                  {#if count(r.file.path)}<span class="talk" title="Comments"><Icon name="thread" size={12} />{count(r.file.path)}</span>{/if}
                   {#if r.file.additions}<span class="add">+{r.file.additions}</span>{/if}
-                  {#if r.file.deletions}<span class="del">-{r.file.deletions}</span>{/if}
+                  {#if r.file.deletions}<span class="del">−{r.file.deletions}</span>{/if}
                 </button>
                 <input type="checkbox" checked={r.file.viewed} aria-label="Viewed: {r.file.path}" onchange={() => void toggleViewed(r.file, false)} />
               </li>
@@ -348,17 +596,31 @@
               </div>
             {/if}
             {#if current && "diff" in current && typeof current.diff === "object"}
-              <button type="button" class="btn sm" title="Show or fold unchanged lines (x)" onclick={() => text?.toggleAll()}>Whole file</button>
+              <button type="button" class="btn sm" title="Show or fold the lines that did not change (x)" onclick={() => text?.toggleAll()}>Unchanged lines</button>
             {/if}
+            {#if whole}<button type="button" class="btn sm" data-testid="comment-file" title="Comment on the whole file (f)" onclick={() => compose("File")}>Comment on file</button>{/if}
             <label class="viewed"><input type="checkbox" checked={file.viewed} data-testid="viewed" onchange={() => void toggleViewed(file, true)} />Viewed</label>
           </div>
           {#key `${scope}:${file.path}`}
+            {#if onFile.length || composing?.anchor === "File"}
+              <div class="notes">
+                {#each onFile as i (i.key)}{@render note(i, null)}{/each}
+                {#if composing?.anchor === "File"}{@render writer()}{/if}
+              </div>
+            {/if}
             {#if file.submodule}
               <p class="none">The submodule moved from {file.old_blob?.slice(0, 10) ?? "nothing"} to {file.new_blob?.slice(0, 10) ?? "nothing"}.</p>
             {:else if file.old_blob === file.new_blob}
               <p class="none">{file.old_path ? "Renamed without other changes." : "Only the file's permissions changed."}</p>
             {:else if isImage}
-              <ImageDiff {api} prId={pr.node_id} {file} mode={prefs.image} onmode={(image) => setPrefs({ image })} />
+              <ImageDiff {api} prId={pr.node_id} {file} mode={prefs.image} onmode={(image) => setPrefs({ image })}
+                {marks} {drawing} ondrawing={(on) => { composing = null; drawing = on; }} onmark={whole ? (a) => compose({ Area: a }) : undefined} onpick={pick} />
+              {#if areas.length || composingArea}
+                <div class="notes">
+                  {#each areas as i, n (i.key)}{@render note(i, n + 1)}{/each}
+                  {#if composingArea}{@render writer()}{/if}
+                </div>
+              {/if}
             {:else if file.binary}
               <p class="none">A binary file. There is no text to compare.</p>
             {:else if !current}
@@ -373,7 +635,8 @@
               {@const t = current.diff.Text}
               {#if !t.changes.length}<p class="none">{prefs.hideWhitespace ? "Only whitespace changed." : "No lines changed."}</p>{/if}
               {#key current.key}
-                <TextDiff bind:this={text} path={file.path} oldPath={file.old_path} before={t.old} after={t.new} changes={t.changes} mode={prefs.mode} {fromEnd} />
+                <TextDiff bind:this={text} path={file.path} oldPath={file.old_path} before={t.old} after={t.new} changes={t.changes} mode={prefs.mode} {fromEnd}
+                  hunks={hunks?.key === hunkKey ? hunks?.list : []} {oldSide} {spots} picked={composingLines} onpick={(l) => compose({ Lines: l })} {below} />
               {/key}
             {/if}
           {/key}
@@ -381,16 +644,23 @@
       </main>
     </div>
     <footer aria-label="Keys">
-      <span><Kbd keys="j" /> <Kbd keys="k" /> file</span>
-      <span><Kbd keys="n" /> <Kbd keys="p" /> change</span>
+      <span><Kbd keys="j k" /> file</span>
+      <span><Kbd keys="n p" /> change</span>
       <span><Kbd keys="v" /> viewed</span>
+      <span><Kbd keys="c" /> {isImage ? "mark an area" : "comment"}</span>
+      <span><Kbd keys="f" /> comment on file</span>
+      <span><Kbd keys="r" /> finish review</span>
       <span><Kbd keys="u" /> layout</span>
       <span><Kbd keys="h" /> whitespace</span>
-      <span><Kbd keys="x" /> whole file</span>
+      <span><Kbd keys="x" /> unchanged lines</span>
       {#if since?.files}<span><Kbd keys="s" /> since my review</span>{/if}
-      {#if isImage}<span><Kbd keys="1" /> to <Kbd keys="4" /> image view</span>{/if}
+      {#if isImage}<span><Kbd keys="1–4" /> image view</span>{/if}
       <span><Kbd keys="Esc" /> close</span>
     </footer>
+  {/if}
+  {#if finishing && data}
+    <FinishPanel anchor={finishButton} account="{pr.repo_full_name}#{pr.number}" own={data.own} drafts={data.drafts} bind:summary bind:choice {sending} error={submitError}
+      onsummary={summaryTyped} onshow={show} ondelete={(d) => void drop(d)} onsubmit={(anyway) => void submit(anyway)} onreload={() => void reload()} onclose={closeFinish} />
   {/if}
 </div>
 
@@ -441,9 +711,30 @@
   .path { flex: 1; min-width: 0; font: var(--t-mono); overflow-wrap: anywhere; }
   .was { color: var(--muted); }
   .tag { padding: 2px var(--s-2); border-radius: var(--r-xs); background: var(--neutral-bg); color: var(--neutral-fg); font: var(--t-chip); }
+  .badge { min-width: 18px; padding: 2px 5px; border-radius: var(--r-pill); background: var(--on-primary); color: var(--primary); font: var(--t-label); text-align: center; }
+  .btn:not(.primary) .badge { background: var(--needs-bg); color: var(--needs-fg); }
+  .talk { display: inline-flex; align-items: center; gap: 2px; color: var(--needs-fg); font: var(--t-mono); }
+  .notes { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); }
+  /* One look for every comment: mine, on GitHub, and being written. */
+  .review :global(.note) { max-width: 760px; margin: 0; padding: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-md); background: var(--surface); font: var(--t-body); }
+  .review :global(details.note) { display: block; }
+  .review :global(details.note > * + *) { margin-top: var(--s-2); }
+  .review :global([data-note] + *) { margin-top: var(--s-2); }
+  .notes :global([data-note] + *) { margin-top: 0; }
+  .review :global(.note-head) { display: flex; align-items: center; gap: var(--s-2); min-height: 20px; }
+  .review :global(.note-foot) { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); }
+  .review :global(.note .body) { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .review :global(.note .acts) { margin-left: auto; display: inline-flex; gap: var(--s-1); }
+  .review :global(.note .act) { display: inline-flex; align-items: center; gap: var(--s-1); padding: 2px var(--s-1_5); border: 0; border-radius: var(--r-xs); background: none; color: var(--text-2); font: var(--t-chip); font-weight: 500; cursor: pointer; }
+  .review :global(.note .act:hover) { background: var(--hover); }
+  .review :global(.note .chip) { display: inline-flex; align-items: center; gap: var(--s-1); padding: 3px var(--s-1_5); border-radius: var(--r-xs); font: var(--t-label); }
+  .review :global(.note .chip.wait) { background: var(--wait-bg); color: var(--wait-fg); }
+  .review :global(.note .chip.done) { background: var(--done-bg); color: var(--done-fg); }
+  .review :global(.note .pin) { min-width: 18px; height: 18px; border-radius: var(--r-pill); background: var(--needs); color: var(--on-primary); font: var(--t-label); line-height: 18px; text-align: center; }
   .none { margin: var(--s-4); color: var(--muted); }
   .middle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-3); padding: var(--s-6); text-align: center; }
   .middle p { margin: 0; max-width: 56ch; color: var(--text-2); }
   .actions { display: flex; gap: var(--s-2); }
-  footer { flex-wrap: wrap; border-bottom: 0; border-top: 1px solid var(--border); color: var(--muted); font: var(--t-label); padding-block: var(--s-1_5); }
+  footer span { display: inline-flex; align-items: center; gap: var(--s-1_5); }
+  footer { flex-wrap: wrap; border-bottom: 0; border-top: 1px solid var(--border); gap: var(--s-1) var(--s-3); color: var(--muted); font: var(--t-chip); font-weight: 500; }
 </style>

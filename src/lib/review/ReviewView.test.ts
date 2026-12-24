@@ -1,4 +1,4 @@
-// U58 to U61: the review view on a mock api.
+// U58 to U65: the review view on a mock api.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReviewData_Serialize } from "../bindings";
@@ -11,7 +11,7 @@ const F = (path: string, over = {}) => ({
   binary: false, image: false, submodule: false, viewed: false, ...over,
 });
 const review = (over: Partial<ReviewData_Serialize> = {}): ReviewData_Serialize => ({
-  head: "a".repeat(40), files: [F("a.ts"), F("b.ts"), F("lib/c.ts")], since: null, mark: null, offline: false, merged: false, ...over,
+  head: "a".repeat(40), files: [F("a.ts"), F("b.ts"), F("lib/c.ts")], since: null, mark: null, offline: false, merged: false, own: false, drafts: [], summary: "", threads: [], ...over,
 });
 
 let api: ReturnType<typeof mockApi>;
@@ -119,10 +119,13 @@ describe("review view", () => {
   it("marks the head reviewed, and undo puts the earlier mark back", async () => {
     const mark = { head: "b".repeat(40), at: "2026-12-01T10:00:00Z" };
     await open(review({ mark }));
-    await fireEvent.click(screen.getByTestId("review-mark"));
+    await press("r");
+    await fireEvent.click(screen.getByLabelText(/Only mark as reviewed/));
+    await fireEvent.click(screen.getByTestId("submit"));
     await screen.findByTestId("review-marked");
     await fireEvent.click(screen.getByText("Undo"));
-    await screen.findByTestId("review-mark");
+    await waitFor(() => expect(screen.queryByTestId("review-marked")).toBeNull());
+    expect(api.submitReviewCalls).toEqual([]);
     expect(api.setReviewedCalls[0][1]!.head).toBe("a".repeat(40));
     expect(api.setReviewedCalls[1]).toEqual(["PR_1", mark]);
   });
@@ -188,6 +191,207 @@ describe("review view", () => {
   });
 });
 
+const at1 = (line: number, old = false) => ({ old, line });
+const L = (a: number, b = a, old = false) => ({ Lines: { start: at1(a, old), end: at1(b, old) } });
+const draft = (over = {}) => ({ id: 7, path: "a.ts", anchor: L(2), body: "Why?", placed: true, ...over });
+const one = (over: Partial<ReviewData_Serialize> = {}) => review({ files: [F("a.ts"), F("b.ts")], ...over });
+const number = (row: number, cell = 1) => screen.getAllByTestId("diff-row")[row].querySelectorAll<HTMLElement>(".no")[cell];
+const type = (text: string) => fireEvent.input(screen.getByPlaceholderText(/Write a comment/), { target: { value: text } });
+
+describe("comments", () => {
+  // Rows: 1 | -2 | +new | 3 | +last
+  const ready = async (data = one()) => {
+    await open(data);
+    await screen.findByTestId("text-diff");
+    await waitFor(() => expect(number(0).classList.contains("can")).toBe(true));
+  };
+
+  it("comments on one line, and on several by dragging or shift-click", async () => {
+    await ready();
+    await fireEvent.pointerDown(number(2), { button: 0 });
+    await fireEvent.pointerUp(window);
+    screen.getByText("Line 2");
+    await type("Why?");
+    await fireEvent.click(screen.getByTestId("composer-save"));
+    await screen.findByTestId("draft");
+    expect(api.draftCalls).toEqual([["add", "PR_1", { path: "a.ts", old_blob: "a.ts@1", new_blob: "a.ts@2", anchor: L(2), body: "Why?" }]]);
+
+    await fireEvent.pointerDown(number(4), { button: 0 });
+    await fireEvent.pointerMove(number(2));
+    await fireEvent.pointerUp(window);
+    screen.getByText("Lines 2 to 4");
+    await fireEvent.click(screen.getByText("Cancel"));
+    await fireEvent.pointerDown(number(3), { button: 0, shiftKey: true });
+    await fireEvent.pointerUp(window);
+    screen.getByText("Lines 3 to 4");
+    // From a removed line to an added one.
+    await fireEvent.pointerDown(number(1, 0), { button: 0 });
+    await fireEvent.pointerMove(number(2));
+    await fireEvent.pointerUp(window);
+    screen.getByText("Old line 2 to new line 2");
+  });
+
+  it("takes comments only where GitHub does", async () => {
+    api.commentHunksImpl = async () => ({ ok: [{ old_start: 0, old_count: 2, new_start: 0, new_count: 2 }, { old_start: 3, old_count: 0, new_start: 3, new_count: 1 }] });
+    await ready();
+    await fireEvent.pointerDown(number(3), { button: 0 });
+    await fireEvent.pointerUp(window);
+    expect(screen.queryByTestId("composer")).toBeNull();
+    // A drag into another stretch stops at the end of the first.
+    await fireEvent.pointerDown(number(0), { button: 0 });
+    await fireEvent.pointerMove(number(2));
+    await fireEvent.pointerMove(number(4));
+    await fireEvent.pointerUp(window);
+    screen.getByText("Lines 1 to 2");
+  });
+
+  it("c comments on the change, f on the file; typing fires no keys", async () => {
+    await ready();
+    await press("c");
+    screen.getByText("Line 2");
+    await fireEvent.keyDown(screen.getByPlaceholderText(/Write a comment/), { key: "v" });
+    expect(api.setFileViewedCalls).toEqual([]);
+    await press("f");
+    screen.getByText("Whole file");
+    await type("In general");
+    await fireEvent.keyDown(screen.getByPlaceholderText(/Write a comment/), { key: "Enter", ctrlKey: true });
+    await screen.findByTestId("draft");
+    expect(api.draftCalls[0][2]).toMatchObject({ anchor: "File", body: "In general" });
+  });
+
+  it("never loses what was typed", async () => {
+    await ready();
+    await press("c");
+    await type("Half a thought");
+    // Esc does not throw it away; leaving the file keeps it.
+    await fireEvent.keyDown(screen.getByPlaceholderText(/Write a comment/), { key: "Escape" });
+    screen.getByTestId("composer");
+    await press("j");
+    await waitFor(() => expect(api.draftCalls).toHaveLength(1));
+    expect(api.draftCalls[0][2]).toMatchObject({ path: "a.ts", body: "Half a thought" });
+    await press("k");
+    await screen.findByText("Half a thought");
+    // An empty one just goes.
+    await press("c");
+    await press("j");
+    expect(api.draftCalls).toHaveLength(1);
+  });
+
+  it("brings a comment back when it could not be kept, and sends nothing without it", async () => {
+    await ready();
+    await press("c");
+    await type("Precious");
+    api.addReviewDraft = async () => ({ error: "Database" as const });
+    await press("r");
+    await waitFor(() => expect((screen.getByPlaceholderText(/Write a comment/) as HTMLTextAreaElement).value).toBe("Precious"));
+    await fireEvent.click(screen.getByLabelText(/^Approve/));
+    await fireEvent.click(screen.getByTestId("submit"));
+    expect((await screen.findByTestId("submit-error")).dataset.code).toBe("Local");
+    expect(api.submitReviewCalls).toEqual([]);
+  });
+
+  it("edits and deletes a waiting comment, and places a lost one on the file", async () => {
+    await ready(one({ drafts: [draft(), draft({ id: 8, body: "Lost", placed: false })] }));
+    expect(screen.getAllByTestId("draft").map((e) => e.dataset.placed)).toEqual(["false", "true"]);
+    await fireEvent.click(screen.getByTestId("draft-on-file"));
+    await waitFor(() => expect(screen.queryByTestId("draft-on-file")).toBeNull());
+    expect(api.draftCalls[0]).toEqual(["update", "PR_1", 8, "Lost", true]);
+    await fireEvent.click(screen.getAllByText("Edit")[1]);
+    await type("Why not?");
+    await fireEvent.click(screen.getByText("Save"));
+    await screen.findByText("Why not?");
+    expect(api.draftCalls[1]).toEqual(["update", "PR_1", 7, "Why not?", false]);
+    await fireEvent.click(screen.getAllByText("Delete")[0]);
+    await waitFor(() => expect(screen.getAllByTestId("draft")).toHaveLength(1));
+  });
+
+  it("shows threads from GitHub at their lines, unfolding those", async () => {
+    const big = Array.from({ length: 60 }, (_, i) => `l${i}`).join("\n") + "\n";
+    api.reviewFileImpl = async () => ({ ok: { Text: { old: big, new: big.replace("l5\n", "L5\n"), changes: [{ old_start: 5, old_count: 1, new_start: 5, new_count: 1 }] } } });
+    const t = (id: string, over = {}) => ({ id, path: "a.ts", anchor: L(40), resolved: false, outdated: false, notes: [{ author: "ann", body: `Says ${id}`, at: "2026-12-01T10:00:00Z", url: null }], ...over });
+    await open(one({ threads: [t("T1"), t("T2", { anchor: "File", outdated: true }), t("T3", { path: "b.ts" })] }));
+    await screen.findByText("Says T1");
+    expect(screen.getAllByTestId("gh-thread")).toHaveLength(2);
+    screen.getByText("Outdated");
+    expect(rows().some((r) => r.includes("l39"))).toBe(true);
+  });
+});
+
+describe("finish review", () => {
+  it("sends the comments, the summary and the verdict once, then clears", async () => {
+    await open(one({ drafts: [draft()], summary: "Nearly" }));
+    expect(screen.getByTestId("finish-open").textContent).toContain("1");
+    // A comment being written is part of it.
+    await press("f");
+    await type("And this");
+    await fireEvent.click(screen.getByTestId("finish-open"));
+    await screen.findByText("2 comments");
+    const box = screen.getByTestId("summary") as HTMLTextAreaElement;
+    expect(box.value).toBe("Nearly");
+    await fireEvent.input(box, { target: { value: "Nearly there" } });
+    await fireEvent.click(screen.getByLabelText(/^Request changes/));
+    await fireEvent.click(screen.getByTestId("submit"));
+    expect((await screen.findByTestId("review-sent")).textContent).toBe("Changes requested");
+    // The summary is stored before the review goes.
+    expect(api.draftCalls.at(-1)).toEqual(["summary", "PR_1", "Nearly there"]);
+    expect(api.submitReviewCalls).toEqual([["PR_1", "a".repeat(40), "RequestChanges", false]]);
+    expect(screen.queryByTestId("draft")).toBeNull();
+    expect(screen.queryByTestId("finish")).toBeNull();
+    await waitFor(() => expect(api.calls.refresh).toBe(1));
+  });
+
+  it("shows sent comments at once, then as GitHub has them after the sync", async () => {
+    await open(one({ drafts: [draft()] }));
+    await press("r");
+    await fireEvent.click(screen.getByTestId("submit"));
+    await waitFor(() => expect(screen.getByTestId("gh-thread").textContent).toMatch(/You.*Why\?/s));
+    const done = { ok: true, started_at: "", finished_at: "", orgs: [] } as never;
+    // A sync that does not have them yet changes nothing.
+    api.openReviewImpl = async () => ({ ok: one() });
+    api.emitDone(done);
+    await new Promise((r) => setTimeout(r));
+    screen.getByTestId("gh-thread");
+    api.openReviewImpl = async () => ({ ok: one({ threads: [{ id: "T9", path: "a.ts", anchor: L(2), resolved: false, outdated: false, notes: [{ author: "tom", body: "Why?", at: "2026-12-01T10:00:00Z", url: null }] }] }) });
+    api.emitDone(done);
+    await waitFor(() => expect(screen.getByTestId("gh-thread").textContent).toContain("tom"));
+  });
+
+  it("asks for words where GitHub does, and allows no verdict on my own", async () => {
+    await open(one({ own: true }));
+    await press("r");
+    expect((screen.getByTestId("submit") as HTMLButtonElement).disabled).toBe(true);
+    screen.getByTestId("submit-blocked");
+    expect((screen.getByLabelText(/^Approve/) as HTMLInputElement).disabled).toBe(true);
+    cleanup();
+    await open(one());
+    await press("r");
+    await fireEvent.click(screen.getByLabelText(/^Approve/));
+    expect((screen.getByTestId("submit") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("does not send while a comment has no place", async () => {
+    await open(one({ drafts: [draft({ placed: false })] }));
+    await press("r");
+    await fireEvent.click(screen.getByLabelText(/^Approve/));
+    expect((screen.getByTestId("submit") as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(screen.getByLabelText(/^Delete comment/));
+    await waitFor(() => expect((screen.getByTestId("submit") as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("says when new commits arrived, and keeps everything on a failure", async () => {
+    await open(one({ drafts: [draft()] }));
+    api.submitReviewImpl = async () => ({ error: "Moved" });
+    await press("r");
+    await fireEvent.click(screen.getByTestId("submit"));
+    expect((await screen.findByTestId("submit-error")).dataset.code).toBe("Moved");
+    api.submitReviewImpl = async () => ({ error: "NotSent" });
+    await fireEvent.click(screen.getByTestId("submit-anyway"));
+    await waitFor(() => expect(screen.getByTestId("submit-error").dataset.code).toBe("NotSent"));
+    expect(api.submitReviewCalls.map((c) => c[3])).toEqual([false, true]);
+    expect(screen.getAllByTestId("draft")).toHaveLength(1);
+  });
+});
+
 describe("images", () => {
   const pic = (over = {}) => F("a.png", { image: true, binary: true, ...over });
   beforeEach(() => {
@@ -242,5 +446,41 @@ describe("images", () => {
     screen.getByTestId("image-diff");
     await fireEvent.click(screen.getByTestId("as-text"));
     await screen.findByTestId("text-diff");
+  });
+
+  it("marks an area of one version and comments on it", async () => {
+    await open(review({ files: [pic()] }));
+    await screen.findAllByTestId("image-size");
+    await press("c");
+    const layer = screen.getAllByTestId("area-layer").find((e) => e.dataset.old === "false")!;
+    // On screen at ten times its size of 20 x 10.
+    layer.getBoundingClientRect = () => ({ left: 100, top: 100, width: 200, height: 100 }) as DOMRect;
+    const at = (x: number, y: number) => ({ button: 0, clientX: x, clientY: y, pointerId: 1 });
+    // A click is not an area.
+    await fireEvent.pointerDown(layer, at(120, 120));
+    await fireEvent.pointerUp(layer, at(121, 121));
+    expect(screen.queryByTestId("composer")).toBeNull();
+    await fireEvent.pointerDown(layer, at(160, 150));
+    await fireEvent.pointerMove(layer, at(110, 110));
+    await fireEvent.pointerUp(layer, at(110, 110));
+    screen.getByText("Area of the new version, 5 × 4 px");
+    await type("Too dark");
+    await fireEvent.click(screen.getByTestId("composer-save"));
+    await screen.findByTestId("draft");
+    expect(api.draftCalls[0][2]).toMatchObject({ anchor: { Area: { old: false, x: 1, y: 1, width: 5, height: 4, image_width: 20, image_height: 10 } }, body: "Too dark" });
+    expect(screen.getByTestId("area").textContent).toBe("1");
+    // The new version's areas show in the other views too.
+    await press("2");
+    screen.getByTestId("area");
+  });
+
+  it("Esc leaves drawing before it leaves the view", async () => {
+    const onclose = await open(review({ files: [pic()] }));
+    await screen.findAllByTestId("image-size");
+    await press("c");
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onclose).not.toHaveBeenCalled();
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onclose).toHaveBeenCalled();
   });
 });

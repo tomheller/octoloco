@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { FileDiff, ReviewData_Serialize, ReviewError, ReviewImage, ReviewMark, AccountInfo, RepoCatalogChanged, RepoCloneProgress_Deserialize, RepoCommandError, RepoOrg, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
+import type { DiffChange, ReviewVerdict, SubmitError, FileDiff, ReviewData_Serialize, ReviewError, ReviewImage, ReviewMark, AccountInfo, RepoCatalogChanged, RepoCloneProgress_Deserialize, RepoCommandError, RepoOrg, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -108,6 +108,12 @@ export interface MockApi extends Api {
   openReviewImpl: (prId: string) => Promise<{ ok: ReviewData_Serialize } | { error: ReviewError | "Unknown" }>;
   reviewFileImpl: (oldBlob: string | null, newBlob: string | null, ignoreWhitespace: boolean) => Promise<{ ok: FileDiff } | { error: ReviewError | "Unknown" }>;
   reviewImageImpl: (path: string, blob: string) => Promise<{ ok: ReviewImage } | { error: ReviewError | "Unknown" }>;
+  /** Where comments fit; by default everywhere. */
+  commentHunksImpl: () => Promise<{ ok: DiffChange[] } | { error: ReviewError | "Unknown" }>;
+  /** Every change to a waiting comment or the summary, in order. */
+  draftCalls: unknown[][];
+  submitReviewCalls: Array<[string, string, ReviewVerdict, boolean]>;
+  submitReviewImpl: () => Promise<{ ok: null } | { error: SubmitError | "Unknown" }>;
   /** Every setFileViewed(prId, path, blob) and setReviewed(prId, mark) call. */
   setFileViewedCalls: Array<[string, string, string | null]>;
   setReviewedCalls: Array<[string, ReviewMark | null]>;
@@ -529,6 +535,31 @@ export function mockApi(
     reviewImageImpl: async () => ({ ok: "Lfs" }),
     setFileViewedCalls: [],
     setReviewedCalls: [],
+    commentHunksImpl: async () => ({ ok: [{ old_start: 0, old_count: 9999, new_start: 0, new_count: 9999 }] }),
+    draftCalls: [],
+    submitReviewCalls: [],
+    submitReviewImpl: async () => ({ ok: null }),
+    commentHunks: () => m.commentHunksImpl(),
+    async addReviewDraft(prId, d) {
+      m.draftCalls.push(["add", prId, d]);
+      return { ok: { id: 100 + m.draftCalls.length, path: d.path, anchor: d.anchor, body: d.body, placed: true } };
+    },
+    async updateReviewDraft(prId, id, body, onFile) {
+      m.draftCalls.push(["update", prId, id, body, onFile]);
+      return { ok: null };
+    },
+    async deleteReviewDraft(prId, id) {
+      m.draftCalls.push(["delete", prId, id]);
+      return { ok: null };
+    },
+    async setReviewSummary(prId, body) {
+      m.draftCalls.push(["summary", prId, body]);
+      return { ok: null };
+    },
+    async submitReview(prId, head, verdict, anyway) {
+      m.submitReviewCalls.push([prId, head, verdict, anyway]);
+      return m.submitReviewImpl();
+    },
     openReview: (prId) => m.openReviewImpl(prId),
     reviewFile: (_prId, oldBlob, newBlob, ws) => m.reviewFileImpl(oldBlob, newBlob, ws),
     reviewImage: (_prId, path, blob) => m.reviewImageImpl(path, blob),
