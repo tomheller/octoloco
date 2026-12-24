@@ -17,6 +17,9 @@ struct T {
 
 const TEXT: &str = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
 
+/// The app sends one review at a time, so tests that send take turns.
+static SENDS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A PR that changes line 6 of `code.txt` and adds `pic.png`.
 fn setup(tag: &str) -> T {
     let f = Fixture::new(tag);
@@ -252,6 +255,7 @@ fn a_suggestion_never_covers_lines_that_changed_since() {
 
 #[tokio::test]
 async fn a_submitted_review_carries_everything_and_clears_it() {
+    let _turn = SENDS.lock().await;
     let t = setup("rvd-submit");
     let gh = src("Tom");
     t.add("code.txt", lines(false, 6, 7), "why?").unwrap();
@@ -292,6 +296,7 @@ async fn a_submitted_review_carries_everything_and_clears_it() {
 
 #[tokio::test]
 async fn a_review_that_cannot_be_sent_keeps_every_word() {
+    let _turn = SENDS.lock().await;
     let t = setup("rvd-refuse");
     let gh = src("tom");
     let any = |v| submit_review_with(&gh, &t.db, PR_ID.into(), t.open().head, v, true);

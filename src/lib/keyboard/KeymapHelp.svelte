@@ -58,6 +58,8 @@
     left: 50%;
     transform: translate(-50%, -50%);
     min-width: 320px;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
     padding: var(--s-5) var(--s-6);
     border-radius: var(--r-2xl);
     background: var(--surface);
