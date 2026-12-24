@@ -5,7 +5,7 @@
   // Finish review sends them (R5).
   import { onMount, tick } from "svelte";
   import type { Api } from "../api";
-  import type { Anchor, CiNote, DiffChange, FileDiff, FixError, LineSpot, MovedBlock, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
+  import type { Anchor, CiNote, DiffChange, FileDiff, FixError, LineSpot, MovedBlock, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, StackPr, SubmitError } from "../bindings";
   import { openOverlay } from "../keyboard/overlayFocus";
   import { MESSAGES, httpsMightHelp, isFailure, type CloneFailure } from "../repos/failures";
   import Icon from "../shell/Icon.svelte";
@@ -36,9 +36,10 @@
     session = null,
     said = null,
     onsent,
+    onpr,
     onclose,
   }: {
-    api: Pick<Api, "openReview" | "fullThreads" | "applySuggestion" | "openInEditor" | "setThreadDone" | "openWorktree" | "findInRepo" | "repoFile" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
+    api: Pick<Api, "openReview" | "prStack" | "fullThreads" | "applySuggestion" | "openInEditor" | "setThreadDone" | "openWorktree" | "findInRepo" | "repoFile" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
     /** The review session this PR is in (U67). */
     session?: SessionState | null;
@@ -46,6 +47,8 @@
     said?: string | null;
     /** A review was sent; the words name what and where. */
     onsent?: (what: string | null) => void;
+    /** Opens another PR of the same stack here (U76). */
+    onpr?: (pr: StackPr) => void;
     onclose: () => void;
   } = $props();
 
@@ -474,6 +477,17 @@
     });
   });
 
+  // The PRs this one builds on, and those that build on it (U76). In a
+  // session the queue says what comes next, so it is left out.
+  let stack = $state.raw<StackPr[]>([]);
+  const stackAt = $derived(stack.findIndex((p) => p.node_id === pr.node_id));
+  const above = $derived(stackAt < 0 ? null : (stack[stackAt + 1] ?? null));
+  function toPr(p: StackPr | null | undefined) {
+    if (!p || p.node_id === pr.node_id || sending) return;
+    onsent?.(null);
+    onpr?.(p);
+  }
+
   // Working through the feedback on my own PR (U75).
   let pane = $state<"files" | "feedback">("files");
   const own = $derived(data?.own ?? false);
@@ -626,6 +640,8 @@
       h: () => setPrefs({ hideWhitespace: !prefs.hideWhitespace }),
       x: () => text?.toggleAll(),
       e: nextCi,
+      "]": () => toPr(above),
+      "[": () => { if (stackAt > 0) toPr(stack[stackAt - 1]); },
       g: () => openFind(),
       o: () => setPrefs({ order: reading ? "folders" : "reading" }),
       c: () => { if (isImage) drawing = !!whole && !drawing; else text?.pickChange(); },
@@ -645,6 +661,10 @@
     let unlisten: (() => void) | undefined;
     void api.onSyncDone(() => void synced()).then((u) => (alive ? (unlisten = u) : u())).catch(() => {});
     void load();
+    if (!session && onpr)
+      void api.prStack(pr.node_id).then((s) => {
+        if (alive && "ok" in s) stack = s.ok;
+      });
     const release = dialog ? openOverlay(dialog, () => (drawing ? (drawing = false) : find ? (find = null) : onclose())) : () => {};
     // Tab stays in this window: what is behind it cannot be seen.
     const keepIn = (e: FocusEvent) => {
@@ -740,6 +760,22 @@
     {/if}
     <button type="button" class="btn sm" aria-label="Close review" title="Close (Esc)" onclick={onclose}><Icon name="x" size={14} /></button>
   </header>
+
+  {#if stack.length}
+    <nav class="stack" aria-label="Stack" data-testid="stack">
+      <span class="n">Stack</span>
+      <ol>
+        {#each stack as p, i (p.node_id)}
+          <li>
+            <button type="button" aria-current={p.node_id === pr.node_id ? "page" : undefined} title="{p.title}{p.reviewed ? " · you reviewed this version" : ""}" onclick={() => toPr(p)}>
+              {#if p.reviewed || (p.node_id === pr.node_id && (sent || marked))}<span class="ok"><Icon name="check" size={12} /></span><span class="sr">{"Reviewed: "}</span>{/if}{i + 1}. #{p.number} {p.title}
+            </button>
+          </li>
+        {/each}
+      </ol>
+      {#if above && (sent || marked)}<button type="button" class="btn sm primary" data-testid="stack-next" onclick={() => toPr(above)}>Next: #{above.number}</button>{/if}
+    </nav>
+  {/if}
 
   {#if problem === "NotCloned"}
     <div class="middle" data-testid="review-uncloned">
@@ -924,6 +960,7 @@
       <span><Kbd keys="h" /> whitespace</span>
       <span><Kbd keys="x" /> unchanged lines</span>
       <span><Kbd keys="o" /> order of files</span>
+      {#if stack.length}<span><Kbd keys="[ ]" /> stack</span>{/if}
       <span><Kbd keys="g" /> find in repo</span>
       {#if ciHere.length}<span><Kbd keys="e" /> failing checks</span>{/if}
       {#if since?.files}<span><Kbd keys="s" /> since my review</span>{/if}
@@ -962,6 +999,13 @@
   .review :global(.seg button:disabled) { opacity: 0.5; cursor: default; }
   .review :global(.seg button:focus-visible) { outline-offset: -2px; }
   .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stack { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-4); border-bottom: 1px solid var(--border); background: var(--bg); flex: none; }
+  .stack ol { flex: 1; min-width: 0; display: flex; gap: var(--s-1); margin: 0; padding: 0; overflow-x: auto; list-style: none; }
+  .stack li { flex: 0 1 auto; min-width: 64px; max-width: 280px; }
+  .stack li button { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+  .stack li button[aria-current] { border-radius: var(--r-sm); background: var(--sel); color: var(--text); font-weight: 600; }
+  .stack .ok { margin-right: 2px; vertical-align: -2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .panes { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(200px, 24vw, 340px) minmax(0, 1fr); }
   .panes.finding { grid-template-columns: minmax(180px, 220px) minmax(0, 1fr) minmax(340px, 38%); }
   .tree { overflow: auto; border-right: 1px solid var(--border); padding: var(--s-2); }

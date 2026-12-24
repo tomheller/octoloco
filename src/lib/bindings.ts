@@ -154,6 +154,8 @@ export const commands = {
 	setReviewSummary: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_review_summary", { prId, body }, options),
 	/**  The blocks the PR only moved (U72). */
 	movedCode: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<MovedBlock[]>("moved_code", { prId }, options),
+	/**  The stack the PR is in, from the lowest PR up; empty when there is none. */
+	prStack: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<StackPr[]>("pr_stack", { prId }, options),
 	/**  The PR's review threads with their comments in full, from GitHub. */
 	fullThreads: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<ThreadNotes_Serialize[]>("full_threads", { prId }, options),
 	/**  Puts the suggested change of a comment into the PR's worktree. */
@@ -1530,6 +1532,17 @@ export type SinceReview_Serialize = {
 	files: ReviewFile_Serialize[] | null,
 	/**  False when changes from the base branch may be mixed in. */
 	exact: boolean,
+};
+
+/**  One PR of a stack, the lowest first. */
+export type StackPr = {
+	node_id: string,
+	repo_id: number,
+	repo_full_name: string,
+	number: number,
+	title: string,
+	/**  I reviewed this very version, here or on GitHub. */
+	reviewed: boolean,
 };
 
 /**  A stored check's error as kept in `gh_status.error_code`. */

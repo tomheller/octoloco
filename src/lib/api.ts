@@ -52,6 +52,7 @@ import {
   type ReviewDraft_Serialize,
   type Applied,
   type CiNotes,
+  type StackPr,
   type FixError,
   type ThreadNotes_Serialize,
   type FindResult,
@@ -210,6 +211,8 @@ export interface Api {
   openInEditor(prId: string, path: string, line: number): Promise<Result<null, FixError>>;
   /** Ticks feedback off, on this machine only. */
   setThreadDone(prId: string, threadId: string, done: boolean): Promise<Result<null, ReviewError>>;
+  /** The stack a PR is in, from the lowest up; empty when there is none (U76). */
+  prStack(prId: string): Promise<Result<StackPr[], ReviewError>>;
   submitReview(prId: string, head: string, verdict: ReviewVerdict, anyway: boolean): Promise<Result<null, SubmitError>>;
   /** Cancels the open in flight for `prId`; the partial directory is removed (W9). */
   cancelOpenWorktree(prId: string): Promise<Result<null, never>>;
@@ -389,6 +392,7 @@ export const tauriApi: Api = {
   applySuggestion: (prId, commentId) => call(() => commands.applySuggestion(prId, commentId), FIX_CODES),
   openInEditor: (prId, path, line) => call(() => commands.openInEditor(prId, path, line), FIX_CODES),
   setThreadDone: (prId, threadId, done) => call(() => commands.setThreadDone(prId, threadId, done), REVIEW_CODES),
+  prStack: (prId) => call(() => commands.prStack(prId), REVIEW_CODES),
   submitReview: (prId, head, verdict, anyway) => call(() => commands.submitReview(prId, head, verdict, anyway), SUBMIT_CODES),
   cancelOpenWorktree: (prId) => call(async () => (await commands.cancelOpenWorktree(prId), null), []),
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),

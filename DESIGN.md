@@ -114,6 +114,10 @@ A thread from GitHub has *Reply* and *Resolve*; the answer waits under it (*Add 
 *Keep private* makes a comment a note that is never sent. *Saved replies* (Ctrl .) puts in a text used before.
 Typed text is never thrown away: leaving a comment open keeps it as a waiting one.
 
+**Beside the changes**: what failing checks say sits at its line with the red cross of a failed check (`e` for the next one).
+*Find in repo* (`g`, or Ctrl/Cmd and a click on a name) opens on the right, over nothing. On my own PR the left pane switches
+between *Files* and *Feedback* (`t`), a checklist. A stack shows as one row of its PRs under the header (`[` and `]`).
+
 **Finish review** (`r`) is a popover under its button and the only place that sends: Comment / Approve / Request
 changes / Only mark as reviewed (stays local), a summary, the waiting comments, and above the button in words what is
 missing or what went wrong. On my own PR, Approve and Request changes are off. The button says what it will do.

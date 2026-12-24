@@ -839,7 +839,7 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
 {#if review}
   {#key review.node_id}
     <ReviewView {api} pr={review} session={session?.id === review.node_id ? session : null} said={justSent}
-      onsent={(s) => (justSent = s)} onclose={() => { review = null; justSent = null; }} />
+      onsent={(s) => (justSent = s)} onpr={(p) => (review = p)} onclose={() => { review = null; justSent = null; }} />
   {/key}
 {/if}
 <Palette bind:this={palette} rows={paletteRows} {keymap} actions={paletteActions} onopen={paletteOpen} />

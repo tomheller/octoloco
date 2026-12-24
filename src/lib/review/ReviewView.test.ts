@@ -784,3 +784,27 @@ describe("feedback on my own PR (U75)", () => {
     expect(screen.queryByTestId("thread-editor")).toBeNull();
   });
 });
+
+describe("stacked PRs (U76)", () => {
+  const S = (n: number, reviewed = false) => ({ node_id: `PR_${n}`, repo_id: 3, repo_full_name: "acme/web", number: n, title: `Part ${n}`, reviewed });
+
+  it("goes through the stack in order, and offers the next one after a review", async () => {
+    api.stack = [S(7, true), S(1), S(9)];
+    api.openReviewImpl = async () => ({ ok: review() });
+    const onpr = vi.fn();
+    render(ReviewView, { api, pr, onpr, onclose: () => {} });
+    const strip = await screen.findByTestId("stack");
+    expect(strip.textContent).toContain("Reviewed: 1. #7");
+    expect(strip.querySelector("[aria-current]")?.textContent).toContain("#1 Part 1");
+    await screen.findByTestId("review-progress");
+    await press("[");
+    await press("]");
+    expect(onpr.mock.calls.map((c) => c[0].number)).toEqual([7, 9]);
+    expect(screen.queryByTestId("stack-next")).toBeNull();
+    await press("r");
+    await fireEvent.click(screen.getByText("Approve"));
+    await fireEvent.click(screen.getByTestId("submit"));
+    await fireEvent.click(await screen.findByTestId("stack-next"));
+    expect(onpr).toHaveBeenLastCalledWith(S(9));
+  });
+});

@@ -40,6 +40,7 @@ mod routing_tests;
 pub mod saved_filter;
 pub mod session_plan;
 pub mod settings;
+pub mod stack;
 pub mod sync;
 pub mod sync_status;
 pub mod teams;

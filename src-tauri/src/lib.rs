@@ -91,6 +91,7 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::review_draft::delete_review_draft,
             commands::review_draft::set_review_summary,
             commands::review::moved_code,
+            commands::stack::pr_stack,
             commands::fix::full_threads,
             commands::fix::apply_suggestion,
             commands::fix::open_in_editor,
