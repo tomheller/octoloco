@@ -134,6 +134,48 @@ pub(crate) async fn run_env_graphql_body(
     Err(classify(&String::from_utf8_lossy(&out.stderr)))
 }
 
+/// How long a write may take before its outcome counts as unknown.
+const WRITE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Runs one of the review mutations (R5): its own allow-list, the same pin
+/// and environment policy, and the body on stdin, so no comment ever shows in
+/// a process list. A GraphQL error body comes back as a value.
+pub(crate) async fn run_write(
+    body: &serde_json::Value,
+    parent: HashMap<OsString, OsString>,
+) -> Result<String, GhError> {
+    use tokio::io::AsyncWriteExt as _;
+    let args: Vec<String> = allowlist::WRITE_ARGS
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    allowlist::check_write(&args, body)?;
+    let net = |e: std::io::Error| match e.kind() {
+        std::io::ErrorKind::NotFound => GhError::GhMissing,
+        _ => GhError::Network(e.kind().to_string()),
+    };
+    let mut child = scrubbed("gh", &pin(&args), parent)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(net)?;
+    let text = body.to_string();
+    if let Some(mut stdin) = child.stdin.take() {
+        // A gh that quits early closes the pipe; its own message says why.
+        let _ = stdin.write_all(text.as_bytes()).await;
+    }
+    let out = tokio::time::timeout(WRITE_TIMEOUT, child.wait_with_output())
+        .await
+        .map_err(|_| GhError::Network("timed out".into()))?
+        .map_err(net)?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    if out.status.success() || is_graphql_error_body(&stdout) {
+        return Ok(stdout.into_owned());
+    }
+    Err(classify(&String::from_utf8_lossy(&out.stderr)))
+}
+
 /// A JSON object carrying a non-empty `errors` array: GitHub's GraphQL
 /// error body. An empty array names no error, so it is not one.
 fn is_graphql_error_body(body: &str) -> bool {

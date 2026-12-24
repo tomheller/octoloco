@@ -8,7 +8,7 @@ Our house rules for agentic development.
 
 ## C · Code
 
-- C1 [approved, must] Read-only against GitHub, always. Any new `gh` call is added to the allow-list with a test. | gate: src-tauri/src/gh/client_tests.rs
+- C1 [approved, must] Read-only against GitHub, with one exception: a review the user submits in the review view (R5). Nothing else writes, and nothing writes without that click. Any new `gh` call is added to the allow-list with a test. | gate: src-tauri/src/gh/client_tests.rs
 - C2 [approved, must] Rust: `cargo fmt`, `cargo clippy -D warnings`, no `unwrap()` outside tests, errors via a typed enum. | gate: scripts/gate.sh
 - C3 [approved, must] IPC types are generated (tauri-specta); never hand-write duplicates. | gate: src/lib/bindings.ts
 

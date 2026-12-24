@@ -1,4 +1,5 @@
-//! gh integration: read-only by construction (see `allowlist`).
+//! gh integration: read-only by construction (see `allowlist`), except for a
+//! submitted review (`review_write`).
 
 pub mod accounts;
 pub mod allowlist;
@@ -27,6 +28,9 @@ mod orgs_tests;
 #[cfg(test)]
 mod rate_limit_tests;
 pub mod repos;
+pub mod review_write;
+#[cfg(test)]
+mod review_write_tests;
 pub mod runner;
 pub mod saml;
 #[cfg(test)]

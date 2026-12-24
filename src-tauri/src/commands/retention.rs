@@ -60,7 +60,7 @@ pub fn run_retention(conn: &mut Connection, now: &str, days: u32) -> DbResult<Re
          WHERE pr_id NOT IN (SELECT node_id FROM pull_request)",
         [],
     )?;
-    for table in ["pr_review", "pr_file_viewed"] {
+    for table in ["pr_review", "pr_file_viewed", "review_draft"] {
         tx.execute(
             &format!("DELETE FROM {table} WHERE pr_id NOT IN (SELECT node_id FROM pull_request)"),
             [],

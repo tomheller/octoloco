@@ -1,0 +1,368 @@
+//! U62 to U65: waiting comments through a push, and what a submit sends.
+
+use std::sync::Mutex;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::commands::review::{ReviewData, open_review_with};
+use crate::gh::client::GhClient;
+use crate::gh::review_write::ReviewMutation;
+use crate::git::test_repo::{Fixture, PR_ID, PR_NUMBER, sh_git};
+
+struct T {
+    f: Fixture,
+    db: Arc<Db>,
+}
+
+const TEXT: &str = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
+
+/// A PR that changes line 6 of `code.txt` and adds `pic.png`.
+fn setup(tag: &str) -> T {
+    let f = Fixture::new(tag);
+    let seed = f.dir.join("seed");
+    sh_git(&seed, &["checkout", "-q", "main"]);
+    std::fs::write(seed.join("code.txt"), TEXT).unwrap();
+    sh_git(&seed, &["add", "."]);
+    sh_git(&seed, &["commit", "-q", "-m", "x"]);
+    sh_git(&seed, &["push", "-q", "origin", "main"]);
+    let db = Arc::new(Db::open(&f.dir.join("t.db")).unwrap());
+    db.write(|c| {
+        c.execute_batch(
+            "INSERT INTO account (id, login) VALUES (1, 'tom');
+             INSERT INTO me (id, login) VALUES (1, 'tom');
+             INSERT INTO org (id, account_id, login) VALUES (1, 1, 'example-org');",
+        )?;
+        c.execute(
+            "INSERT INTO repo (id, org_id, name, full_name, local_path)
+             VALUES (1, 1, 'example-repo', 'example-org/example-repo', ?1)",
+            [f.clone.to_str().unwrap()],
+        )?;
+        c.execute(
+            "INSERT INTO pull_request (node_id, repo_id, number, title, url, state, base_ref,
+                 author_login, created_at, remote_updated_at, summary_fetched_at)
+             VALUES (?1, 1, ?2, 't', 'u', 'OPEN', 'main', 'ann', 't', 't', 't')",
+            rusqlite::params![PR_ID, PR_NUMBER],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    let t = T { f, db };
+    t.push(&TEXT.replace("f\n", "F\n"), "one");
+    t
+}
+
+impl T {
+    fn push(&self, code: &str, pic: &str) -> String {
+        let seed = self.f.dir.join("seed");
+        sh_git(&seed, &["checkout", "-q", "-B", "side-7", "main"]);
+        std::fs::write(seed.join("code.txt"), code).unwrap();
+        std::fs::write(seed.join("pic.png"), pic).unwrap();
+        let head = self.f_push(&seed);
+        self.db
+            .write(|c| {
+                c.execute("UPDATE pull_request SET head_sha = ?1", [&head])?;
+                Ok(())
+            })
+            .unwrap();
+        head
+    }
+    fn f_push(&self, seed: &Path) -> String {
+        sh_git(seed, &["add", "."]);
+        sh_git(seed, &["commit", "-q", "-m", "x"]);
+        sh_git(
+            seed,
+            &["push", "-q", "-f", "origin", "HEAD:refs/pull/7/head"],
+        );
+        sh_git(seed, &["rev-parse", "HEAD"])
+    }
+    fn open(&self) -> ReviewData {
+        open_review_with(&self.db, PR_ID).unwrap()
+    }
+    fn add(&self, path: &str, anchor: Anchor, body: &str) -> Result<ReviewDraft, ReviewError> {
+        let d = self.open();
+        let f = d.files.iter().find(|f| f.path == path).unwrap();
+        let input = DraftInput {
+            path: path.into(),
+            old_blob: f.old_blob.clone(),
+            new_blob: f.new_blob.clone(),
+            anchor,
+            body: body.into(),
+        };
+        add_draft_with(&self.db, PR_ID, &input)
+    }
+    fn summary(&self, s: &str) {
+        self.db.write(|c| store::set_summary(c, PR_ID, s)).unwrap();
+    }
+    async fn submit(&self, gh: &Src, v: ReviewVerdict) -> Result<(), SubmitError> {
+        let head = self.open().head;
+        submit_review_with(gh, &self.db, PR_ID.into(), head, v, false).await
+    }
+}
+
+fn lines(old: bool, a: u32, b: u32) -> Anchor {
+    Anchor::Lines {
+        start: LineSpot { old, line: a },
+        end: LineSpot { old, line: b },
+    }
+}
+
+const AREA: Area = Area {
+    old: false,
+    x: 120,
+    y: 40,
+    width: 200,
+    height: 80,
+    image_width: 800,
+    image_height: 600,
+};
+
+/// A GitHub that takes every review, signed in as `login`.
+#[derive(Clone)]
+struct Src {
+    login: &'static str,
+    sent: Arc<Mutex<Vec<Value>>>,
+}
+fn src(login: &'static str) -> Src {
+    Src {
+        login,
+        sent: Arc::default(),
+    }
+}
+impl ClientSource for Src {
+    type Client = Src;
+    fn primary(&self) -> Src {
+        self.clone()
+    }
+    async fn for_account(&self, _: &str) -> Result<Src, GhError> {
+        Err(GhError::NotAuthenticated)
+    }
+}
+impl GhClient for Src {
+    async fn auth_status(&self) -> Result<String, GhError> {
+        Err(GhError::GhMissing)
+    }
+    async fn viewer(&self) -> Result<Value, GhError> {
+        unreachable!()
+    }
+    async fn graphql(&self, _: &str, _: &[(&str, &str)]) -> Result<Value, GhError> {
+        Ok(json!({"data": {"viewer": {"login": self.login}, "node": {
+            "headRefOid": "elsewhere", "reviews": {"nodes": []}, "pending": {"nodes": []}}}}))
+    }
+    async fn rate_limit(&self) -> Result<Value, GhError> {
+        unreachable!()
+    }
+    async fn my_teams(&self, _: u32) -> Result<Value, GhError> {
+        unreachable!()
+    }
+    async fn write(&self, op: &ReviewMutation) -> Result<Value, GhError> {
+        let input = op.body()["variables"]["input"].clone();
+        let n = input["threads"].as_array().map_or(0, Vec::len);
+        self.sent.lock().unwrap().push(input);
+        Ok(json!({"data": {
+            "addPullRequestReview": {"pullRequestReview": {"id": "N", "comments": {"totalCount": n}}},
+            "addPullRequestReviewThread": {"thread": {"id": "T"}}}}))
+    }
+}
+
+#[test]
+fn comments_are_taken_only_where_github_takes_them() {
+    let t = setup("rvd-where");
+    // Line 6 changed: 3 to 9 are around it, on both sides.
+    let cases = [
+        (lines(false, 6, 6), true),
+        (lines(true, 6, 6), true),
+        (lines(false, 3, 9), true),
+        (lines(false, 2, 6), false),
+        (lines(false, 6, 10), false),
+        (lines(false, 8, 7), false),
+        (lines(false, 0, 6), false),
+        (
+            Anchor::Lines {
+                start: LineSpot { old: true, line: 6 },
+                end: LineSpot {
+                    old: false,
+                    line: 6,
+                },
+            },
+            true,
+        ),
+        (Anchor::File, true),
+    ];
+    for (a, ok) in cases {
+        assert_eq!(t.add("code.txt", a, "x").is_ok(), ok, "{a:?}");
+    }
+    assert!(t.add("code.txt", Anchor::File, "  \n").is_err());
+    assert!(t.add("pic.png", Anchor::Area(AREA), "x").is_ok());
+    let wide = Area { x: 700, ..AREA };
+    assert!(t.add("pic.png", Anchor::Area(wide), "x").is_err());
+}
+
+#[test]
+fn a_waiting_comment_moves_with_its_lines_or_says_they_are_gone() {
+    let t = setup("rvd-moves");
+    let kept = t.add("code.txt", lines(false, 6, 7), "kept").unwrap();
+    let old = t.add("code.txt", lines(true, 6, 6), "old").unwrap();
+    let lost = t.add("code.txt", lines(false, 8, 8), "lost").unwrap();
+    let pic = t.add("pic.png", Anchor::Area(AREA), "pic").unwrap();
+    assert!(t.open().drafts.iter().all(|d| d.placed));
+
+    // Two lines more at the top, and line 8 is another one now.
+    let code = format!("0\n0\n{}", TEXT.replace("f\n", "F\n").replace("h\n", "H\n"));
+    t.push(&code, "two");
+    let now = |id: u32| t.open().drafts.into_iter().find(|d| d.id == id).unwrap();
+    assert_eq!(
+        (now(kept.id).anchor, now(kept.id).placed),
+        (lines(false, 8, 9), true)
+    );
+    assert_eq!(
+        (now(old.id).anchor, now(old.id).placed),
+        (lines(true, 6, 6), true)
+    );
+    assert!(!now(lost.id).placed && !now(pic.id).placed);
+
+    // On the file it can be sent again.
+    let file = serde_json::to_string(&Anchor::File).unwrap();
+    t.db.write(|c| store::update_draft(c, PR_ID, lost.id, "lost", Some(&file), "t"))
+        .unwrap();
+    assert!(now(lost.id).placed);
+    t.db.write(|c| store::delete_draft(c, PR_ID, lost.id))
+        .unwrap();
+    assert_eq!(t.open().drafts.len(), 3);
+}
+
+#[tokio::test]
+async fn a_submitted_review_carries_everything_and_clears_it() {
+    let t = setup("rvd-submit");
+    let gh = src("Tom");
+    t.add("code.txt", lines(false, 6, 7), "why?").unwrap();
+    t.add("pic.png", Anchor::Area(AREA), "too dark").unwrap();
+    t.summary("  Nearly there \n");
+    assert_eq!(t.open().summary, "  Nearly there \n");
+
+    // GitHub has a newer commit: said before anything is sent.
+    assert_eq!(
+        t.submit(&gh, ReviewVerdict::RequestChanges).await,
+        Err(SubmitError::Moved)
+    );
+    assert!(gh.sent.lock().unwrap().is_empty());
+    assert_eq!(t.open().drafts.len(), 2);
+
+    let head = t.open().head;
+    let v = ReviewVerdict::RequestChanges;
+    let r = submit_review_with(&gh, &t.db, PR_ID.into(), head.clone(), v, true).await;
+    assert_eq!(r, Ok(()));
+    let sent = gh.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(
+        sent[0]["threads"],
+        json!([{"path": "code.txt", "body": "why?", "startLine": 6, "startSide": "RIGHT", "line": 7, "side": "RIGHT"}])
+    );
+    assert_eq!(
+        sent[1]["body"],
+        "**Marked area of the new version:** 200 × 80 px at 120, 40 (image 800 × 600 px)\n\ntoo dark"
+    );
+    assert_eq!(
+        (sent[2]["body"].as_str(), sent[2]["event"].as_str()),
+        (Some("Nearly there"), Some("REQUEST_CHANGES"))
+    );
+    let d = t.open();
+    assert!(d.drafts.is_empty() && d.summary.is_empty());
+    assert_eq!(d.mark.unwrap().head, head);
+}
+
+#[tokio::test]
+async fn a_review_that_cannot_be_sent_keeps_every_word() {
+    let t = setup("rvd-refuse");
+    let gh = src("tom");
+    let any = |v| submit_review_with(&gh, &t.db, PR_ID.into(), t.open().head, v, true);
+    assert_eq!(any(ReviewVerdict::Comment).await, Err(SubmitError::Empty));
+    assert_eq!(
+        any(ReviewVerdict::RequestChanges).await,
+        Err(SubmitError::Empty)
+    );
+
+    t.add("code.txt", lines(false, 6, 6), "hm").unwrap();
+    t.summary("s");
+    let other = src("someone-else");
+    let r = submit_review_with(
+        &other,
+        &t.db,
+        PR_ID.into(),
+        t.open().head,
+        ReviewVerdict::Approve,
+        true,
+    );
+    assert_eq!(r.await, Err(SubmitError::WrongAccount));
+    let r = submit_review_with(
+        &gh,
+        &t.db,
+        PR_ID.into(),
+        "0".repeat(40),
+        ReviewVerdict::Approve,
+        true,
+    );
+    assert_eq!(r.await, Err(SubmitError::Moved));
+
+    t.push(TEXT, "two");
+    assert_eq!(
+        any(ReviewVerdict::Comment).await,
+        Err(SubmitError::Unplaced)
+    );
+    t.db.write(|c| {
+        c.execute("UPDATE pull_request SET author_login = 'Tom'", [])?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(t.open().own);
+    assert_eq!(any(ReviewVerdict::Approve).await, Err(SubmitError::OwnPr));
+    assert!(gh.sent.lock().unwrap().is_empty());
+    assert_eq!((t.open().drafts.len(), t.open().summary.as_str()), (1, "s"));
+}
+
+#[test]
+fn threads_on_github_come_with_their_place() {
+    let t = setup("rvd-threads");
+    t.db.write(|c| {
+        c.execute_batch(&format!(
+            "INSERT INTO review_thread (id, pr_id, path, line, start_line, on_old_side, start_on_old_side, is_outdated)
+             VALUES ('T1', '{PR_ID}', 'code.txt', 7, 6, 1, 1, 0),
+                    ('T2', '{PR_ID}', 'code.txt', 7, NULL, 0, 0, 1),
+                    ('T3', '{PR_ID}', 'pic.png', NULL, NULL, 0, 0, 0),
+                    ('T4', '{PR_ID}', 'code.txt', 7, NULL, 0, 0, 0);
+             INSERT INTO comment (id, pr_id, thread_id, author_login, body_preview, created_at)
+             VALUES ('C2', '{PR_ID}', 'T1', 'bob', 'second', '2026-12-02T00:00:00Z'),
+                    ('C1', '{PR_ID}', 'T1', 'ann', 'first', '2026-12-01T00:00:00Z'),
+                    ('C3', '{PR_ID}', 'T2', 'ann', 'old news', '2026-12-01T00:00:00Z'),
+                    ('C4', '{PR_ID}', 'T3', 'ann', '{}', '2026-12-01T00:00:00Z');",
+            format!("{}\n\ntoo dark", area_line(&AREA)).replace("**", "")
+        ))?;
+        Ok(())
+    })
+    .unwrap();
+    let th = t.open().threads;
+    // T4 has no comment left to show.
+    assert_eq!(th.len(), 3);
+    assert_eq!(th[0].anchor, lines(true, 6, 7));
+    let bodies: Vec<_> = th[0].notes.iter().map(|n| n.body.as_str()).collect();
+    assert_eq!(bodies, ["first", "second"]);
+    assert_eq!((th[1].anchor, th[1].outdated), (Anchor::File, true));
+    assert_eq!(
+        (th[2].anchor, th[2].notes[0].body.as_str()),
+        (Anchor::Area(AREA), "too dark")
+    );
+}
+
+#[test]
+fn other_text_is_not_an_area() {
+    for s in [
+        "",
+        "Marked area of the best version: 1 × 1 px at 0, 0 (image 2 × 2 px)",
+        "Marked area of the new version: big",
+        "Marked area of the new version: 1 × 1 px at 0 (image 2 × 2 px)",
+        "Marked area of the new version: 9 × 1 px at 0, 0 (image 2 × 2 px)",
+        "Marked area of the new version: 99999999999 × 1 px at 0, 0 (image 2 × 2 px)",
+    ] {
+        assert_eq!(read_area(s), None, "{s}");
+    }
+}

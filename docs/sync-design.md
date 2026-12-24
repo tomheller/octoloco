@@ -1,6 +1,6 @@
 # Octoloco: sync and inbox design (draft v0.1)
 
-Read-only against GitHub. All reads go through `gh` (`gh api graphql`, `gh pr ...`).
+Read-only against GitHub (a submitted review is the one exception, SPEC R5, and not part of the sync). All reads go through `gh` (`gh api graphql`, `gh pr ...`).
 
 ## 1. Sync strategy (50+ repos, 2-3 orgs)
 

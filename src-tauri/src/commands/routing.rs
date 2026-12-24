@@ -13,6 +13,7 @@ use crate::gh::{
     client::{GhClient, RealGhClient},
     error::GhError,
     orgs::OrgsClient,
+    review_write::ReviewMutation,
 };
 use crate::sync::{
     detail::{BatchOutcome, DetailRun, DetailSyncError, sync_details_scoped},
@@ -68,6 +69,12 @@ impl GhClient for AnyGh {
         match self {
             Self::Primary => RealGhClient.rate_limit().await,
             Self::Account(c) => c.rate_limit().await,
+        }
+    }
+    async fn write(&self, op: &ReviewMutation) -> Result<Value, GhError> {
+        match self {
+            Self::Primary => RealGhClient.write(op).await,
+            Self::Account(c) => c.write(op).await,
         }
     }
     async fn my_teams(&self, page: u32) -> Result<Value, GhError> {
@@ -154,6 +161,27 @@ pub async fn client_for_unenabled<S: ClientSource>(
     } else {
         src.for_account(login).await
     }
+}
+
+/// The client for one org, as the account that owns it, and that account's
+/// login. `None` for an org without an account.
+pub async fn client_for_org<S: ClientSource>(
+    src: &S,
+    db: &Db,
+    org_id: i64,
+) -> Result<Option<(S::Client, String)>, GhError> {
+    let owner = db
+        .org_account(org_id)
+        .map_err(|_| GhError::Parse("the account of this org could not be read".into()))?;
+    Ok(match owner {
+        Some((_, login, true)) => Some((src.for_account(&login).await?, login)),
+        Some((_, login, false)) => {
+            let active = active_login(src).await;
+            let c = client_for_unenabled(src, active.as_deref(), &login).await?;
+            Some((c, login))
+        }
+        None => None,
+    })
 }
 
 /// Accounts that are not enabled extras, are not the one gh is active as, and

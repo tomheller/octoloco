@@ -137,6 +137,26 @@ export const commands = {
 	setFileViewed: (prId: string, path: string, blob: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_file_viewed", { prId, path, blob }, options),
 	/**  Records the head just reviewed (local only), or restores an earlier mark. */
 	setReviewed: (prId: string, mark: ReviewMark | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_reviewed", { prId, mark }, options),
+	/**
+	 *  The stretches of a file that take comments: its changes, with the lines
+	 *  around them that GitHub shows too.
+	 */
+	commentHunks: (prId: string, oldBlob: string | null, newBlob: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DiffChange[]>("comment_hunks", { prId, oldBlob, newBlob }, options),
+	/**  Keeps a new comment on this machine until the review is submitted. */
+	addReviewDraft: (prId: string, draft: DraftInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ReviewDraft>("add_review_draft", { prId, draft }, options),
+	/**
+	 *  Changes a waiting comment's text; with `on_file` it is about the whole
+	 *  file from now on.
+	 */
+	updateReviewDraft: (prId: string, id: number, body: string, onFile: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("update_review_draft", { prId, id, body, onFile }, options),
+	deleteReviewDraft: (prId: string, id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_review_draft", { prId, id }, options),
+	/**  Keeps the review's summary until it is submitted. */
+	setReviewSummary: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_review_summary", { prId, body }, options),
+	/**
+	 *  Submits the waiting comments and the summary as one review on GitHub, for
+	 *  the commit `head` that is on screen. The only command that writes there.
+	 */
+	submitReview: (prId: string, head: string, verdict: ReviewVerdict, anyway: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("submit_review", { prId, head, verdict, anyway }, options),
 	listSavedFilters: (options?: InvokeOptions) => __TAURI_INVOKE<SavedFilterRow[]>("list_saved_filters", undefined, options),
 	saveSavedFilter: (name: string, queryJson: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("save_saved_filter", { name, queryJson }, options),
 	removeSavedFilter: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_saved_filter", { id }, options),
@@ -227,6 +247,23 @@ export type AccountInfo_Serialize = {
 	orgs: string[],
 	/**  Why the last org lookup as this account failed. */
 	error: OrgsError | null,
+};
+
+/**  What a comment is about. */
+export type Anchor = "File" | ({ Lines: {
+	start: LineSpot,
+	end: LineSpot,
+} }) & { Area?: never } | ({ Area: Area }) & { Lines?: never };
+
+/**  A rectangle on one version of an image, in the image's own pixels. */
+export type Area = {
+	old: boolean,
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+	image_width: number,
+	image_height: number,
 };
 
 /**  Which inbox list to show. */
@@ -339,6 +376,29 @@ export type DispositionError =
 "BadSnapshot" | 
 /**  Reading or writing the local database failed. */
 "Database";
+
+/**  A comment as the view sends it. */
+export type DraftInput = DraftInput_Serialize | DraftInput_Deserialize;
+
+/**  A comment as the view sends it. */
+export type DraftInput_Deserialize = {
+	path: string,
+	/**  The file's two versions in the whole PR. */
+	old_blob?: string | null,
+	new_blob?: string | null,
+	anchor: Anchor,
+	body: string,
+};
+
+/**  A comment as the view sends it. */
+export type DraftInput_Serialize = {
+	path: string,
+	/**  The file's two versions in the whole PR. */
+	old_blob: string | null,
+	new_blob: string | null,
+	anchor: Anchor,
+	body: string,
+};
 
 /**  One timeline event. */
 export type Event = Event_Serialize | Event_Deserialize;
@@ -573,6 +633,12 @@ export type LeftOutCause =
 "TooBig" | 
 /**  It fits the budget but not alongside the better picks. */
 "NoRoom";
+
+/**  A line of the old or the new version, counted from 1. */
+export type LineSpot = {
+	old: boolean,
+	line: number,
+};
 
 /**
  *  Why a local review command failed. Values supplied by the user are never
@@ -984,6 +1050,13 @@ export type ReviewData_Deserialize = {
 	 *  commit says from where.
 	 */
 	merged: boolean,
+	/**  I opened this PR, so GitHub takes only comments from me. */
+	own: boolean,
+	/**  My comments that are not submitted yet, and the summary so far. */
+	drafts: ReviewDraft[],
+	summary: string,
+	/**  The review threads on GitHub, as last synced. */
+	threads: ReviewThread_Deserialize[],
 };
 
 /**  A PR's changes, ready to review. */
@@ -1000,6 +1073,24 @@ export type ReviewData_Serialize = {
 	 *  commit says from where.
 	 */
 	merged: boolean,
+	/**  I opened this PR, so GitHub takes only comments from me. */
+	own: boolean,
+	/**  My comments that are not submitted yet, and the summary so far. */
+	drafts: ReviewDraft[],
+	summary: string,
+	/**  The review threads on GitHub, as last synced. */
+	threads: ReviewThread_Serialize[],
+};
+
+/**  A comment that is not submitted yet. */
+export type ReviewDraft = {
+	id: number,
+	path: string,
+	/**  Where it is in the version shown. */
+	anchor: Anchor,
+	body: string,
+	/**  False when the PR changed and what it was about is gone. */
+	placed: boolean,
 };
 
 /**  Why a review command failed. Codes only: never a path or git's text. */
@@ -1065,6 +1156,34 @@ export type ReviewMark = {
 	head: string,
 	at: string,
 };
+
+/**  A review thread on GitHub. */
+export type ReviewThread = ReviewThread_Serialize | ReviewThread_Deserialize;
+
+/**  A review thread on GitHub. */
+export type ReviewThread_Deserialize = {
+	id: string,
+	path: string,
+	/**  The file for an outdated thread: its lines are gone. */
+	anchor: Anchor,
+	resolved: boolean,
+	outdated: boolean,
+	notes: ThreadNote_Deserialize[],
+};
+
+/**  A review thread on GitHub. */
+export type ReviewThread_Serialize = {
+	id: string,
+	path: string,
+	/**  The file for an outdated thread: its lines are gone. */
+	anchor: Anchor,
+	resolved: boolean,
+	outdated: boolean,
+	notes: ThreadNote_Serialize[],
+};
+
+/**  What a submitted review says. */
+export type ReviewVerdict = "Comment" | "Approve" | "RequestChanges";
 
 /**  One review. */
 export type Review_Deserialize = {
@@ -1299,6 +1418,33 @@ export type StoredSyncError =
 /**  Stored text that is not a known code; its content is never returned. */
 "Unknown";
 
+/**  Why a review was not submitted. */
+export type SubmitError = 
+/**  Nothing arrived on GitHub: no connection, or a rate limit. */
+"NotSent" | "GhMissing" | 
+/**  gh is not signed in as the PR's account, or it has no access. */
+"NotAllowed" | "WrongAccount" | 
+/**  There are commits the user has not seen. */
+"Moved" | 
+/**  A review of mine was started on GitHub and not submitted. */
+"PendingThere" | "OwnPr" | 
+/**  GitHub does not take a comment where one of them is. */
+"BadPlace" | "Refused" | 
+/**  The unsubmitted review could not be removed from GitHub. */
+"LeftPending" | 
+/**  It may or may not have arrived. */
+"Unsure" | 
+/**  Neither a summary nor a comment. */
+"Empty" | 
+/**  A waiting comment's lines are gone. */
+"Unplaced" | 
+/**  Another review is on its way. */
+"Busy" | 
+/**  It arrived, but the waiting comments could not be cleared. */
+"NotCleared" | 
+/**  The changes or the database could not be read. Nothing was sent. */
+"Local";
+
 /**
  *  `sync://done`: the run (discovery, then detail, then the sweep when due)
  *  ended; emitted once per run, after `sync_state` is written.
@@ -1485,6 +1631,25 @@ export type TestNotifyError =
 
 /**  One review thread with its comments, oldest first. */
 export type Thread = Thread_Serialize | Thread_Deserialize;
+
+/**  One comment of a thread on GitHub; `body` is the start of its text. */
+export type ThreadNote = ThreadNote_Serialize | ThreadNote_Deserialize;
+
+/**  One comment of a thread on GitHub; `body` is the start of its text. */
+export type ThreadNote_Deserialize = {
+	author?: string | null,
+	body: string,
+	at: string,
+	url?: string | null,
+};
+
+/**  One comment of a thread on GitHub; `body` is the start of its text. */
+export type ThreadNote_Serialize = {
+	author: string | null,
+	body: string,
+	at: string,
+	url: string | null,
+};
 
 /**  One review thread with its comments, oldest first. */
 export type Thread_Deserialize = {

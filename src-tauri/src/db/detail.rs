@@ -114,6 +114,11 @@ pub struct ThreadRow {
     pub id: String,
     pub path: Option<String>,
     pub line: Option<i64>,
+    /// The line is one of the old version.
+    pub old_side: bool,
+    /// The first line, for a thread on several.
+    pub start_line: Option<i64>,
+    pub start_old_side: bool,
     pub is_resolved: bool,
     pub is_outdated: bool,
     pub comments: Vec<CommentRow>,
@@ -306,7 +311,7 @@ fn check_detail(d: &PrDetail) -> DbResult<()> {
         {
             return Err(bad(pr, "thread.path", "not a file path"));
         }
-        if t.line.is_some_and(|l| l < 1) {
+        if t.line.or(t.start_line).is_some_and(|l| l < 1) {
             return Err(bad(pr, "thread.line", "not a line number"));
         }
         for c in &t.comments {
@@ -427,15 +432,18 @@ fn write_thread(tx: &Transaction, pr: &str, t: &ThreadRow) -> DbResult<()> {
     let last = cs.last();
     tx.execute(
         "INSERT INTO review_thread (id, pr_id, path, line, is_resolved, is_outdated,
-             root_author_login, last_comment_author, last_comment_at, comment_count)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             root_author_login, last_comment_author, last_comment_at, comment_count,
+             on_old_side, start_line, start_on_old_side)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(id) DO UPDATE SET
            pr_id = excluded.pr_id, path = excluded.path, line = excluded.line,
            is_resolved = excluded.is_resolved, is_outdated = excluded.is_outdated,
            root_author_login = excluded.root_author_login,
            last_comment_author = excluded.last_comment_author,
            last_comment_at = excluded.last_comment_at,
-           comment_count = excluded.comment_count",
+           comment_count = excluded.comment_count,
+           on_old_side = excluded.on_old_side, start_line = excluded.start_line,
+           start_on_old_side = excluded.start_on_old_side",
         params![
             t.id,
             pr,
@@ -446,7 +454,10 @@ fn write_thread(tx: &Transaction, pr: &str, t: &ThreadRow) -> DbResult<()> {
             root,
             last.and_then(|c| c.author_login.clone()),
             last.map(|c| c.created_at.clone()),
-            i64::try_from(cs.len()).unwrap_or(i64::MAX)
+            i64::try_from(cs.len()).unwrap_or(i64::MAX),
+            t.old_side,
+            t.start_line,
+            t.start_old_side
         ],
     )?;
     for c in cs {
@@ -657,7 +668,8 @@ pub fn load_detail(conn: &Connection, pr: &str) -> DbResult<Option<PrDetail>> {
     };
     let mut threads = conn
         .prepare(
-            "SELECT id, path, line, is_resolved, is_outdated
+            "SELECT id, path, line, is_resolved, is_outdated,
+                    on_old_side, start_line, start_on_old_side
              FROM review_thread WHERE pr_id = ?1 ORDER BY id",
         )?
         .query_map([pr], |r| {
@@ -667,6 +679,9 @@ pub fn load_detail(conn: &Connection, pr: &str) -> DbResult<Option<PrDetail>> {
                 line: r.get(2)?,
                 is_resolved: r.get(3)?,
                 is_outdated: r.get(4)?,
+                old_side: r.get(5)?,
+                start_line: r.get(6)?,
+                start_old_side: r.get(7)?,
                 comments: Vec::new(),
             })
         })?

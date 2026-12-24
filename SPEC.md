@@ -25,10 +25,11 @@ Write each requirement as one row under its section, in this format. The fence k
 - K7 [approved, must] Every phase ends green on `cargo test`, `cargo clippy`, `pnpm check` and `pnpm test`, with no remote writes added. | gate: scripts/gate.sh
 
 ## R · Hard rules
-- R1 [approved, must] The app never changes GitHub state: only allow-listed read operations run, and mutations or non-GET `gh api` calls are rejected. | gate: src-tauri/src/gh/allowlist.rs
+- R1 [approved, must] The app never changes GitHub state, except to submit a review (R5): only allow-listed read operations run, and any other mutation or non-GET `gh api` call is rejected. | gate: src-tauri/src/gh/allowlist.rs
 - R2 [approved, must] `gh` and `git` are spawned with argument arrays, never through a shell string. | gate: src-tauri/src/gh/runner.rs
 - R3 [approved, must] Tokens and credentials are never logged or read directly; all auth goes through `gh`. | gate: review
 - R4 [approved, must] The UI renders from SQLite only; `gh`/network work happens in background tasks. | gate: review
+- R5 [approved, must] The one thing the app writes to GitHub is a review the user sends from Finish review in the review view. It runs through four fixed GraphQL mutations (create, add a file comment, submit, delete the unfinished one) on their own path, as the account that owns the PR and as no other; the read path still refuses every mutation. A review arrives whole or not at all, and one whose arrival is uncertain is looked up rather than sent twice. | gate: src-tauri/src/gh/review_write_tests.rs | serves: U62
 
 ## D · Data
 - D1 [approved, must] Remote data and local state live in separate tables; a re-sync never alters pr_local_state. | gate: src-tauri/src/db/local_state_tests.rs
@@ -166,6 +167,10 @@ Write each requirement as one row under its section, in this format. The fence k
 - U59 [approved, must] A file can be marked viewed, kept on this machine only; it is unviewed again only when its content changes. | gate: src-tauri/src/commands/review_tests.rs | serves: U58
 - U60 [approved, must] The review view can show only what changed since my last review, the newer of my last submitted GitHub review and the version I marked reviewed here, also after a force push. What a rebase brought in from the base branch is left out; where git cannot tell, the view says so. | gate: src-tauri/src/git/review_tests.rs | serves: U58
 - U61 [approved, must] A changed image is compared side by side, as an onion overlay, with a swipe, or by its differing pixels with a tolerance. | gate: src/lib/review/ReviewView.test.ts | serves: U58
+- U62 [approved, must] In the review view I can comment on a line, on several lines (drag over the line numbers, or shift-click) and on a whole file. Comments wait on this machine, survive closing the view and move along when the PR changes; one whose lines are gone says so and is not sent until I place it on the file or delete it. Only lines GitHub takes comments on offer it. | gate: src-tauri/src/commands/review_draft_tests.rs | serves: G1
+- U63 [approved, must] Finish review sends the waiting comments and a summary as one review: comment, approve or request changes. My own PR can only be commented on. If commits arrived meanwhile it says so before sending. Or I only mark the PR reviewed here, which sends nothing. | gate: src/lib/review/ReviewView.test.ts | serves: U62
+- U64 [approved, must] On an image I can mark an area of the old or the new version and comment on it. GitHub has no such comment, so it is sent as a comment on the file that names the area in words; Octoloco draws the area again when it reads one. | gate: src-tauri/src/commands/review_draft_tests.rs | serves: U61, U62
+- U65 [approved, must] Review threads already on GitHub show in the review view at their lines, read-only, with a link to answer them there. | gate: src/lib/review/ReviewView.test.ts | serves: U62
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs

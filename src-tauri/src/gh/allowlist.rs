@@ -28,6 +28,29 @@ pub fn check(args: &[String]) -> Result<(), GhError> {
     }
 }
 
+/// The arguments every write runs with: the request body comes on stdin.
+pub const WRITE_ARGS: &[&str] = &["api", "graphql", "--input", "-"];
+
+/// The other door (R5): exactly [`WRITE_ARGS`], with a body that holds one of
+/// the review mutations word for word and its variables, and nothing else.
+/// `check` never accepts these arguments.
+pub fn check_write(args: &[String], body: &serde_json::Value) -> Result<(), GhError> {
+    if args != WRITE_ARGS {
+        return deny("not the arguments of a write");
+    }
+    let Some(o) = body.as_object() else {
+        return deny("a write without a body");
+    };
+    let known = o
+        .get("query")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|q| super::review_write::MUTATIONS.contains(&q));
+    if !known || o.len() != 2 || !o.get("variables").is_some_and(|v| v.is_object()) {
+        return deny("not one of the review mutations");
+    }
+    Ok(())
+}
+
 /// Flags that take a value we do not need to inspect.
 const VALUE_FLAGS: &[&str] = &[
     "-H",
@@ -397,6 +420,7 @@ pub(crate) mod tests {
         ("api user --input body.json", false),
         ("api repos/a/b/issues --input=b.json", false),
         ("api user --input", false),
+        ("api graphql --input -", false),
         ("api user --bogus", false),
         ("api user -H", false),
         ("api user other", false),

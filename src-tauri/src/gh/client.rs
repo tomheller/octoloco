@@ -3,6 +3,7 @@
 use super::{
     error::GhError,
     orgs::{self, OrgsClient},
+    review_write::ReviewMutation,
     runner,
 };
 use serde_json::Value;
@@ -24,6 +25,11 @@ pub trait GhClient {
         self.graphql(query, vars).await
     }
     async fn rate_limit(&self) -> Result<Value, GhError>;
+    /// Runs one review mutation (R5), returning the whole response, errors
+    /// included. Only the clients that talk to GitHub can.
+    async fn write(&self, _op: &ReviewMutation) -> Result<Value, GhError> {
+        Err(GhError::Forbidden("this client only reads".into()))
+    }
     /// One page (1-based) of `api user/teams`, `TEAMS_PAGE_SIZE` per page.
     async fn my_teams(&self, page: u32) -> Result<Value, GhError>;
 }
@@ -75,6 +81,14 @@ pub(crate) async fn real_graphql_partial(
     parse(&runner::run_env_graphql_body(&graphql_args(query, vars), parent).await?)
 }
 
+/// One review mutation, with the parent environment explicit.
+pub(crate) async fn real_write(
+    op: &ReviewMutation,
+    parent: HashMap<OsString, OsString>,
+) -> Result<Value, GhError> {
+    parse(&runner::run_write(&op.body(), parent).await?)
+}
+
 pub struct RealGhClient;
 
 /// What `RealGhClient::auth_status` does, with the parent environment
@@ -123,6 +137,9 @@ impl GhClient for RealGhClient {
     }
     async fn rate_limit(&self) -> Result<Value, GhError> {
         real_rate_limit(process_env()).await
+    }
+    async fn write(&self, op: &ReviewMutation) -> Result<Value, GhError> {
+        real_write(op, process_env()).await
     }
     async fn my_teams(&self, page: u32) -> Result<Value, GhError> {
         real_my_teams(page, process_env()).await

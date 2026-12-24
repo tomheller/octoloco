@@ -4,7 +4,7 @@
 --     re-sync can never clobber done/snooze/pin/read state.
 --   * GitHub node_id (global GraphQL id) is the primary key for remote entities.
 --   * Timestamps are ISO-8601 UTC text (sortable, readable).
---   * App is read-only against GitHub: nothing here is ever written back.
+--   * App only reads GitHub, except for a review the user submits (SPEC R5).
 
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;

@@ -130,6 +130,9 @@ fn seed(db: &Db) -> PrDetail {
             id: "PRRT_1".into(),
             path: Some("src/widget.rs".into()),
             line: Some(42),
+            old_side: false,
+            start_line: None,
+            start_old_side: false,
             is_resolved: false,
             is_outdated: true,
             comments: vec![

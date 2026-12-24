@@ -11,6 +11,8 @@
 //! - `calls.log`: appended to on every call.
 //! - `env-vars`: names, one per line; each call overwrites `env.log` with
 //!   their values in that order, `<unset>` for a missing one.
+//! - `stdin`: when present, what arrives on stdin is appended to `stdin.log`,
+//!   one line per call.
 //! - `code`: the exit status to finish with.
 //! - `r_<key>`: the reply to a call whose fourth argument, with every
 //!   non-alphanumeric character turned into `_`, is `<key>`; `p_<key>` is the
@@ -115,6 +117,17 @@ fn main() {
             })
             .collect();
         let _ = std::fs::write(dir.join("env.log"), seen);
+    }
+    if dir.join("stdin").exists() {
+        let mut text = String::new();
+        let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut text);
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("stdin.log"))
+        {
+            let _ = f.write_all(format!("{text}\n").as_bytes());
+        }
     }
     let mut out = std::io::stdout();
     if oneline {

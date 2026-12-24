@@ -7,7 +7,7 @@ Local-first desktop app that gets one developer to **inbox zero on GitHub PRs**.
 GitHub, all data via the `gh` CLI, cached in local SQLite. Tauri 2 runtime, Svelte 5 frontend.
 
 ## Hard rules (never violate)
-1. **Read-only against GitHub.** Never run a `gh` command or GraphQL mutation that changes remote state. Allow-list read operations in one place (`gh/allowlist.rs`) and reject anything else, including `gh api -X POST/PUT/PATCH/DELETE` and any `mutation`.
+1. **Read-only against GitHub** (since SPEC R5: except a review the user submits, on its own path). Never run a `gh` command or GraphQL mutation that changes remote state. Allow-list read operations in one place (`gh/allowlist.rs`) and reject anything else, including `gh api -X POST/PUT/PATCH/DELETE` and any `mutation`.
 2. **No shell strings.** Spawn `gh` and `git` with argument arrays (`tokio::process::Command`), never via `sh -c`.
 3. **Never log tokens** or full `gh` env. Do not read `gh`'s token directly; always go through `gh`.
 4. **Local git safety:** never touch the main clone's working tree; never remove a worktree without explicit user confirmation and a clean-status check.

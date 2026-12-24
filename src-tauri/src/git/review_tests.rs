@@ -206,3 +206,53 @@ fn odd_base_branch_names_are_refused() {
     }
     assert!(local_tips(&f.clone, PR_NUMBER).is_none());
 }
+
+#[test]
+fn comments_fit_around_changes_and_lines_are_found_again() {
+    let ch = |old_start, old_count, new_start, new_count| Change {
+        old_start,
+        old_count,
+        new_start,
+        new_count,
+    };
+    let text = |n: usize| "x\n".repeat(n);
+    let cases = [
+        // In the middle, at the start, at the end, and with nothing around it.
+        (vec![ch(10, 1, 10, 2)], 30, 31, vec![ch(7, 7, 7, 8)]),
+        (vec![ch(0, 0, 0, 1)], 10, 11, vec![ch(0, 3, 0, 4)]),
+        (vec![ch(9, 1, 9, 1)], 10, 10, vec![ch(6, 4, 6, 4)]),
+        (vec![ch(0, 0, 0, 5)], 0, 5, vec![ch(0, 0, 0, 5)]),
+        // Six lines between two changes join them, seven do not.
+        (
+            vec![ch(4, 1, 4, 1), ch(11, 1, 11, 1)],
+            30,
+            30,
+            vec![ch(1, 14, 1, 14)],
+        ),
+        (
+            vec![ch(4, 1, 4, 1), ch(12, 1, 12, 1)],
+            30,
+            30,
+            vec![ch(1, 7, 1, 7), ch(9, 7, 9, 7)],
+        ),
+    ];
+    for (changes, old, new, want) in cases {
+        assert_eq!(comment_hunks(&changes, &text(old), &text(new)), want);
+    }
+    let changes = [ch(2, 0, 2, 3), ch(5, 2, 8, 0)];
+    let moved: Vec<_> = (0..9).map(|l| moved_line(&changes, l)).collect();
+    assert_eq!(
+        moved,
+        [
+            Some(0),
+            Some(1),
+            Some(5),
+            Some(6),
+            Some(7),
+            None,
+            None,
+            Some(8),
+            Some(9)
+        ]
+    );
+}

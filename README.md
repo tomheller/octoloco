@@ -12,8 +12,8 @@ It pulls your open PRs into a local cache and sorts them into one list that
 tells you what needs *you* right now, and why. Work the list down to zero, and
 a PR only comes back when something new happens on it.
 
-Built with Tauri 2, Svelte 5 and Rust. It is **read-only**: Octoloco never
-comments, reviews, merges or changes anything on GitHub.
+Built with Tauri 2, Svelte 5 and Rust. It only
+reads GitHub, with one exception: a review you write and submit yourself.
 
 **[Documentation](https://github.com/tomheller/octoloco/wiki)**: getting started, features and workflows, with screenshots.
 
@@ -38,8 +38,10 @@ comments, reviews, merges or changes anything on GitHub.
   never leave your machine.
 - **A review view.** Read the changes over the whole window, from your local
   clone: unified or side by side, files marked viewed until they change, and
-  only what is new since your last review, even after a force push. Images
-  compare side by side, as an onion overlay, with a swipe or pixel by pixel.
+  only what is new since your last review, even after a force push. Comment on
+  lines, files or a marked area of an image, then approve, comment or request
+  changes in one go. Images compare side by side, as an onion overlay, with a
+  swipe or pixel by pixel.
 - **From inbox to editor in one key.** Open a PR in its own git worktree, next
   to your clone, and launch your editor or terminal there. Your main working
   tree is never touched, and a worktree is only removed after a clean-status
@@ -64,10 +66,11 @@ comments, reviews, merges or changes anything on GitHub.
 - A Rust toolchain and the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/)
   for your platform.
 
-## Read-only
+## What it writes
 
-Octoloco only reads GitHub: only allow-listed read operations run, and
-anything that would write is rejected. It never asks for a token and never
+One thing: a review, when you send it from Finish review. Until then your
+comments stay on your machine. Everything else is allow-listed read operations,
+and anything that would write is rejected. It never asks for a token and never
 writes one to disk or to its logs; all authentication goes through `gh`.
 
 ## Run it

@@ -31,6 +31,7 @@ mod retention_schedule_tests;
 #[cfg(test)]
 mod retention_tests;
 pub mod review;
+pub mod review_draft;
 pub mod routing;
 #[cfg(test)]
 mod routing_tests;

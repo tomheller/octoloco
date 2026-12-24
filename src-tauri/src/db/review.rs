@@ -1,5 +1,6 @@
 //! What the review view remembers (U59, U60): files marked viewed, the head
-//! last marked reviewed, and what the clone fetched last. Local state only.
+//! last marked reviewed, what the clone fetched last, and the comments and
+//! summary not submitted yet (U62). Local state only.
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -158,4 +159,155 @@ pub fn fetched(conn: &Connection, pr_id: &str) -> DbResult<Option<Fetched>> {
             },
         )
         .optional()?)
+}
+
+/// Most characters of one comment or summary; GitHub takes 65536.
+pub const MAX_BODY: usize = 60_000;
+
+/// A comment not submitted yet. `anchor` is the caller's JSON.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftRow {
+    pub id: u32,
+    pub path: String,
+    pub old_blob: Option<String>,
+    pub new_blob: Option<String>,
+    pub anchor: String,
+    pub body: String,
+}
+
+/// A comment to store.
+#[derive(Debug, Clone, Copy)]
+pub struct NewDraft<'a> {
+    pub path: &'a str,
+    pub old_blob: Option<&'a str>,
+    pub new_blob: Option<&'a str>,
+    pub anchor: &'a str,
+    pub body: &'a str,
+}
+
+fn check_comment(body: &str) -> DbResult<()> {
+    if body.trim().is_empty() {
+        return Err(refuse("body", "empty"));
+    }
+    check_body(body)
+}
+
+fn check_body(body: &str) -> DbResult<()> {
+    if body.chars().count() > MAX_BODY {
+        return Err(refuse("body", "too long"));
+    }
+    Ok(())
+}
+
+/// Stores a new comment and returns its id.
+pub fn add_draft(conn: &Connection, pr_id: &str, d: &NewDraft<'_>, now: &str) -> DbResult<u32> {
+    check_pr(pr_id)?;
+    if !plain_path(d.path) {
+        return Err(refuse("path", "not a file path"));
+    }
+    for b in [d.old_blob, d.new_blob].into_iter().flatten() {
+        check_sha("blob", b)?;
+    }
+    check_comment(d.body)?;
+    conn.execute(
+        "INSERT INTO review_draft (pr_id, path, old_blob, new_blob, anchor, body, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+        params![pr_id, d.path, d.old_blob, d.new_blob, d.anchor, d.body, now],
+    )?;
+    u32::try_from(conn.last_insert_rowid()).map_err(|_| refuse("id", "out of range"))
+}
+
+/// Changes a comment's text and, with an `anchor`, where it belongs.
+pub fn update_draft(
+    conn: &Connection,
+    pr_id: &str,
+    id: u32,
+    body: &str,
+    anchor: Option<&str>,
+    now: &str,
+) -> DbResult<()> {
+    check_comment(body)?;
+    let n = conn.execute(
+        "UPDATE review_draft SET body = ?3, anchor = coalesce(?4, anchor), updated_at = ?5
+         WHERE pr_id = ?1 AND id = ?2",
+        params![pr_id, id, body, anchor, now],
+    )?;
+    if n == 1 {
+        Ok(())
+    } else {
+        Err(refuse("id", "no such comment"))
+    }
+}
+
+pub fn delete_draft(conn: &Connection, pr_id: &str, id: u32) -> DbResult<()> {
+    conn.execute(
+        "DELETE FROM review_draft WHERE pr_id = ?1 AND id = ?2",
+        params![pr_id, id],
+    )?;
+    Ok(())
+}
+
+/// The PR's waiting comments, oldest first.
+pub fn drafts(conn: &Connection, pr_id: &str) -> DbResult<Vec<DraftRow>> {
+    Ok(conn
+        .prepare(
+            "SELECT id, path, old_blob, new_blob, anchor, body FROM review_draft
+             WHERE pr_id = ?1 ORDER BY id",
+        )?
+        .query_map([pr_id], |r| {
+            Ok(DraftRow {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                old_blob: r.get(2)?,
+                new_blob: r.get(3)?,
+                anchor: r.get(4)?,
+                body: r.get(5)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?)
+}
+
+pub fn set_summary(conn: &Connection, pr_id: &str, body: &str) -> DbResult<()> {
+    check_pr(pr_id)?;
+    check_body(body)?;
+    conn.execute(
+        "INSERT INTO pr_review (pr_id, draft_body) VALUES (?1, ?2)
+         ON CONFLICT(pr_id) DO UPDATE SET draft_body = excluded.draft_body",
+        params![pr_id, Some(body).filter(|b| !b.is_empty())],
+    )?;
+    Ok(())
+}
+
+pub fn summary(conn: &Connection, pr_id: &str) -> DbResult<String> {
+    Ok(conn
+        .query_row(
+            "SELECT draft_body FROM pr_review WHERE pr_id = ?1",
+            [pr_id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten()
+        .unwrap_or_default())
+}
+
+/// Forgets what a submitted review contained and remembers its head. What was
+/// written while it was on its way stays.
+pub fn submitted(
+    conn: &Connection,
+    pr_id: &str,
+    ids: &[u32],
+    summary_sent: &str,
+    mark: &Reviewed,
+) -> DbResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    for id in ids {
+        delete_draft(&tx, pr_id, *id)?;
+    }
+    tx.execute(
+        "UPDATE pr_review SET draft_body = NULL WHERE pr_id = ?1 AND draft_body = ?2",
+        [pr_id, summary_sent],
+    )?;
+    set_reviewed(&tx, pr_id, Some(mark))?;
+    tx.commit()?;
+    Ok(())
 }

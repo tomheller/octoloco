@@ -44,7 +44,7 @@ pub const DETAIL_FRAGMENT: &str = "fragment PrDetail on PullRequest { \
 id number updatedAt headRefOid \
 reviews(last: 50) { nodes { id state submittedAt \
 author { __typename login } commit { oid } } } \
-reviewThreads(last: 50) { nodes { id path line isResolved isOutdated \
+reviewThreads(last: 50) { nodes { id path line startLine diffSide startDiffSide isResolved isOutdated \
 comments(first: 100) { nodes { id bodyText url createdAt author { __typename login } } } } } \
 comments(last: 50) { nodes { id bodyText url createdAt author { __typename login } } } \
 files(first: 100) { totalCount nodes { path additions deletions changeType } } \
@@ -196,6 +196,11 @@ pub struct Thread {
     pub path: String,
     /// `None` for an outdated thread whose line no longer exists.
     pub line: Option<i64>,
+    /// The line is one of the old version.
+    pub old_side: bool,
+    /// The first line, for a thread on several.
+    pub start_line: Option<i64>,
+    pub start_old_side: bool,
     pub is_resolved: bool,
     pub is_outdated: bool,
     pub comments: Vec<Comment>,
@@ -342,6 +347,9 @@ struct WireThread {
     id: String,
     path: String,
     line: Option<i64>,
+    start_line: Option<i64>,
+    diff_side: Option<String>,
+    start_diff_side: Option<String>,
     is_resolved: bool,
     is_outdated: bool,
     comments: Nodes<WireComment>,
@@ -529,6 +537,9 @@ impl From<WirePr> for PrDetail {
                     id: t.id,
                     path: t.path,
                     line: t.line,
+                    old_side: t.diff_side.as_deref() == Some("LEFT"),
+                    start_line: t.start_line,
+                    start_old_side: t.start_diff_side.as_deref() == Some("LEFT"),
                     is_resolved: t.is_resolved,
                     is_outdated: t.is_outdated,
                     comments: t.comments.nodes.into_iter().map(Comment::from).collect(),

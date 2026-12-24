@@ -160,6 +160,9 @@ impl GhClient for AccountGhClient {
     async fn rate_limit(&self) -> Result<Value, GhError> {
         super::client::real_rate_limit(self.env()).await
     }
+    async fn write(&self, op: &super::review_write::ReviewMutation) -> Result<Value, GhError> {
+        super::client::real_write(op, self.env()).await
+    }
     async fn my_teams(&self, page: u32) -> Result<Value, GhError> {
         super::client::real_my_teams(page, self.env()).await
     }

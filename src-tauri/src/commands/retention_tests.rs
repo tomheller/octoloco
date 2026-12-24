@@ -84,12 +84,19 @@ fn n11_c1_deletes_closed_and_merged_prs_older_than_retention_days() {
             [id],
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO review_draft (pr_id, path, anchor, body, created_at, updated_at)
+             VALUES (?1, 'a', '\"File\"', 'b', 't', 't')",
+            [id],
+        )
+        .unwrap();
     }
 
     let report = run_retention(&mut conn, NOW, 30).unwrap();
 
     assert_eq!(ids(&conn, "pr_review", "pr_id"), vec!["keep-open"]);
     assert_eq!(ids(&conn, "pr_file_viewed", "pr_id"), vec!["keep-open"]);
+    assert_eq!(ids(&conn, "review_draft", "pr_id"), vec!["keep-open"]);
     assert_eq!(report.prs_deleted, 2);
     assert_eq!(report.local_state_deleted, 3);
     assert_eq!(ids(&conn, "pull_request", "node_id"), vec!["keep-open"]);

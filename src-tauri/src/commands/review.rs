@@ -1,6 +1,6 @@
 //! The review view (U58 to U61): a PR's changes read from the local clone,
 //! the files marked viewed and the head last marked reviewed. `git` only
-//! fetches; nothing is ever sent to GitHub.
+//! fetches; what goes to GitHub is a submitted review (`review_draft`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
+use super::review_draft::{self as draft, ReviewDraft, ReviewThread};
 use crate::db::review::{self as store, Fetched, Reviewed};
 use crate::db::{Db, DbError};
 use crate::git::GitError;
@@ -102,6 +103,13 @@ pub struct ReviewData {
     /// The base branch already has every commit of the PR, and no merge
     /// commit says from where.
     pub merged: bool,
+    /// I opened this PR, so GitHub takes only comments from me.
+    pub own: bool,
+    /// My comments that are not submitted yet, and the summary so far.
+    pub drafts: Vec<ReviewDraft>,
+    pub summary: String,
+    /// The review threads on GitHub, as last synced.
+    pub threads: Vec<ReviewThread>,
 }
 
 /// One changed stretch, in lines counted from 0.
@@ -138,14 +146,14 @@ pub enum ReviewImage {
     Lfs,
 }
 
-struct Pr {
-    number: i64,
+pub(super) struct Pr {
+    pub(super) number: i64,
     base: Option<String>,
     head: Option<String>,
-    clone: PathBuf,
+    pub(super) clone: PathBuf,
 }
 
-fn load(db: &Db, pr_id: &str) -> Result<Pr, ReviewError> {
+pub(super) fn load(db: &Db, pr_id: &str) -> Result<Pr, ReviewError> {
     let row = db.read(|c| {
         Ok(c.query_row(
             "SELECT p.number, p.base_ref, p.head_sha, r.local_path
@@ -249,18 +257,29 @@ fn tips(db: &Db, pr_id: &str, pr: &Pr) -> Result<(Tips, bool), ReviewError> {
     }
 }
 
+/// The PR's changes at `tips`: the commit it is compared with, the base
+/// branch as it was before a merge, and the changed files.
+pub(super) fn changes(
+    clone: &std::path::Path,
+    tips: &Tips,
+) -> Result<(String, String, Vec<FileChange>), ReviewError> {
+    let mut base = tips.base.clone();
+    let mut from = git::merge_base(clone, &base, &tips.head).map_err(|_| ReviewError::NoBase)?;
+    if from == tips.head
+        && let Some(before) = git::base_before_merge(clone, &base, &tips.head)
+    {
+        from = git::merge_base(clone, &before, &tips.head)?;
+        base = before;
+    }
+    let files = git::changed_files(clone, &from, &tips.head)?;
+    Ok((from, base, files))
+}
+
 pub fn open_review_with(db: &Db, pr_id: &str) -> Result<ReviewData, ReviewError> {
     let pr = load(db, pr_id)?;
     let (tips, offline) = tips(db, pr_id, &pr)?;
-    let mut base = tips.base;
-    let mut from =
-        git::merge_base(&pr.clone, &base, &tips.head).map_err(|_| ReviewError::NoBase)?;
-    if from == tips.head
-        && let Some(before) = git::base_before_merge(&pr.clone, &base, &tips.head)
-    {
-        from = git::merge_base(&pr.clone, &before, &tips.head)?;
-        base = before;
-    }
+    let (from, base, changed) = changes(&pr.clone, &tips)?;
+    let (own, waiting, summary, threads) = draft::load(db, pr_id, &pr.clone, &changed)?;
     let (viewed, mark, github) = db.read(|c| {
         Ok((
             store::viewed_files(c, pr_id)?.into_iter().collect(),
@@ -286,7 +305,11 @@ pub fn open_review_with(db: &Db, pr_id: &str) -> Result<ReviewData, ReviewError>
         }
     });
     Ok(ReviewData {
-        files: files(git::changed_files(&pr.clone, &from, &tips.head)?, &viewed),
+        files: files(changed, &viewed),
+        own,
+        drafts: waiting,
+        summary,
+        threads,
         merged: from == tips.head,
         head: tips.head,
         since,
@@ -365,7 +388,7 @@ pub fn set_reviewed_with(
     Ok(())
 }
 
-async fn blocking<T: Send + 'static>(
+pub(super) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, ReviewError> + Send + 'static,
 ) -> Result<T, ReviewError> {
     tauri::async_runtime::spawn_blocking(f)

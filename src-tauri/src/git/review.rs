@@ -388,6 +388,50 @@ pub fn text_diff(
     })
 }
 
+/// Lines around a change that GitHub shows, and so takes comments on.
+const CONTEXT: u32 = 3;
+
+/// The parts of a file GitHub takes comments on: its changes with three lines
+/// around each, joined where they meet. In the order of the file.
+pub fn comment_hunks(changes: &[Change], old: &str, new: &str) -> Vec<Change> {
+    let (old_lines, new_lines) = (line_count(old), line_count(new));
+    let mut out: Vec<Change> = Vec::new();
+    for c in changes {
+        let before = CONTEXT.min(c.old_start).min(c.new_start);
+        let (old_start, new_start) = (c.old_start - before, c.new_start - before);
+        let old_end = (c.old_start + c.old_count + CONTEXT).min(old_lines);
+        let new_end = (c.new_start + c.new_count + CONTEXT).min(new_lines);
+        match out.last_mut() {
+            Some(p) if old_start <= p.old_start + p.old_count => {
+                p.old_count = old_end - p.old_start;
+                p.new_count = new_end - p.new_start;
+            }
+            _ => out.push(Change {
+                old_start,
+                old_count: old_end - old_start,
+                new_start,
+                new_count: new_end - new_start,
+            }),
+        }
+    }
+    out
+}
+
+/// Where a line of the old text is in the new one; `None` when it changed.
+pub fn moved_line(changes: &[Change], line: u32) -> Option<u32> {
+    let mut at = line;
+    for c in changes {
+        if line < c.old_start {
+            break;
+        }
+        if line < c.old_start + c.old_count {
+            return None;
+        }
+        at = line - (c.old_start + c.old_count) + c.new_start + c.new_count;
+    }
+    Some(at)
+}
+
 /// The `@@ -a,b +c,d @@` headers of a diff without context.
 fn parse_hunks(diff: &str) -> Vec<Change> {
     let range = |s: &str| -> Option<(u32, u32)> {
