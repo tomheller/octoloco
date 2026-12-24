@@ -13,6 +13,7 @@
   import CiCard from "./CiCard.svelte";
   import Composer from "./Composer.svelte";
   import FinishPanel, { type Choice } from "./FinishPanel.svelte";
+  import FindPanel from "./FindPanel.svelte";
   import ImageDiff from "./ImageDiff.svelte";
   import Note from "./Note.svelte";
   import TextDiff from "./TextDiff.svelte";
@@ -34,7 +35,7 @@
     onsent,
     onclose,
   }: {
-    api: Pick<Api, "openReview" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
+    api: Pick<Api, "openReview" | "findInRepo" | "repoFile" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
     /** The review session this PR is in (U67). */
     session?: SessionState | null;
@@ -467,6 +468,12 @@
     });
   });
 
+  // Looking beyond the diff (U74).
+  let find = $state.raw<{ text: string; word: boolean } | null>(null);
+  function openFind(text = window.getSelection()?.toString().trim() ?? "", word = /^[\p{L}\p{N}_$]+$/u.test(text)) {
+    find = { text: text.includes("\n") ? "" : text, word };
+  }
+
   let body: HTMLElement | undefined = $state();
   let text: TextDiff | undefined = $state();
   function go(f: ReviewFile | null, end = false) {
@@ -531,6 +538,7 @@
 
   function onkey(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented || !data || finishing) return;
+    if (e.target instanceof Element && e.target.closest(".find")) return;
     if (e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && !/^(checkbox|radio|range)$/.test(e.target.type))) return;
     const act: Record<string, () => void> = {
       j: () => stepFile(1),
@@ -542,6 +550,7 @@
       h: () => setPrefs({ hideWhitespace: !prefs.hideWhitespace }),
       x: () => text?.toggleAll(),
       e: nextCi,
+      g: () => openFind(),
       o: () => setPrefs({ order: reading ? "folders" : "reading" }),
       c: () => { if (isImage) drawing = !!whole && !drawing; else text?.pickChange(); },
       f: () => compose("File"),
@@ -560,7 +569,7 @@
     let unlisten: (() => void) | undefined;
     void api.onSyncDone(() => void synced()).then((u) => (alive ? (unlisten = u) : u())).catch(() => {});
     void load();
-    const release = dialog ? openOverlay(dialog, () => (drawing ? (drawing = false) : onclose())) : () => {};
+    const release = dialog ? openOverlay(dialog, () => (drawing ? (drawing = false) : find ? (find = null) : onclose())) : () => {};
     // Tab stays in this window: what is behind it cannot be seen.
     const keepIn = (e: FocusEvent) => {
       if (dialog && e.target instanceof Node && !dialog.contains(e.target)) dialog.focus();
@@ -703,7 +712,7 @@
       {#if scope === "since" && since && !since.exact}<span class="warn" role="status" data-testid="review-inexact">The base branch changed too, so some lines here may come from it.</span>{/if}
       {#if saveFailed}<span class="warn" role="alert">That could not be saved.</span>{/if}
     </div>
-    <div class="panes">
+    <div class="panes" class:finding={!!find}>
       <nav class="tree" aria-label="Changed files">
         <input type="search" placeholder="Filter files" aria-label="Filter files" bind:value={filter} onkeydown={(e) => { if (e.key === "Escape" && filter) { e.preventDefault(); filter = ""; } }} />
         <div class="seg order" role="group" aria-label="Order of files">
@@ -760,6 +769,7 @@
             {#if current && "diff" in current && typeof current.diff === "object"}
               <button type="button" class="btn sm" title="Show or fold the lines that did not change (x)" onclick={() => text?.toggleAll()}>Unchanged lines</button>
             {/if}
+            <button type="button" class="btn sm" data-testid="find-open" title="Find a name or any text in the whole repo (g). Ctrl or Cmd and a click on a name finds it." onclick={() => openFind()}>Find in repo</button>
             {#if whole}<button type="button" class="btn sm" data-testid="comment-file" title="Comment on the whole file (f)" onclick={() => compose("File")}>Comment on file</button>{/if}
             <label class="viewed"><input type="checkbox" checked={file.viewed} data-testid="viewed" onchange={() => void toggleViewed(file, true)} />Viewed</label>
           </div>
@@ -800,12 +810,15 @@
               {#if !t.changes.length}<p class="none">{prefs.hideWhitespace ? "Only whitespace changed." : "No lines changed."}</p>{/if}
               {#key current.key}
                 <TextDiff bind:this={text} path={file.path} oldPath={file.old_path} before={t.old} after={t.new} changes={t.changes} mode={prefs.mode} {fromEnd}
-                  hunks={hunks?.key === hunkKey ? hunks?.list : []} {oldSide} {spots} picked={composingLines} onpick={(l) => compose({ Lines: l })} {below} moves={oldSide ? movesIn(moved, file.path) : []} onjump={goToLine} />
+                  hunks={hunks?.key === hunkKey ? hunks?.list : []} {oldSide} {spots} picked={composingLines} onpick={(l) => compose({ Lines: l })} {below} moves={oldSide ? movesIn(moved, file.path) : []} onjump={goToLine} onname={(w) => openFind(w, true)} />
               {/key}
             {/if}
           {/key}
         {/if}
       </main>
+      {#if find}
+        <FindPanel {api} prId={pr.node_id} ask={find} inPr={(p) => !!data?.files.some((f) => f.path === p)} onshow={(p, line) => goToLine({ path: p, spot: { old: false, line } })} onclose={() => { find = null; dialog?.focus(); }} />
+      {/if}
     </div>
     <footer aria-label="Keys">
       <span><Kbd keys="j k" /> file</span>
@@ -818,6 +831,7 @@
       <span><Kbd keys="h" /> whitespace</span>
       <span><Kbd keys="x" /> unchanged lines</span>
       <span><Kbd keys="o" /> order of files</span>
+      <span><Kbd keys="g" /> find in repo</span>
       {#if ciHere.length}<span><Kbd keys="e" /> failing checks</span>{/if}
       {#if since?.files}<span><Kbd keys="s" /> since my review</span>{/if}
       {#if isImage}<span><Kbd keys="1–4" /> image view</span>{/if}
@@ -856,6 +870,7 @@
   .review :global(.seg button:focus-visible) { outline-offset: -2px; }
   .n { color: var(--muted); font-variant-numeric: tabular-nums; }
   .panes { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(200px, 24vw, 340px) minmax(0, 1fr); }
+  .panes.finding { grid-template-columns: minmax(180px, 220px) minmax(0, 1fr) minmax(340px, 38%); }
   .tree { overflow: auto; border-right: 1px solid var(--border); padding: var(--s-2); }
   .tree input[type="search"] { width: 100%; height: 28px; margin-bottom: var(--s-2); padding: 0 var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: var(--t-body); }
   ul { margin: 0; padding: 0; list-style: none; }

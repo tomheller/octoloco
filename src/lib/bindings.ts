@@ -154,6 +154,10 @@ export const commands = {
 	setReviewSummary: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_review_summary", { prId, body }, options),
 	/**  The blocks the PR only moved (U72). */
 	movedCode: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<MovedBlock[]>("moved_code", { prId }, options),
+	/**  Finds text in the whole repo at the PR's head (U74). */
+	findInRepo: (prId: string, text: string, word: boolean, options?: InvokeOptions) => __TAURI_INVOKE<FindResult>("find_in_repo", { prId, text, word }, options),
+	/**  Any file of the repo at the PR's head (U74). */
+	repoFile: (prId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<RepoFile>("repo_file", { prId, path }, options),
 	/**  What the failing checks of the PR's head say about its lines. */
 	ciNotes: (prId: string, options?: InvokeOptions) => __TAURI_INVOKE<CiNotes_Serialize | null>("ci_notes", { prId }, options),
 	/**
@@ -492,6 +496,24 @@ export type FileDiff = { Text: {
 	new: string,
 	changes: DiffChange[],
 } } | "Binary" | "TooLarge";
+
+/**  A line that has the text searched for (U74). */
+export type FindHit = {
+	path: string,
+	line: number,
+	text: string,
+	/**  The line looks like where the name is defined. */
+	defines: boolean,
+};
+
+/**  What a search over the whole repo at the PR's head found. */
+export type FindResult = {
+	hits: FindHit[],
+	/**  Files whose path has the text. */
+	files: string[],
+	/**  There is more than what is here. */
+	more: boolean,
+};
 
 export type GhStatus = GhStatus_Serialize | GhStatus_Deserialize;
 
@@ -1037,6 +1059,9 @@ export type RepoCommandError = "UnknownRepo" |
 "CloneNetwork" | 
 /**  The disk is full. */
 "CloneDisk" | "Database";
+
+/**  A whole file at the PR's head. */
+export type RepoFile = { Text: string } | "Binary" | "TooLarge";
 
 /**  Why the command failed; never includes a supplied value. */
 export type RepoIgnoreError = "UnknownRepo" | "Database";

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/sv
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReviewData_Serialize } from "../bindings";
 import { mockApi } from "../shell/mockApi";
+import { wordAround } from "./names";
 import ReviewView from "./ReviewView.svelte";
 
 const pr = { node_id: "PR_1", repo_id: 3, repo_full_name: "acme/web", number: 1, title: "Add billing" };
@@ -704,5 +705,36 @@ describe("messages of failing checks (U73)", () => {
     await open(review({ files: [F("a.ts")] }));
     await screen.findByTestId("text-diff");
     expect(screen.queryByTestId("ci-next")).toBeNull();
+  });
+});
+
+describe("looking beyond the diff (U74)", () => {
+  it("finds a name in the repo, opens the file at the line and goes to the changes", async () => {
+    api.found = { hits: [{ path: "far/away.ts", line: 3, text: "function rate()", defines: true }, { path: "b.ts", line: 2, text: "rate()", defines: false }], files: [], more: false };
+    api.repoFileImpl = async (p) => ({ ok: { Text: p === "b.ts" ? "one\ntwo\n" : "a\nb\nfunction rate()\nd\n" } });
+    await open(review({ files: [F("a.ts"), F("b.ts")] }));
+    await press("g");
+    await fireEvent.input(screen.getByLabelText("Find in the whole repo"), { target: { value: "rate" } });
+    await fireEvent.click(screen.getByLabelText("Whole word"));
+    const hits = await screen.findAllByTestId("find-hit");
+    expect(api.findCalls.at(-1)).toEqual(["rate", true]);
+    expect(hits[0].textContent).toContain("Defined here");
+    await fireEvent.click(hits[0]);
+    await waitFor(() => expect(screen.getByTestId("find-file").querySelector('[aria-current="true"]')?.textContent).toBe("3function rate()"));
+    expect(screen.queryByTestId("find-in-diff")).toBeNull();
+    await fireEvent.click(screen.getByTestId("find-back"));
+    await fireEvent.click(screen.getAllByTestId("find-hit")[1]);
+    await fireEvent.click(await screen.findByTestId("find-in-diff"));
+    expect(screen.getByTestId("review-path").textContent).toBe("b.ts");
+    // Escape closes the search first, not the review.
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByTestId("find-panel")).toBeNull();
+    screen.getByTestId("review-view");
+  });
+
+  it("takes the whole name around a place in a line", () => {
+    expect(wordAround("a.rate_of$x(1)", 5)).toBe("rate_of$x");
+    expect(wordAround("naïve = 1", 0)).toBe("naïve");
+    expect(wordAround("a + b", 2)).toBeNull();
   });
 });

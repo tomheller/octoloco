@@ -13,9 +13,11 @@ use specta::Type;
 use tauri::State;
 
 use super::review_draft::{self as draft, ReviewDraft, ReviewThread};
+use crate::db::detail::plain_path;
 use crate::db::review::{self as store, Fetched, Reviewed};
 use crate::db::{Db, DbError};
 use crate::git::GitError;
+use crate::git::find;
 use crate::git::moved;
 use crate::git::reading;
 use crate::git::review::{self as git, FileChange, Image, TextDiff, Tips};
@@ -94,6 +96,34 @@ pub struct MovedBlock {
     pub reindented: bool,
     /// It stayed where it was and was only indented anew.
     pub in_place: bool,
+}
+
+/// A line that has the text searched for (U74).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct FindHit {
+    pub path: String,
+    pub line: u32,
+    pub text: String,
+    /// The line looks like where the name is defined.
+    pub defines: bool,
+}
+
+/// What a search over the whole repo at the PR's head found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct FindResult {
+    pub hits: Vec<FindHit>,
+    /// Files whose path has the text.
+    pub files: Vec<String>,
+    /// There is more than what is here.
+    pub more: bool,
+}
+
+/// A whole file at the PR's head.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub enum RepoFile {
+    Text(String),
+    Binary,
+    TooLarge,
 }
 
 /// A head that was reviewed, and when.
@@ -379,6 +409,52 @@ pub fn review_file_with(
     )
 }
 
+/// Searches the whole repo at the PR's head, as fetched last.
+pub fn find_in_repo_with(
+    db: &Db,
+    pr_id: &str,
+    text: &str,
+    word: bool,
+) -> Result<FindResult, ReviewError> {
+    let text = text.trim();
+    // One letter is in every line; more than a line is in none.
+    if text.chars().count() < 2 || text.len() > 200 || text.contains(char::is_control) {
+        return Err(ReviewError::Invalid);
+    }
+    let pr = load(db, pr_id)?;
+    let tips = git::local_tips(&pr.clone, pr.number).ok_or(ReviewError::Fetch)?;
+    let f = find::find(&pr.clone, &tips.head, text, word)?;
+    Ok(FindResult {
+        hits: f
+            .hits
+            .into_iter()
+            .map(|h| FindHit {
+                path: h.path,
+                line: h.line,
+                text: h.text,
+                defines: h.defines,
+            })
+            .collect(),
+        files: f.files,
+        more: f.more,
+    })
+}
+
+/// Any file at the PR's head, as fetched last.
+pub fn repo_file_with(db: &Db, pr_id: &str, path: &str) -> Result<RepoFile, ReviewError> {
+    if !plain_path(path) {
+        return Err(ReviewError::Invalid);
+    }
+    let pr = load(db, pr_id)?;
+    let tips = git::local_tips(&pr.clone, pr.number).ok_or(ReviewError::Fetch)?;
+    let blob = find::blob_at(&pr.clone, &tips.head, path)?.ok_or(ReviewError::Invalid)?;
+    Ok(match git::text_diff(&pr.clone, None, Some(&blob), false)? {
+        TextDiff::Text { new, .. } => RepoFile::Text(new),
+        TextDiff::Binary => RepoFile::Binary,
+        TextDiff::TooLarge => RepoFile::TooLarge,
+    })
+}
+
 /// The blocks the PR only moved, in the version fetched last.
 pub fn moved_code_with(db: &Db, pr_id: &str) -> Result<Vec<MovedBlock>, ReviewError> {
     let pr = load(db, pr_id)?;
@@ -479,6 +555,31 @@ pub async fn review_file(
         )
     })
     .await
+}
+
+/// Finds text in the whole repo at the PR's head (U74).
+#[tauri::command]
+#[specta::specta]
+pub async fn find_in_repo(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+    text: String,
+    word: bool,
+) -> Result<FindResult, ReviewError> {
+    let db = Arc::clone(&db);
+    blocking(move || find_in_repo_with(&db, &pr_id, &text, word)).await
+}
+
+/// Any file of the repo at the PR's head (U74).
+#[tauri::command]
+#[specta::specta]
+pub async fn repo_file(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+    path: String,
+) -> Result<RepoFile, ReviewError> {
+    let db = Arc::clone(&db);
+    blocking(move || repo_file_with(&db, &pr_id, &path)).await
 }
 
 /// The blocks the PR only moved (U72).

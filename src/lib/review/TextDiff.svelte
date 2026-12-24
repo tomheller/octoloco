@@ -1,11 +1,13 @@
 <script lang="ts">
   // One text file's changes (U58): unified or side by side, coloured, with
   // unchanged parts folded. The parent makes a new one per file.
+  import "./code.css";
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import type { DiffChange, LineSpot } from "../bindings";
   import { foldsWith, hunkOf, rowHas, rowSpot, sameSpot, type Lines } from "./anchor";
   import { buildRows, lines, wordMarks, type Mode, type Row } from "./diff";
   import { escapeHtml, markRange } from "./html";
+  import { nameAt } from "./names";
   import { moveAt, type MoveMark } from "./moves";
 
   let {
@@ -24,6 +26,7 @@
     below,
     moves = [],
     onjump,
+    onname,
   }: {
     path: string;
     oldPath?: string | null;
@@ -47,6 +50,8 @@
     /** Blocks that only moved (U72). */
     moves?: readonly MoveMark[];
     onjump?: (to: NonNullable<MoveMark["to"]>) => void;
+    /** Ctrl or Cmd and a click on a name (U74). */
+    onname?: (name: string) => void;
   } = $props();
 
   /** Rows drawn at first; a huge file draws more on request. */
@@ -201,8 +206,8 @@
 {/snippet}
 
 <svelte:window onpointerup={up} onpointercancel={() => (from = to = null)} />
-<!-- svelte-ignore a11y_no_static_element_interactions : by keyboard, c comments on the current change -->
-<div class="diff {mode}" class:choosing={!!from} bind:this={el} data-testid="text-diff" data-mode={mode} onpointerdown={down} onpointermove={move}>
+<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events : by keyboard, c comments on the current change and g searches -->
+<div class="diff hl {mode}" class:choosing={!!from} bind:this={el} data-testid="text-diff" data-mode={mode} onclick={(e) => { if (!onname || !(e.ctrlKey || e.metaKey)) return; const w = nameAt(e.clientX, e.clientY); if (w) onname(w); }} onpointerdown={down} onpointermove={move}>
   {#each rows.slice(0, cap) as r, i (key(r))}
     {#if r.t === "gap"}
       <button type="button" class="gap" data-testid="diff-gap" onclick={() => { if (open !== "all") open = new Set([...open, r.id]); }}>
@@ -291,11 +296,4 @@
     cursor: pointer;
   }
   .gap:hover { background: var(--hover); color: var(--text); }
-  .line :global(.hljs-comment), .line :global(.hljs-quote), .line :global(.hljs-meta) { color: var(--muted); }
-  .line :global(.hljs-keyword), .line :global(.hljs-selector-tag), .line :global(.hljs-name), .line :global(.hljs-tag .hljs-name) { color: var(--bot-fg); }
-  .line :global(.hljs-string), .line :global(.hljs-regexp), .line :global(.hljs-addition) { color: var(--ok-fg); }
-  .line :global(.hljs-number), .line :global(.hljs-literal), .line :global(.hljs-symbol), .line :global(.hljs-variable) { color: var(--attn-fg); }
-  .line :global(.hljs-title), .line :global(.hljs-section), .line :global(.hljs-attr), .line :global(.hljs-attribute) { color: var(--needs); }
-  .line :global(.hljs-type), .line :global(.hljs-built_in), .line :global(.hljs-selector-class) { color: var(--wait-fg); }
-  .line :global(.hljs-deletion) { color: var(--fail-fg); }
 </style>

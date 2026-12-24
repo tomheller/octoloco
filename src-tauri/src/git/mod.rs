@@ -4,6 +4,7 @@
 pub mod clone;
 pub mod clone_scan;
 pub mod cmd;
+pub mod find;
 pub mod moved;
 pub mod open;
 pub mod open_worktree;

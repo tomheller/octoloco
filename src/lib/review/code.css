@@ -1,0 +1,8 @@
+/* Syntax colours of highlight.js, for any element with the class `hl`. */
+.hl .hljs-comment, .hl .hljs-quote, .hl .hljs-meta { color: var(--muted); }
+.hl .hljs-keyword, .hl .hljs-selector-tag, .hl .hljs-name, .hl .hljs-tag .hljs-name { color: var(--bot-fg); }
+.hl .hljs-string, .hl .hljs-regexp, .hl .hljs-addition { color: var(--ok-fg); }
+.hl .hljs-number, .hl .hljs-literal, .hl .hljs-symbol, .hl .hljs-variable { color: var(--attn-fg); }
+.hl .hljs-title, .hl .hljs-section, .hl .hljs-attr, .hl .hljs-attribute { color: var(--needs); }
+.hl .hljs-type, .hl .hljs-built_in, .hl .hljs-selector-class { color: var(--wait-fg); }
+.hl .hljs-deletion { color: var(--fail-fg); }

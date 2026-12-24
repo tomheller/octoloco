@@ -196,3 +196,23 @@ fn files_and_images_are_read_by_blob() {
         Err(ReviewError::Invalid)
     );
 }
+
+#[test]
+fn searches_and_opens_files_the_pr_does_not_touch() {
+    let t = setup("rvc-find");
+    t.open();
+    let names = sh_git(&t.f.clone, &["ls-tree", "-r", "--name-only", "HEAD"]);
+    let other = names.lines().next().unwrap();
+    let got = find_in_repo_with(&t.db, PR_ID, other, false).unwrap();
+    assert!(got.files.iter().any(|f| f == other));
+    assert!(matches!(
+        repo_file_with(&t.db, PR_ID, other),
+        Ok(RepoFile::Text(_))
+    ));
+    for bad in ["", "x", "a\nb"] {
+        let r = find_in_repo_with(&t.db, PR_ID, bad, false);
+        assert_eq!(r, Err(ReviewError::Invalid));
+    }
+    let r = repo_file_with(&t.db, PR_ID, "no/such.txt");
+    assert_eq!(r, Err(ReviewError::Invalid));
+}
