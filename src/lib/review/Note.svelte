@@ -1,8 +1,9 @@
 <script lang="ts">
   // One comment in the review view: mine, waiting to be submitted (U62), or a
-  // thread that is on GitHub already, read-only (U65).
-  import type { ReviewDraft, ReviewThread_Serialize } from "../bindings";
+  // thread that is on GitHub already, to answer or resolve (U65, U68).
+  import type { ReviewDraft_Serialize, ReviewThread_Serialize } from "../bindings";
   import { fullTime, timeAgo } from "../inbox/detail/timeline";
+  import type { Snippet } from "svelte";
   import { openExternal, type OpenUrl } from "../opener";
   import Icon from "../shell/Icon.svelte";
   import Avatar from "../ui/Avatar.svelte";
@@ -22,9 +23,14 @@
     onedit,
     ondelete,
     onfile,
+    onprivate,
+    onreply,
+    onresolve,
+    problem = null,
+    children,
     open = openExternal,
   }: {
-    draft?: ReviewDraft | null;
+    draft?: ReviewDraft_Serialize | null;
     thread?: ReviewThread_Serialize | null;
     /** The number of its area on the image. */
     n?: number | null;
@@ -37,34 +43,50 @@
     ondelete?: () => void;
     /** Puts a comment whose lines are gone on the file. */
     onfile?: () => void;
+    /** Makes it a private note, or a comment again (U70). */
+    onprivate?: (on: boolean) => void;
+    onreply?: () => void;
+    onresolve?: (on: boolean) => Promise<void>;
+    /** Why the thread could not be resolved. */
+    problem?: string | null;
+    /** What waits under a thread: my answers to it. */
+    children?: Snippet;
     open?: OpenUrl;
   } = $props();
 
   // The sync keeps the start of a comment only (db/detail.rs).
   const PREVIEW = 280;
   const long = (b: string) => [...b].length >= PREVIEW - 80;
+  let busy = $state(false);
+  async function resolve(on: boolean) {
+    if (busy) return;
+    busy = true;
+    await onresolve?.(on);
+    busy = false;
+  }
   const url = $derived(thread?.notes[0]?.url ?? null);
 </script>
 
-{#snippet place(anchor: ReviewDraft["anchor"])}
+{#snippet place(anchor: ReviewDraft_Serialize["anchor"])}
   {#if n !== null}<span class="pin" aria-hidden="true">{n}</span>{/if}
   <strong>{placeName(anchor)}</strong>
 {/snippet}
 
 {#if draft && editing}
   <Composer
-    place={placeName(draft.anchor)}
+    place={draft.reply_to ? "Your reply" : placeName(draft.anchor)}
     text={draft.body}
     target={linesOf(draft.anchor) ? target : undefined}
     onsave={async (b) => (await onedit?.(b)) ?? false}
     oncancel={() => onediting?.(false)}
   />
 {:else if draft}
-  <article class="note mine" data-testid="draft" data-id={draft.id} data-placed={draft.placed}>
+  <article class="note mine" data-testid="draft" data-id={draft.id} data-placed={draft.placed} data-private={draft.private}>
     <div class="note-head">
-      {@render place(draft.anchor)}
-      <span class="chip wait"><Icon name="pend" size={11} />Not sent yet</span>
+      {#if draft.reply_to}<strong>Your reply</strong>{:else}{@render place(draft.anchor)}{/if}
+      {#if draft.private}<span class="chip done" title="Stays on this machine">Private note</span>{:else}<span class="chip wait"><Icon name="pend" size={11} />Not sent yet</span>{/if}
       <span class="acts">
+        {#if !draft.reply_to}<button type="button" class="act" data-testid="toggle-private" title={draft.private ? "It will be sent with your review" : "Keeps it on this machine, never sent"} onclick={() => onprivate?.(!draft.private)}>{draft.private ? "Make it a comment" : "Keep private"}</button>{/if}
         <button type="button" class="act" onclick={() => onediting?.(true)}>Edit</button>
         <button type="button" class="act" onclick={() => ondelete?.()}>Delete</button>
       </span>
@@ -76,7 +98,7 @@
     {#if !draft.placed}
       <div class="gone" role="status">
         <Icon name="warn" size={14} />
-        <span>{areaOf(draft.anchor) ? "This image" : "What this is about"} changed since you wrote it.</span>
+        <span>{draft.reply_to ? "The thread this answers is gone from GitHub." : `${areaOf(draft.anchor) ? "This image" : "What this is about"} changed since you wrote it.`}</span>
         <button type="button" class="btn sm" data-testid="draft-on-file" onclick={() => onfile?.()}>Put it on the whole file</button>
       </div>
     {/if}
@@ -88,7 +110,9 @@
       {@render place(thread.anchor)}
       {#if thread.resolved}<span class="chip done"><Icon name="check" size={11} />Resolved</span>{:else if thread.outdated}<span class="chip done">Outdated</span>{/if}
       <span class="acts">
-        {#if url}<button type="button" class="act" title={url} onclick={(e) => { e.preventDefault(); void open(url); }}>Answer on GitHub<Icon name="open" size={12} /></button>{/if}
+        {#if onreply}<button type="button" class="act" data-testid="thread-reply" onclick={(e) => { e.preventDefault(); onreply(); }}>Reply</button>{/if}
+        {#if onresolve}<button type="button" class="act" data-testid="thread-resolve" disabled={busy} title="On GitHub, at once" onclick={(e) => { e.preventDefault(); void resolve(!thread.resolved); }}>{thread.resolved ? "Reopen" : "Resolve"}</button>{/if}
+        {#if url}<button type="button" class="act" title={url} aria-label="Open on GitHub" onclick={(e) => { e.preventDefault(); void open(url); }}><Icon name="open" size={12} /></button>{/if}
       </span>
     </summary>
     {#each thread.notes as c, i (i)}
@@ -101,6 +125,8 @@
         </div>
       </div>
     {/each}
+    {@render children?.()}
+    {#if problem}<div class="gone" role="alert"><Icon name="warn" size={14} /><span>{problem}</span></div>{/if}
   </details>
 {/if}
 

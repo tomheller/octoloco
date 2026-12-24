@@ -63,7 +63,7 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
-    actionsApi?: Pick<Api, "markDone" | "snooze" | "unsnooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos">>;
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "unsnooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos" | "sendReply" | "resolveThread" | "refresh">>;
     refreshInbox?: () => Promise<void>;
     now?: number;
     /** Opens a URL in the default browser (the opener; tests pass a double). */
@@ -93,6 +93,11 @@
   let checklistSaving = $state(false);
 
   const prId = $derived(row?.node_id ?? null);
+  /** Answering threads on GitHub (U68), where the host can. */
+  const talk = $derived.by(() => {
+    const { sendReply, resolveThread, refresh } = actionsApi;
+    return sendReply && resolveThread && refresh ? { sendReply, resolveThread, refresh } : null;
+  });
   // A new PR starts on its Overview tab.
   $effect(() => {
     void prId;
@@ -399,7 +404,7 @@
             <ActivityTimeline events={detail.events} reviews={detail.reviews} newEvents={row.new_events_since_viewed} />
           </div>
           <div role="tabpanel" id="panel-threads" aria-labelledby="tab-threads" hidden={tab !== "threads"}>
-            <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} />
+            <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} prId={row.node_id} {talk} />
           </div>
           <div role="tabpanel" id="panel-checks" aria-labelledby="tab-checks" hidden={tab !== "checks"}>
             <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />

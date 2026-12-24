@@ -271,6 +271,9 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     listRepos: () => api.listRepos(),
     planReviewSession: (minutes: number, order: SessionOrder) => api.planReviewSession(minutes, order),
     recordReviewSession: (id: string, results: SessionPrResult[]) => api.recordReviewSession(id, results),
+    sendReply: (prId: string, threadId: string, body: string) => api.sendReply(prId, threadId, body),
+    resolveThread: (prId: string, threadId: string, on: boolean) => api.resolveThread(prId, threadId, on),
+    refresh: () => api.refresh(),
   };
   async function undoLast() {
     const t = lastUndo;

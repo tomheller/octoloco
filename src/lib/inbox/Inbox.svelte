@@ -178,7 +178,7 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
-    actionsApi?: Pick<Api, "markDone" | "snooze" | "unsnooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos" | "planReviewSession" | "recordReviewSession">>;
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "unsnooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos" | "planReviewSession" | "recordReviewSession" | "sendReply" | "resolveThread" | "refresh">>;
     refreshInbox?: () => Promise<void>;
   } = $props();
 

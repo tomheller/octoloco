@@ -143,7 +143,7 @@ export const commands = {
 	 */
 	commentHunks: (prId: string, oldBlob: string | null, newBlob: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DiffChange[]>("comment_hunks", { prId, oldBlob, newBlob }, options),
 	/**  Keeps a new comment on this machine until the review is submitted. */
-	addReviewDraft: (prId: string, draft: DraftInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ReviewDraft>("add_review_draft", { prId, draft }, options),
+	addReviewDraft: (prId: string, draft: DraftInput_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ReviewDraft_Serialize>("add_review_draft", { prId, draft }, options),
 	/**
 	 *  Changes a waiting comment's text; with `on_file` it is about the whole
 	 *  file from now on.
@@ -154,9 +154,15 @@ export const commands = {
 	setReviewSummary: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_review_summary", { prId, body }, options),
 	/**
 	 *  Submits the waiting comments and the summary as one review on GitHub, for
-	 *  the commit `head` that is on screen. The only command that writes there.
+	 *  the commit `head` that is on screen.
 	 */
 	submitReview: (prId: string, head: string, verdict: ReviewVerdict, anyway: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("submit_review", { prId, head, verdict, anyway }, options),
+	/**  Makes a waiting comment a private note, or a note a comment (U70). */
+	setDraftPrivate: (prId: string, id: number, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_draft_private", { prId, id, on }, options),
+	/**  Answers a review thread on GitHub at once. */
+	sendReply: (prId: string, threadId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("send_reply", { prId, threadId, body }, options),
+	/**  Resolves a review thread on GitHub, or reopens it. */
+	resolveThread: (prId: string, threadId: string, resolved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("resolve_thread", { prId, threadId, resolved }, options),
 	listSavedFilters: (options?: InvokeOptions) => __TAURI_INVOKE<SavedFilterRow[]>("list_saved_filters", undefined, options),
 	saveSavedFilter: (name: string, queryJson: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("save_saved_filter", { name, queryJson }, options),
 	removeSavedFilter: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_saved_filter", { id }, options),
@@ -388,6 +394,9 @@ export type DraftInput_Deserialize = {
 	new_blob?: string | null,
 	anchor: Anchor,
 	body: string,
+	/**  The thread it answers; `anchor` is then the file. */
+	reply_to?: string | null,
+	private: boolean,
 };
 
 /**  A comment as the view sends it. */
@@ -398,6 +407,9 @@ export type DraftInput_Serialize = {
 	new_blob: string | null,
 	anchor: Anchor,
 	body: string,
+	/**  The thread it answers; `anchor` is then the file. */
+	reply_to: string | null,
+	private: boolean,
 };
 
 /**  One timeline event. */
@@ -1053,7 +1065,7 @@ export type ReviewData_Deserialize = {
 	/**  I opened this PR, so GitHub takes only comments from me. */
 	own: boolean,
 	/**  My comments that are not submitted yet, and the summary so far. */
-	drafts: ReviewDraft[],
+	drafts: ReviewDraft_Deserialize[],
 	summary: string,
 	/**  The review threads on GitHub, as last synced. */
 	threads: ReviewThread_Deserialize[],
@@ -1076,14 +1088,17 @@ export type ReviewData_Serialize = {
 	/**  I opened this PR, so GitHub takes only comments from me. */
 	own: boolean,
 	/**  My comments that are not submitted yet, and the summary so far. */
-	drafts: ReviewDraft[],
+	drafts: ReviewDraft_Serialize[],
 	summary: string,
 	/**  The review threads on GitHub, as last synced. */
 	threads: ReviewThread_Serialize[],
 };
 
 /**  A comment that is not submitted yet. */
-export type ReviewDraft = {
+export type ReviewDraft = ReviewDraft_Serialize | ReviewDraft_Deserialize;
+
+/**  A comment that is not submitted yet. */
+export type ReviewDraft_Deserialize = {
 	id: number,
 	path: string,
 	/**  Where it is in the version shown. */
@@ -1091,6 +1106,25 @@ export type ReviewDraft = {
 	body: string,
 	/**  False when the PR changed and what it was about is gone. */
 	placed: boolean,
+	/**  The thread on GitHub it answers (U68). */
+	reply_to?: string | null,
+	/**  A note for me, never sent (U70). */
+	private: boolean,
+};
+
+/**  A comment that is not submitted yet. */
+export type ReviewDraft_Serialize = {
+	id: number,
+	path: string,
+	/**  Where it is in the version shown. */
+	anchor: Anchor,
+	body: string,
+	/**  False when the PR changed and what it was about is gone. */
+	placed: boolean,
+	/**  The thread on GitHub it answers (U68). */
+	reply_to: string | null,
+	/**  A note for me, never sent (U70). */
+	private: boolean,
 };
 
 /**  Why a review command failed. Codes only: never a path or git's text. */

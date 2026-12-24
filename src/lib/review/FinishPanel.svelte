@@ -1,7 +1,7 @@
 <script lang="ts">
   // Finish review (U63): what goes to GitHub, in one look, and the one button
   // that sends it. Or only a mark on this machine.
-  import type { ReviewDraft, ReviewVerdict, SubmitError } from "../bindings";
+  import type { ReviewDraft_Serialize, ReviewVerdict, SubmitError } from "../bindings";
   import Icon from "../shell/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
   import { gist } from "./suggest";
@@ -29,14 +29,14 @@
     /** The repo and number the review goes to. */
     account: string;
     own: boolean;
-    drafts: readonly ReviewDraft[];
+    drafts: readonly ReviewDraft_Serialize[];
     summary: string;
     choice: Choice;
     sending: boolean;
     error: SubmitError | "Unknown" | null;
     onsummary: () => void;
-    onshow: (d: ReviewDraft) => void;
-    ondelete: (d: ReviewDraft) => void;
+    onshow: (d: ReviewDraft_Serialize) => void;
+    ondelete: (d: ReviewDraft_Serialize) => void;
     onsubmit: (anyway: boolean) => void;
     onreload: () => void;
     onclose: () => void;
@@ -103,7 +103,7 @@
               <li>
                 <button type="button" class="show" onclick={() => onshow(d)}>
                   {#if !d.placed}<span class="lost" title="It has lost its place"><Icon name="warn" size={13} /></span>{/if}
-                  <span class="where">{d.path.split("/").pop()} · {placeName(d.anchor)}</span>
+                  <span class="where">{d.path.split("/").pop()} · {d.reply_to ? "Your reply" : placeName(d.anchor)}</span>
                   <span class="text">{gist(d.body)}</span>
                 </button>
                 <button type="button" class="del" aria-label="Delete comment: {gist(d.body).slice(0, 40)}" title="Delete" onclick={() => ondelete(d)}><Icon name="trash" size={14} /></button>

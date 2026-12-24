@@ -1,8 +1,8 @@
 # Octoloco — Design
 
 Local-first desktop app (Tauri + Svelte) that gets one developer to inbox zero on GitHub pull requests.
-Calm, fast, keyboard-driven. **Read-only against GitHub, with one exception**: a review you submit
-yourself (Finish review). Everything else is *open in browser* or a local git action (worktree, open in
+Calm, fast, keyboard-driven. **Read-only against GitHub, except on your click**: a review you submit
+(Finish review), an answer to a review thread, and resolving or reopening one. Everything else is *open in browser* or a local git action (worktree, open in
 editor/terminal). All triage state (done, snooze, pin, last-seen)
 lives in the local SQLite cache — see `docs/schema.sql` and `docs/sync-design.md`.
 
@@ -109,6 +109,8 @@ and time on those from GitHub, resolved ones folded. A line comment sits under i
 file's name, an image comment under the image with the number of its area. Drag over the line numbers, or shift-click,
 for several lines; a `+` shows on the numbers that take a comment. *Mark an area* on an image draws a numbered box.
 *Suggest a change* (Ctrl G) puts the lines in the comment to edit; a suggestion reads as a small diff, old lines over new.
+A thread from GitHub has *Reply* and *Resolve*; the answer waits under it (*Add to review*) or goes out (*Send now*).
+*Keep private* makes a comment a note that is never sent. *Saved replies* (Ctrl .) puts in a text used before.
 Typed text is never thrown away: leaving a comment open keeps it as a waiting one.
 
 **Finish review** (`r`) is a popover under its button and the only place that sends: Comment / Approve / Request

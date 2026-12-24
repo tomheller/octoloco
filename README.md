@@ -13,7 +13,7 @@ tells you what needs *you* right now, and why. Work the list down to zero, and
 a PR only comes back when something new happens on it.
 
 Built with Tauri 2, Svelte 5 and Rust. It only
-reads GitHub, with one exception: a review you write and submit yourself.
+reads GitHub, except when you submit a review, or answer or resolve a review thread, yourself.
 
 **[Documentation](https://github.com/tomheller/octoloco/wiki)**: getting started, features and workflows, with screenshots.
 

@@ -43,7 +43,7 @@ impl GhClient for Fake {
         unreachable!()
     }
     async fn graphql(&self, q: &str, _: &[(&str, &str)]) -> Result<Value, GhError> {
-        assert_eq!(q, LOOK);
+        assert!(q == LOOK || q == LOOK_THREAD);
         self.next()
     }
     async fn rate_limit(&self) -> Result<Value, GhError> {
@@ -112,6 +112,7 @@ fn review(threads: Vec<OutThread>) -> OutReview {
         event: Event::RequestChanges,
         body: "Please look".into(),
         threads,
+        replies: vec![],
         anyway: false,
     }
 }
@@ -315,11 +316,11 @@ async fn an_unknown_outcome_is_looked_up_and_never_sent_again() {
 }
 
 #[test]
-fn only_the_four_mutations_pass_and_only_through_their_own_door() {
+fn only_the_seven_mutations_pass_and_only_through_their_own_door() {
     let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let good = args(WRITE_ARGS);
     assert!(check(&good).is_err(), "the read path takes no body");
-    assert_eq!(MUTATIONS.len(), 4);
+    assert_eq!(MUTATIONS.len(), 7);
     for q in MUTATIONS {
         assert_eq!(
             check_write(&good, &json!({"query": q, "variables": {}})),
@@ -405,4 +406,144 @@ async fn the_words_go_through_stdin_to_github_com_only() {
         serde_json::from_str(&std::fs::read_to_string(dir.join("stdin.log")).unwrap()).unwrap();
     assert_eq!(body["variables"]["input"]["body"], "Please look");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn talk(resolved: bool, mine: &[&str], pending: bool) -> Answer {
+    let nodes: Vec<Value> = mine
+        .iter()
+        .map(|id| json!({"id": id, "viewerDidAuthor": true}))
+        .chain([json!({"id": "THEIRS", "viewerDidAuthor": false})])
+        .collect();
+    let waiting: Vec<Value> = pending
+        .then(|| json!({"viewerDidAuthor": true}))
+        .into_iter()
+        .collect();
+    Ok(json!({"data": {"viewer": {"login": "Tom"}, "node": {
+        "isResolved": resolved, "comments": {"nodes": nodes},
+        "pullRequest": {"id": "PR_1", "reviews": {"nodes": waiting}}}}}))
+}
+fn replied_ok() -> Answer {
+    Ok(json!({"data": {"addPullRequestReviewThreadReply": {"comment": {"id": "C"}}}}))
+}
+fn answer() -> OutReply {
+    OutReply {
+        thread_id: "T1".into(),
+        body: "Done".into(),
+    }
+}
+
+#[tokio::test]
+async fn answers_are_part_of_the_review_or_nothing_is() {
+    let r = OutReview {
+        replies: vec![answer()],
+        ..review(vec![])
+    };
+    let f = Fake::new(vec![seen(&[]), created(0), replied_ok(), done()]);
+    assert_eq!(send(&f, "tom", &r).await, Ok(()));
+    assert_eq!(f.names(), ["CreateReview", "Reply", "SubmitReview"]);
+    assert!(f.input(0).get("event").is_none());
+    assert_eq!(
+        f.input(1),
+        json!({"pullRequestReviewId": "NEW", "pullRequestReviewThreadId": "T1", "body": "Done"})
+    );
+    for (bad, want) in [
+        (refused("nope"), SendError::Refused),
+        (broken(), SendError::NotSent),
+        (done(), SendError::Refused),
+    ] {
+        let f = Fake::new(vec![seen(&[]), created(0), bad, done()]);
+        assert_eq!(send(&f, "tom", &r).await, Err(want));
+        assert_eq!(f.names(), ["CreateReview", "Reply", "DeleteReview"]);
+    }
+}
+
+#[tokio::test]
+async fn an_answer_alone_is_sent_once_at_most() {
+    let cases: Vec<(Vec<Answer>, Result<(), SendError>, usize)> = vec![
+        (vec![talk(false, &[], false), replied_ok()], Ok(()), 1),
+        // It would vanish into the review started on GitHub.
+        (
+            vec![talk(false, &[], true)],
+            Err(SendError::PendingThere),
+            0,
+        ),
+        (vec![broken()], Err(SendError::NotSent), 0),
+        (
+            vec![
+                talk(false, &["A"], false),
+                broken(),
+                talk(false, &["A", "B"], false),
+            ],
+            Ok(()),
+            1,
+        ),
+        (
+            vec![
+                talk(false, &["A"], false),
+                broken(),
+                talk(false, &["A"], false),
+            ],
+            Err(SendError::NotSent),
+            1,
+        ),
+        (
+            vec![talk(false, &[], false), broken(), broken()],
+            Err(SendError::Unsure),
+            1,
+        ),
+    ];
+    for (i, (answers, want, sent)) in cases.into_iter().enumerate() {
+        let f = Fake::new(answers);
+        assert_eq!(reply(&f, "tom", "PR_1", &answer()).await, want, "case {i}");
+        assert_eq!(f.names().len(), sent, "case {i}");
+    }
+    let f = Fake::new(vec![talk(false, &[], false)]);
+    let r = reply(&f, "someone-else", "PR_1", &answer()).await;
+    assert_eq!(r, Err(SendError::WrongAccount));
+    let f = Fake::new(vec![talk(false, &[], false)]);
+    let r = reply(&f, "tom", "PR_2", &answer()).await;
+    assert_eq!(r, Err(SendError::Refused));
+}
+
+#[tokio::test]
+async fn a_thread_is_resolved_and_reopened() {
+    let said = |field: &str, on: bool| Ok(json!({"data": {field: {"thread": {"isResolved": on}}}}));
+    type Turn = (Vec<Answer>, bool, Result<(), SendError>, Vec<&'static str>);
+    let cases: Vec<Turn> = vec![
+        (
+            vec![talk(false, &[], false), said("resolveReviewThread", true)],
+            true,
+            Ok(()),
+            vec!["Resolve"],
+        ),
+        (
+            vec![talk(true, &[], false), said("unresolveReviewThread", false)],
+            false,
+            Ok(()),
+            vec!["Reopen"],
+        ),
+        // It is so already.
+        (vec![talk(true, &[], false)], true, Ok(()), vec![]),
+        (
+            vec![talk(false, &[], false), broken(), talk(true, &[], false)],
+            true,
+            Ok(()),
+            vec!["Resolve"],
+        ),
+        (
+            vec![
+                talk(false, &[], false),
+                Ok(json!({"errors": [{"type": "FORBIDDEN"}]})),
+            ],
+            true,
+            Err(SendError::NotAllowed),
+            vec!["Resolve"],
+        ),
+    ];
+    for (i, (answers, on, want, names)) in cases.into_iter().enumerate() {
+        let f = Fake::new(answers);
+        let got = set_resolved(&f, "tom", "PR_1", "T1", on).await;
+        assert_eq!(got, want, "case {i}");
+        assert_eq!(f.names(), names, "case {i}");
+    }
 }

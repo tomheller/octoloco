@@ -173,6 +173,10 @@ pub struct DraftRow {
     pub new_blob: Option<String>,
     pub anchor: String,
     pub body: String,
+    /// The thread on GitHub it answers.
+    pub thread_id: Option<String>,
+    /// A note for me, never sent.
+    pub private: bool,
 }
 
 /// A comment to store.
@@ -183,9 +187,11 @@ pub struct NewDraft<'a> {
     pub new_blob: Option<&'a str>,
     pub anchor: &'a str,
     pub body: &'a str,
+    pub thread_id: Option<&'a str>,
+    pub private: bool,
 }
 
-fn check_comment(body: &str) -> DbResult<()> {
+pub fn check_comment(body: &str) -> DbResult<()> {
     if body.trim().is_empty() {
         return Err(refuse("body", "empty"));
     }
@@ -210,14 +216,56 @@ pub fn add_draft(conn: &Connection, pr_id: &str, d: &NewDraft<'_>, now: &str) ->
     }
     check_comment(d.body)?;
     conn.execute(
-        "INSERT INTO review_draft (pr_id, path, old_blob, new_blob, anchor, body, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-        params![pr_id, d.path, d.old_blob, d.new_blob, d.anchor, d.body, now],
+        "INSERT INTO review_draft (pr_id, path, old_blob, new_blob, anchor, body, thread_id, is_private, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+        params![
+            pr_id,
+            d.path,
+            d.old_blob,
+            d.new_blob,
+            d.anchor,
+            d.body,
+            d.thread_id,
+            d.private,
+            now
+        ],
     )?;
     u32::try_from(conn.last_insert_rowid()).map_err(|_| refuse("id", "out of range"))
 }
 
-/// Changes a comment's text and, with an `anchor`, where it belongs.
+/// Makes a waiting comment a private note, or a note a comment.
+pub fn set_draft_private(conn: &Connection, pr_id: &str, id: u32, on: bool) -> DbResult<()> {
+    let n = conn.execute(
+        "UPDATE review_draft SET is_private = ?3 WHERE pr_id = ?1 AND id = ?2",
+        params![pr_id, id, on],
+    )?;
+    if n == 1 {
+        Ok(())
+    } else {
+        Err(refuse("id", "no such comment"))
+    }
+}
+
+/// Whether `thread_id` is a stored thread of this PR.
+pub fn has_thread(conn: &Connection, pr_id: &str, thread_id: &str) -> DbResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM review_thread WHERE id = ?2 AND pr_id = ?1)",
+        [pr_id, thread_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Notes what GitHub just confirmed; the next sync reads it again.
+pub fn set_thread_resolved(conn: &Connection, thread_id: &str, on: bool) -> DbResult<()> {
+    conn.execute(
+        "UPDATE review_thread SET is_resolved = ?2 WHERE id = ?1",
+        params![thread_id, on],
+    )?;
+    Ok(())
+}
+
+/// Changes a comment's text and, with an `anchor`, where it belongs; it then
+/// no longer answers a thread.
 pub fn update_draft(
     conn: &Connection,
     pr_id: &str,
@@ -228,7 +276,8 @@ pub fn update_draft(
 ) -> DbResult<()> {
     check_comment(body)?;
     let n = conn.execute(
-        "UPDATE review_draft SET body = ?3, anchor = coalesce(?4, anchor), updated_at = ?5
+        "UPDATE review_draft SET body = ?3, anchor = coalesce(?4, anchor), updated_at = ?5,
+             thread_id = CASE WHEN ?4 IS NULL THEN thread_id END
          WHERE pr_id = ?1 AND id = ?2",
         params![pr_id, id, body, anchor, now],
     )?;
@@ -251,7 +300,7 @@ pub fn delete_draft(conn: &Connection, pr_id: &str, id: u32) -> DbResult<()> {
 pub fn drafts(conn: &Connection, pr_id: &str) -> DbResult<Vec<DraftRow>> {
     Ok(conn
         .prepare(
-            "SELECT id, path, old_blob, new_blob, anchor, body FROM review_draft
+            "SELECT id, path, old_blob, new_blob, anchor, body, thread_id, is_private FROM review_draft
              WHERE pr_id = ?1 ORDER BY id",
         )?
         .query_map([pr_id], |r| {
@@ -262,6 +311,8 @@ pub fn drafts(conn: &Connection, pr_id: &str) -> DbResult<Vec<DraftRow>> {
                 new_blob: r.get(3)?,
                 anchor: r.get(4)?,
                 body: r.get(5)?,
+                thread_id: r.get(6)?,
+                private: r.get(7)?,
             })
         })?
         .collect::<Result<_, _>>()?)

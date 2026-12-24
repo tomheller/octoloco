@@ -5,7 +5,7 @@
   // Finish review sends them (R5).
   import { onMount, tick } from "svelte";
   import type { Api } from "../api";
-  import type { Anchor, DiffChange, FileDiff, LineSpot, ReviewData_Serialize, ReviewDraft, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
+  import type { Anchor, DiffChange, FileDiff, LineSpot, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, SubmitError } from "../bindings";
   import { openOverlay } from "../keyboard/overlayFocus";
   import { MESSAGES, httpsMightHelp, isFailure, type CloneFailure } from "../repos/failures";
   import Icon from "../shell/Icon.svelte";
@@ -17,6 +17,7 @@
   import TextDiff from "./TextDiff.svelte";
   import { areaOf, linesOf, placeName, sameSpot } from "./anchor";
   import { targetOf } from "./suggest";
+  import { threadWhy } from "./sendWords";
   import { IMAGE_MODES, loadPrefs, savePrefs, type ReviewPrefs } from "./prefs";
   import { treeOrder, treeRows } from "./tree";
   import type { SessionState } from "../inbox/sessionState";
@@ -30,7 +31,7 @@
     onsent,
     onclose,
   }: {
-    api: Pick<Api, "openReview" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "refresh" | "onSyncDone">;
+    api: Pick<Api, "openReview" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
     /** The review session this PR is in (U67). */
     session?: SessionState | null;
@@ -143,11 +144,16 @@
   const current = $derived(shown && shown.key === want ? shown : null);
 
   // Comments (U62, U64, U65): mine that wait, and the threads on GitHub.
-  type Item = { key: string; anchor: Anchor; draft: ReviewDraft | null; thread: ReviewThread_Serialize | null };
+  type Item = { key: string; anchor: Anchor; draft: ReviewDraft_Serialize | null; thread: ReviewThread_Serialize | null };
+  const mine = (d: ReviewDraft_Serialize): Item => ({ key: `d${d.id}`, anchor: d.anchor, draft: d, thread: null });
   const items = $derived<Item[]>([
     ...(data?.threads ?? []).filter((t) => t.path === path).map((t) => ({ key: `t${t.id}`, anchor: t.anchor, draft: null, thread: t })),
-    ...(data?.drafts ?? []).filter((d) => d.path === path).map((d) => ({ key: `d${d.id}`, anchor: d.anchor, draft: d, thread: null })),
+    ...(data?.drafts ?? []).filter((d) => d.path === path && !threadOf(d)).map(mine),
   ]);
+  /** The thread a waiting answer is shown under (U68). */
+  const threadOf = (d: ReviewDraft_Serialize) => (d.reply_to ? (data?.threads.find((t) => t.id === d.reply_to) ?? null) : null);
+  /** What a review sends: all that waits but my private notes (U70). */
+  const outgoing = $derived((data?.drafts ?? []).filter((d) => !d.private));
   const count = (p: string) => (data?.drafts ?? []).filter((d) => d.path === p).length + (data?.threads ?? []).filter((t) => t.path === p && !t.resolved).length;
   /** The file in the whole PR: comments are about that, in every scope. */
   const whole = $derived(data?.files.find((f) => f.path === path) ?? null);
@@ -164,9 +170,12 @@
   /** While the file is read nothing is listed that belongs to a line in it. */
   const onFile = $derived(items.filter((i) => !inline(i) && !onImage(i) && !(want && !current && linesOf(i.anchor) && i.draft?.placed !== false)));
 
-  let composing = $state.raw<{ file: ReviewFile; anchor: Anchor; text?: string } | null>(null);
+  let composing = $state.raw<{ file: ReviewFile; anchor: Anchor; reply?: string; text?: string } | null>(null);
   let editing = $state<number | null>(null);
   let drawing = $state(false);
+  const writingOnFile = $derived(composing?.anchor === "File" && !composing.reply);
+  /** Not one I just sent, whose id on GitHub is not known yet. */
+  const onGitHub = (t: ReviewThread_Serialize) => !t.id.startsWith("sent-");
   const composingLines = $derived(composing ? linesOf(composing.anchor) : null);
   const composingArea = $derived(composing ? areaOf(composing.anchor) : null);
   const spots = $derived([...items.filter(inline).map((i) => linesOf(i.anchor)!.end), ...(composingLines ? [composingLines.end] : [])]);
@@ -199,6 +208,34 @@
     drawing = false;
     composing = { file: whole, anchor };
   }
+  function answer(t: ReviewThread_Serialize) {
+    if (!file) return;
+    editing = null;
+    drawing = false;
+    composing = { file, anchor: "File", reply: t.id };
+  }
+  let problems = $state<Record<string, string | null>>({});
+  async function sendNow(t: ReviewThread_Serialize, body: string): Promise<string | null> {
+    const c = composing;
+    const r = await saving(api.sendReply(pr.node_id, t.id, body));
+    if (!("ok" in r)) return threadWhy(r.error);
+    t.notes.push({ author: "You", body: body.trimEnd(), at: new Date().toISOString(), url: null });
+    if (composing === c) composing = null;
+    void api.refresh();
+    return null;
+  }
+  async function resolve(t: ReviewThread_Serialize, on: boolean) {
+    const r = await api.resolveThread(pr.node_id, t.id, on);
+    problems[t.id] = "ok" in r ? null : threadWhy(r.error);
+    if (!("ok" in r)) return;
+    t.resolved = on;
+    void api.refresh();
+  }
+  async function setPrivate(d: ReviewDraft_Serialize, on: boolean) {
+    const r = await saving(api.setDraftPrivate(pr.node_id, d.id, on));
+    saveFailed = !("ok" in r);
+    if (!saveFailed) d.private = on;
+  }
   /** Saves under way: a review is sent only when they are done. */
   const saves = new Set<Promise<unknown>>();
   async function saving<T>(p: Promise<T>): Promise<T> {
@@ -209,9 +246,9 @@
       saves.delete(p);
     }
   }
-  const adder = (c: NonNullable<typeof composing>) => async (text: string) => {
+  const adder = (c: NonNullable<typeof composing>, asNote = false) => async (text: string) => {
     const { file: f, anchor } = c;
-    const r = await saving(api.addReviewDraft(pr.node_id, { path: f.path, old_blob: f.old_blob ?? null, new_blob: f.new_blob ?? null, anchor, body: text }));
+    const r = await saving(api.addReviewDraft(pr.node_id, { path: f.path, old_blob: f.old_blob ?? null, new_blob: f.new_blob ?? null, anchor, body: text, reply_to: c.reply ?? null, private: asNote }));
     const ok = "ok" in r;
     if (ok) data?.drafts.push(r.ok);
     if (ok && composing === c) composing = null;
@@ -220,7 +257,7 @@
     saveFailed = !ok;
     return ok;
   };
-  const editor = (d: ReviewDraft) => async (text: string) => {
+  const editor = (d: ReviewDraft_Serialize) => async (text: string) => {
     const r = await saving(api.updateReviewDraft(pr.node_id, d.id, text, false));
     const ok = "ok" in r;
     const now = data?.drafts.find((x) => x.id === d.id);
@@ -229,12 +266,12 @@
     saveFailed = !ok;
     return ok;
   };
-  async function putOnFile(d: ReviewDraft) {
+  async function putOnFile(d: ReviewDraft_Serialize) {
     const r = await saving(api.updateReviewDraft(pr.node_id, d.id, d.body, true));
     saveFailed = !("ok" in r);
-    if (!saveFailed) Object.assign(d, { anchor: "File", placed: true });
+    if (!saveFailed) Object.assign(d, { anchor: "File", placed: true, reply_to: null });
   }
-  async function drop(d: ReviewDraft) {
+  async function drop(d: ReviewDraft_Serialize) {
     const r = await saving(api.deleteReviewDraft(pr.node_id, d.id));
     saveFailed = !("ok" in r);
     if (!saveFailed && data) data.drafts = data.drafts.filter((x) => x.id !== d.id);
@@ -300,12 +337,15 @@
       return;
     }
     // Shown as sent until the sync brings them back as GitHub has them.
-    if (data.drafts.length) unsynced = data.threads.length;
-    data.threads.push(...data.drafts.map((d) => ({
-      id: `sent-${d.id}`, path: d.path, anchor: d.anchor, resolved: false, outdated: false,
-      notes: [{ author: "You", body: d.body, at: new Date().toISOString(), url: null }],
-    })));
-    data.drafts = [];
+    const before = data.threads.length;
+    for (const d of outgoing) {
+      const said = { author: "You", body: d.body, at: new Date().toISOString(), url: null };
+      const t = threadOf(d);
+      if (t) t.notes.push(said);
+      else data.threads.push({ id: `sent-${d.id}`, path: d.path, anchor: d.anchor, resolved: false, outdated: false, notes: [said] });
+    }
+    if (data.threads.length > before) unsynced = before;
+    data.drafts = data.drafts.filter((d) => d.private);
     summary = "";
     choice = "Comment";
     finishing = false;
@@ -343,7 +383,7 @@
 
   /** The comment to bring into view once its file is there. */
   let target = $state<Item["key"] | null>(null);
-  function show(d: ReviewDraft) {
+  function show(d: ReviewDraft_Serialize) {
     closeFinish();
     if (!files.some((f) => f.path === d.path)) scope = "all";
     const f = files.find((x) => x.path === d.path);
@@ -357,7 +397,8 @@
   $effect(() => {
     const k = target;
     if (!k || (want && !current)) return;
-    const i = items.find((x) => x.key === k);
+    const d = data?.drafts.find((x) => `d${x.id}` === k);
+    const i = items.find((x) => x.key === k) ?? items.find((x) => d && x.thread && x.thread === threadOf(d));
     void (async () => {
       const l = i && inline(i) ? linesOf(i.anchor) : null;
       await tick();
@@ -489,13 +530,27 @@
       onediting={(on) => { composing = null; editing = on && i.draft ? i.draft.id : null; }}
       onedit={i.draft ? editor(i.draft) : undefined}
       ondelete={() => { if (i.draft) void drop(i.draft); }}
-      onfile={() => { if (i.draft) void putOnFile(i.draft); }} />
+      onfile={() => { if (i.draft) void putOnFile(i.draft); }}
+      onprivate={(on) => { if (i.draft) void setPrivate(i.draft, on); }}
+      onreply={i.thread && onGitHub(i.thread) ? () => answer(i.thread!) : undefined}
+      onresolve={i.thread && onGitHub(i.thread) ? (on) => resolve(i.thread!, on) : undefined}
+      problem={i.thread ? problems[i.thread.id] : null}>
+      {#if i.thread}
+        {#each (data?.drafts ?? []).filter((d) => d.reply_to === i.thread!.id) as d (d.id)}{@render note(mine(d), null)}{/each}
+        {#if composing?.reply === i.thread.id}{@render writer()}{/if}
+      {/if}
+    </Note>
   </div>
 {/snippet}
 {#snippet writer()}
   {#if composing}
+    {@const c = composing}
+    {@const t = c.reply ? data?.threads.find((x) => x.id === c.reply) : null}
     {#key composing}
-      <Composer place={placeName(composing.anchor)} target={composingLines ? targetOf(composing.anchor, newText) : undefined} text={composing.text ?? ""} unsaved={!!composing.text} onsave={adder(composing)} oncancel={() => (composing = null)} />
+      <Composer place={c.reply ? "Your reply" : placeName(composing.anchor)} add={c.reply ? "Add to review" : "Add comment"}
+        second={t ? { label: "Send now", title: "Posts it on GitHub at once, without a review", run: (b) => sendNow(t, b) }
+          : { label: "Keep private", title: "Saves it as a note on this machine, never sent", run: async (b) => ((await adder(c, true)(b)) ? null : "That could not be saved. Try again.") }}
+         target={composingLines ? targetOf(composing.anchor, newText) : undefined} text={composing.text ?? ""} unsaved={!!composing.text} onsave={adder(composing)} oncancel={() => (composing = null)} />
     {/key}
   {/if}
 {/snippet}
@@ -530,7 +585,7 @@
         <button type="button" class="btn sm" onclick={() => void mark(false)}>Undo</button>
       {/if}
       <button type="button" class="btn sm" class:primary={!composing && editing === null} data-testid="finish-open" aria-expanded={finishing} bind:this={finishButton} onclick={() => (finishing ? closeFinish() : openFinish())}>
-        Finish review{#if data.drafts.length}<span class="badge" title="Comments not sent yet">{data.drafts.length}</span>{/if}
+        Finish review{#if outgoing.length}<span class="badge" title="Comments not sent yet">{outgoing.length}</span>{/if}
       </button>
     {/if}
     <button type="button" class="btn sm" aria-label="Close review" title="Close (Esc)" onclick={onclose}><Icon name="x" size={14} /></button>
@@ -633,10 +688,10 @@
             <label class="viewed"><input type="checkbox" checked={file.viewed} data-testid="viewed" onchange={() => void toggleViewed(file, true)} />Viewed</label>
           </div>
           {#key `${scope}:${file.path}`}
-            {#if onFile.length || composing?.anchor === "File"}
+            {#if onFile.length || writingOnFile}
               <div class="notes">
                 {#each onFile as i (i.key)}{@render note(i, null)}{/each}
-                {#if composing?.anchor === "File"}{@render writer()}{/if}
+                {#if writingOnFile}{@render writer()}{/if}
               </div>
             {/if}
             {#if file.submodule}
@@ -690,7 +745,7 @@
     </footer>
   {/if}
   {#if finishing && data}
-    <FinishPanel anchor={finishButton} account="{pr.repo_full_name}#{pr.number}" own={data.own} drafts={data.drafts} bind:summary bind:choice {sending} error={submitError}
+    <FinishPanel anchor={finishButton} account="{pr.repo_full_name}#{pr.number}" own={data.own} drafts={outgoing} bind:summary bind:choice {sending} error={submitError}
       onsummary={summaryTyped} onshow={show} ondelete={(d) => void drop(d)} onsubmit={(anyway) => void submit(anyway)} onreload={() => void reload()} onclose={closeFinish} />
   {/if}
 </div>

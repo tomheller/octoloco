@@ -224,3 +224,36 @@ describe("review thread navigator", () => {
     expect(screen.queryByTestId("thread-next")).toBeNull();
   });
 });
+
+describe("U68: answering and resolving from the detail pane", () => {
+  const talk = (r: { ok: null } | { error: "NotSent" } = { ok: null }) => ({ sendReply: vi.fn(async () => r), resolveThread: vi.fn(async () => r), refresh: vi.fn(async () => ({ ok: "Started" as const })) });
+
+  it("shows the answer and the new state until the sync brings them", async () => {
+    const t = talk();
+    render(ReviewThreads, { threads: [THREADS[0]], prId: "PR_1", talk: t as never });
+    await fireEvent.click(screen.getByTestId("detail-reply"));
+    await fireEvent.input(screen.getByLabelText("Your reply"), { target: { value: "Done" } });
+    await fireEvent.click(screen.getByTestId("reply-send"));
+    await screen.findByText("Done");
+    expect(t.sendReply).toHaveBeenCalledWith("PR_1", THREADS[0].id, "Done");
+    const was = screen.getByTestId("thread-state").textContent;
+    await fireEvent.click(screen.getByTestId("detail-resolve"));
+    await vi.waitFor(() => expect(screen.getByTestId("thread-state").textContent).not.toBe(was));
+    expect(screen.getByText("Done")).toBeTruthy();
+    expect(t.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the words when they were not sent, also after closing", async () => {
+    const t = talk({ error: "NotSent" });
+    const props = { threads: [THREADS[0]], prId: "PR_1", talk: t as never };
+    const { unmount } = render(ReviewThreads, props);
+    await fireEvent.click(screen.getByTestId("detail-reply"));
+    await fireEvent.input(screen.getByLabelText("Your reply"), { target: { value: "Later" } });
+    await fireEvent.click(screen.getByTestId("reply-send"));
+    await screen.findByText(/Nothing was sent/);
+    unmount();
+    render(ReviewThreads, props);
+    await fireEvent.click(screen.getByTestId("detail-reply"));
+    expect((screen.getByLabelText("Your reply") as HTMLTextAreaElement).value).toBe("Later");
+  });
+});

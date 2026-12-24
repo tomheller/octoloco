@@ -3,6 +3,7 @@
   // the file or the view keeps it as a waiting comment; only Cancel drops it.
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import Kbd from "../ui/Kbd.svelte";
+  import SavedReplies from "./SavedReplies.svelte";
   import { hasSuggestion, partsOf, sameLines, suggestionOf } from "./suggest";
 
   let {
@@ -10,6 +11,8 @@
     text = "",
     unsaved = false,
     target,
+    add = "Add comment",
+    second,
     onsave,
     oncancel,
   }: {
@@ -19,6 +22,10 @@
     unsaved?: boolean;
     /** The lines a suggestion would replace (U66); null where GitHub takes none, left out when not about lines. */
     target?: readonly string[] | null;
+    /** What the main button says for a new comment. */
+    add?: string;
+    /** Another way to finish: resolves with why it failed, or null. */
+    second?: { label: string; title: string; run: (body: string) => Promise<string | null> };
     /** Resolves false when it could not be kept. */
     onsave: (body: string) => Promise<boolean>;
     oncancel: () => void;
@@ -29,7 +36,9 @@
   const keep = untrack(() => onsave);
   let body = $state(untrack(() => text));
   let busy = $state(false);
-  let failed = $state(false);
+  let why = $state<string | null>(null);
+  let picking = $state(false);
+  let pickButton: HTMLElement | undefined = $state();
   let settled = false;
   const parts = $derived(partsOf(body));
   const suggests = $derived(hasSuggestion(body));
@@ -51,13 +60,22 @@
     el?.setSelectionRange(from, Math.max(from, before.length + block.lastIndexOf("\n")));
   }
 
-  async function save() {
+  async function finish(run: (body: string) => Promise<string | null>) {
     if (!ready || busy) return;
     busy = true;
     settled = true;
-    failed = !(await onsave(body));
-    settled = !failed;
+    why = await run(body);
+    settled = why === null;
     busy = false;
+  }
+  const save = () => finish(async (b) => ((await onsave(b)) ? null : "That could not be saved. Try again."));
+  async function insert(text: string) {
+    picking = false;
+    const [a, b] = [el?.selectionStart ?? body.length, el?.selectionEnd ?? body.length];
+    body = body.slice(0, a) + text + body.slice(b);
+    await tick();
+    el?.focus();
+    el?.setSelectionRange(a + text.length, a + text.length);
   }
   function cancel() {
     settled = true;
@@ -71,6 +89,9 @@
     } else if (e.key.toLowerCase() === "g" && (e.ctrlKey || e.metaKey) && target !== undefined) {
       e.preventDefault();
       void suggest();
+    } else if (e.key === "." && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      picking = true;
     } else if (e.key === "Escape") {
       // Never the whole view, and never words already written.
       e.preventDefault();
@@ -91,21 +112,26 @@
 <form class="note composer" data-testid="composer" onsubmit={(e) => { e.preventDefault(); void save(); }}>
   <div class="note-head">
     <strong>{place}</strong>
-    {#if target !== undefined}
-      <span class="acts">
+    <span class="acts">
+      <button type="button" class="act" data-testid="open-replies" title="Saved replies (Ctrl .)" aria-expanded={picking} bind:this={pickButton} onclick={() => (picking = !picking)}>Saved replies</button>
+      {#if target !== undefined}
         <button type="button" class="act" data-testid="suggest" disabled={!target || suggests}
           title={!target ? "GitHub can only change lines of the new version" : suggests ? "There is a suggestion in it already" : "Put the lines in the comment, to change them (Ctrl G)"}
           onclick={() => void suggest()}>Suggest a change</button>
-      </span>
-    {/if}
+      {/if}
+    </span>
   </div>
   <textarea class:code={suggests} rows={suggests ? Math.min(16, body.split("\n").length + 1) : 3} aria-label="Comment on: {place}" placeholder="Write a comment. Markdown works." bind:value={body} bind:this={el} {onkeydown}></textarea>
   <div class="note-foot">
-    {#if failed}<span class="bad" role="alert">That could not be saved. Try again.</span>{:else if same}<span class="hint">Change the suggested lines first</span>{:else}<span class="hint"><Kbd keys="Ctrl Enter" /> to save</span>{/if}
+    {#if why}<span class="bad" role="alert">{why}</span>{:else if same}<span class="hint">Change the suggested lines first</span>{:else}<span class="hint"><Kbd keys="Ctrl Enter" /> to save</span>{/if}
     <button type="button" class="btn sm" onclick={cancel}>Cancel</button>
-    <button type="submit" class="btn sm primary" data-testid="composer-save" disabled={!ready || busy}>{first ? "Save" : "Add comment"}</button>
+    {#if second}<button type="button" class="btn sm" data-testid="composer-second" title={second.title} disabled={!ready || busy} onclick={() => void finish(second.run)}>{second.label}</button>{/if}
+    <button type="submit" class="btn sm primary" data-testid="composer-save" disabled={!ready || busy}>{first ? "Save" : add}</button>
   </div>
 </form>
+{#if picking}
+  <SavedReplies anchor={pickButton} current={body} onpick={(t) => void insert(t)} onclose={() => { picking = false; el?.focus(); }} />
+{/if}
 
 <style>
   textarea { display: block; width: 100%; min-height: 72px; padding: var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: var(--t-body); resize: vertical; }

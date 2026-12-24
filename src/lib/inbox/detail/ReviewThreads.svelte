@@ -11,14 +11,61 @@
   import { fullTime, timeAgo } from "./timeline";
   import Icon from "../../shell/Icon.svelte";
   import DetailSection from "./DetailSection.svelte";
+  import ReplyBox from "./ReplyBox.svelte";
+  import type { Api } from "../../api";
+  import { threadWhy } from "../../review/sendWords";
   import { threadPlace, threadUrl } from "./reviewers";
 
   let {
-    threads = [],
+    threads: stored = [],
     prUrl = null,
     open = openExternal,
     now = Date.now(),
-  }: { threads?: readonly Thread[]; prUrl?: string | null; open?: OpenUrl; now?: number } = $props();
+    prId = null,
+    talk = null,
+  }: {
+    threads?: readonly Thread[];
+    prUrl?: string | null;
+    open?: OpenUrl;
+    now?: number;
+    prId?: string | null;
+    /** Answers and resolves threads on GitHub (U68); without it they are only shown. */
+    talk?: Pick<Api, "sendReply" | "resolveThread" | "refresh"> | null;
+  } = $props();
+
+  // What GitHub just took, shown until the sync brings it: the new list
+  // replaces it.
+  let told = $state.raw<{ from: readonly Thread[]; resolved: Record<string, boolean>; said: Record<string, Thread["comments"]> } | null>(null);
+  const since = $derived(told?.from === stored ? told : null);
+  const threads = $derived(
+    since
+      ? stored.map((t) => ({ ...t, is_resolved: since.resolved[t.id] ?? t.is_resolved, comments: [...t.comments, ...(since.said[t.id] ?? [])] }))
+      : stored,
+  );
+  let replying = $state<string | null>(null);
+  let busy = $state<string | null>(null);
+  let problem = $state<{ id: string; why: string } | null>(null);
+  function tell(resolved: Record<string, boolean>, said: Record<string, Thread["comments"]>) {
+    told = { from: stored, resolved: { ...since?.resolved, ...resolved }, said: { ...since?.said, ...said } };
+    void talk?.refresh();
+  }
+  async function reply(t: Thread, body: string): Promise<string | null> {
+    if (!talk || !prId) return null;
+    const r = await talk.sendReply(prId, t.id, body);
+    if (!("ok" in r)) return threadWhy(r.error);
+    const mine = { id: `sent-${t.id}-${t.comments.length}`, author_login: "You", body: body.trim(), url: null, created_at: new Date().toISOString() };
+    tell({}, { [t.id]: [...(since?.said[t.id] ?? []), mine] });
+    replying = null;
+    return null;
+  }
+  async function resolve(t: Thread) {
+    if (!talk || !prId || busy) return;
+    busy = t.id;
+    const r = await talk.resolveThread(prId, t.id, !t.is_resolved);
+    busy = null;
+    problem = "ok" in r ? null : { id: t.id, why: threadWhy(r.error) };
+    if ("ok" in r) tell({ [t.id]: !t.is_resolved }, {});
+  }
 
   // Sync stores at most this many characters of a comment (db/detail.rs).
   const PREVIEW = 280;
@@ -110,6 +157,19 @@
             {:else}
               <p class="none pad">No comments stored.</p>
             {/if}
+            {#if talk && prId}
+              <div class="talk">
+                {#if problem?.id === thread.id}<p class="bad" role="alert">{problem.why}</p>{/if}
+                {#if replying === thread.id}
+                  <ReplyBox thread={thread.id} onsend={(b) => reply(thread, b)} onclose={() => (replying = null)} />
+                {:else}
+                  <div class="nav">
+                    <button type="button" class="btn sm" data-testid="detail-reply" onclick={() => (replying = thread.id)}>Reply</button>
+                    <button type="button" class="btn sm" data-testid="detail-resolve" disabled={busy === thread.id} onclick={() => void resolve(thread)}>{thread.is_resolved ? "Reopen" : "Resolve"}</button>
+                  </div>
+                {/if}
+              </div>
+            {/if}
           </details>
         </li>
       {/each}
@@ -150,6 +210,8 @@
   time { font: var(--t-mono); font-size: 11.5px; color: var(--muted); }
   .body { margin: var(--s-1) 0 0; color: var(--text-2); }
   .more { margin: var(--s-1) 0 0; font: var(--t-chip); color: var(--muted); }
+  .talk { padding: var(--s-2) var(--s-3) var(--s-3); border-top: 1px solid var(--border); }
+  .bad { margin: 0 0 var(--s-2); color: var(--fail-fg); font: var(--t-body); }
   .none { margin: 0; color: var(--muted); font: var(--t-body); }
   .pad { padding: var(--s-3); }
 </style>

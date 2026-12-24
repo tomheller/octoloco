@@ -49,7 +49,7 @@ import {
   type DiffChange,
   type DraftInput_Serialize,
   type FileDiff,
-  type ReviewDraft,
+  type ReviewDraft_Serialize,
   type ReviewVerdict,
   type SubmitError,
   type ReviewData_Serialize,
@@ -176,13 +176,19 @@ export interface Api {
   /** The parts of a file GitHub takes comments on (U62). */
   commentHunks(prId: string, oldBlob: string | null, newBlob: string | null): Promise<Result<DiffChange[], ReviewError>>;
   /** Keeps a comment on this machine until the review is submitted (U62). */
-  addReviewDraft(prId: string, draft: DraftInput_Serialize): Promise<Result<ReviewDraft, ReviewError>>;
+  addReviewDraft(prId: string, draft: DraftInput_Serialize): Promise<Result<ReviewDraft_Serialize, ReviewError>>;
   /** Changes a waiting comment's text; `onFile` puts it on the whole file. */
   updateReviewDraft(prId: string, id: number, body: string, onFile: boolean): Promise<Result<null, ReviewError>>;
   deleteReviewDraft(prId: string, id: number): Promise<Result<null, ReviewError>>;
   /** Keeps the unsent summary (U63). Local only. */
   setReviewSummary(prId: string, body: string): Promise<Result<null, ReviewError>>;
   /** Submits comments and summary as one review on GitHub: the only call that writes there (R5). */
+  /** Makes a waiting comment a private note, or a note a comment (U70). */
+  setDraftPrivate(prId: string, id: number, on: boolean): Promise<Result<null, ReviewError>>;
+  /** Answers a thread on GitHub at once (U68). */
+  sendReply(prId: string, threadId: string, body: string): Promise<Result<null, SubmitError>>;
+  /** Resolves a thread on GitHub, or reopens it (U68). */
+  resolveThread(prId: string, threadId: string, resolved: boolean): Promise<Result<null, SubmitError>>;
   submitReview(prId: string, head: string, verdict: ReviewVerdict, anyway: boolean): Promise<Result<null, SubmitError>>;
   /** Cancels the open in flight for `prId`; the partial directory is removed (W9). */
   cancelOpenWorktree(prId: string): Promise<Result<null, never>>;
@@ -350,6 +356,9 @@ export const tauriApi: Api = {
   updateReviewDraft: (prId, id, body, onFile) => call(() => commands.updateReviewDraft(prId, id, body, onFile), REVIEW_CODES),
   deleteReviewDraft: (prId, id) => call(() => commands.deleteReviewDraft(prId, id), REVIEW_CODES),
   setReviewSummary: (prId, body) => call(() => commands.setReviewSummary(prId, body), REVIEW_CODES),
+  setDraftPrivate: (prId, id, on) => call(() => commands.setDraftPrivate(prId, id, on), REVIEW_CODES),
+  sendReply: (prId, threadId, body) => call(() => commands.sendReply(prId, threadId, body), SUBMIT_CODES),
+  resolveThread: (prId, threadId, resolved) => call(() => commands.resolveThread(prId, threadId, resolved), SUBMIT_CODES),
   submitReview: (prId, head, verdict, anyway) => call(() => commands.submitReview(prId, head, verdict, anyway), SUBMIT_CODES),
   cancelOpenWorktree: (prId) => call(async () => (await commands.cancelOpenWorktree(prId), null), []),
   setRepoLocalPath: (repoId, path) => call(() => commands.setRepoLocalPath(repoId, path), CLONES_CODES),

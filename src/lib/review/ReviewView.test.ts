@@ -193,7 +193,7 @@ describe("review view", () => {
 
 const at1 = (line: number, old = false) => ({ old, line });
 const L = (a: number, b = a, old = false) => ({ Lines: { start: at1(a, old), end: at1(b, old) } });
-const draft = (over = {}) => ({ id: 7, path: "a.ts", anchor: L(2), body: "Why?", placed: true, ...over });
+const draft = (over = {}) => ({ id: 7, path: "a.ts", anchor: L(2), body: "Why?", placed: true, reply_to: null, private: false, ...over });
 const one = (over: Partial<ReviewData_Serialize> = {}) => review({ files: [F("a.ts"), F("b.ts")], ...over });
 const number = (row: number, cell = 1) => screen.getAllByTestId("diff-row")[row].querySelectorAll<HTMLElement>(".no")[cell];
 const type = (text: string) => fireEvent.input(screen.getByPlaceholderText(/Write a comment/), { target: { value: text } });
@@ -214,7 +214,7 @@ describe("comments", () => {
     await type("Why?");
     await fireEvent.click(screen.getByTestId("composer-save"));
     await screen.findByTestId("draft");
-    expect(api.draftCalls).toEqual([["add", "PR_1", { path: "a.ts", old_blob: "a.ts@1", new_blob: "a.ts@2", anchor: L(2), body: "Why?" }]]);
+    expect(api.draftCalls).toEqual([["add", "PR_1", { path: "a.ts", old_blob: "a.ts@1", new_blob: "a.ts@2", anchor: L(2), body: "Why?", reply_to: null, private: false }]]);
 
     await fireEvent.pointerDown(number(4), { button: 0 });
     await fireEvent.pointerMove(number(2));
@@ -564,5 +564,87 @@ describe("in a review session (U67)", () => {
     expect(next.mock.calls).toEqual([["skipped"], ["done"]]);
     await screen.findByText("That could not be saved.");
     expect(api.submitReviewCalls).toEqual([]);
+  });
+});
+
+describe("answering threads, notes and saved replies (U68 to U70)", () => {
+  const gh = (over = {}) => ({ id: "T1", path: "a.ts", anchor: L(2), resolved: false, outdated: false, notes: [{ author: "ann", body: "Why?", at: "2026-12-01T00:00:00Z", url: "https://github.com/acme/web/pull/1#r1" }], ...over });
+  const write = (t: string) => fireEvent.input(screen.getByRole("textbox", { name: /^Comment on/ }), { target: { value: t } });
+  const start = async (over: Partial<ReviewData_Serialize>) => {
+    await open(review({ files: [F("a.ts")], ...over }));
+    await screen.findByTestId("text-diff");
+  };
+
+  it("adds an answer to the review, under its thread", async () => {
+    await start({ threads: [gh()] });
+    await fireEvent.click(await screen.findByTestId("thread-reply"));
+    await write("Because.");
+    await fireEvent.click(screen.getByTestId("composer-save"));
+    await waitFor(() => expect(screen.getByTestId("draft").closest('[data-testid="gh-thread"]')).not.toBeNull());
+    expect(api.draftCalls[0]).toEqual(["add", "PR_1", { path: "a.ts", old_blob: "a.ts@1", new_blob: "a.ts@2", anchor: "File", body: "Because.", reply_to: "T1", private: false }]);
+    expect(screen.getByTestId("finish-open").textContent).toContain("1");
+    expect(api.talkCalls).toEqual([]);
+    // Sent: it is part of the thread now.
+    await press("r");
+    await fireEvent.click(screen.getByTestId("submit"));
+    await screen.findByTestId("review-sent");
+    expect(screen.queryByTestId("draft")).toBeNull();
+    expect(screen.getByTestId("gh-thread").textContent).toContain("Because.");
+  });
+
+  it("sends an answer at once, and keeps the words when that fails", async () => {
+    await start({ threads: [gh()] });
+    await fireEvent.click(await screen.findByTestId("thread-reply"));
+    await write("Because.");
+    api.talkImpl = async () => ({ error: "NotSent" });
+    await fireEvent.click(screen.getByTestId("composer-second"));
+    await screen.findByText(/Nothing was sent/);
+    api.talkImpl = async () => ({ ok: null });
+    await fireEvent.click(screen.getByTestId("composer-second"));
+    await waitFor(() => expect(screen.queryByTestId("composer")).toBeNull());
+    expect(api.talkCalls.at(-1)).toEqual(["reply", "PR_1", "T1", "Because."]);
+    expect(screen.getByTestId("gh-thread").textContent).toContain("Because.");
+    expect(api.draftCalls).toEqual([]);
+  });
+
+  it("resolves a thread and reopens it, or says why not", async () => {
+    await start({ threads: [gh()] });
+    api.talkImpl = async () => ({ error: "NotAllowed" });
+    await fireEvent.click(await screen.findByTestId("thread-resolve"));
+    await screen.findByText(/may not do this here/);
+    api.talkImpl = async () => ({ ok: null });
+    await fireEvent.click(screen.getByTestId("thread-resolve"));
+    await screen.findByText("Resolved");
+    expect(screen.queryByText(/may not do this here/)).toBeNull();
+    await fireEvent.click(screen.getByTestId("thread-resolve"));
+    await waitFor(() => expect(screen.queryByText("Resolved")).toBeNull());
+    expect(api.talkCalls.map((c) => c[3])).toEqual([true, true, false]);
+  });
+
+  it("keeps a note private and out of the review until it is made a comment", async () => {
+    await start({});
+    await press("c");
+    await write("Ask Bob");
+    await fireEvent.click(screen.getByTestId("composer-second"));
+    const note = await screen.findByTestId("draft");
+    expect(note.dataset.private).toBe("true");
+    await press("r");
+    expect((screen.getByTestId("submit") as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(screen.getByTestId("finish-open"));
+    await fireEvent.click(screen.getByTestId("toggle-private"));
+    await waitFor(() => expect(screen.getByTestId("draft").dataset.private).toBe("false"));
+    expect(api.draftCalls.at(-1)).toEqual(["private", "PR_1", 101, false]);
+  });
+
+  it("saves a comment as a reply and puts it in another", async () => {
+    await start({});
+    await press("f");
+    await write("Please add a test.");
+    await fireEvent.click(screen.getByTestId("open-replies"));
+    await fireEvent.click(screen.getByTestId("keep-reply"));
+    await write("");
+    await fireEvent.click(screen.getByTitle("Please add a test."));
+    expect((screen.getByRole("textbox", { name: /^Comment on/ }) as HTMLTextAreaElement).value).toBe("Please add a test.");
+    expect(screen.queryByTestId("saved-replies")).toBeNull();
   });
 });

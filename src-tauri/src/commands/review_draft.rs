@@ -2,6 +2,7 @@
 //! along when the PR changes, and sent as one review when the user submits
 //! it (R5). Also the threads already on GitHub, from the last sync.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use super::routing::{ClientSource, SystemClients, client_for_org};
 use crate::db::review::{self as store, DraftRow, NewDraft, Reviewed};
 use crate::db::{Db, DbError};
 use crate::gh::error::GhError;
-use crate::gh::review_write::{self as gh, OutReview, OutThread, SendError, Spot};
+use crate::gh::review_write::{self as gh, OutReply, OutReview, OutThread, SendError, Spot};
 use crate::git::review::{self as git, FileChange, TextDiff};
 
 /// A line of the old or the new version, counted from 1.
@@ -55,6 +56,10 @@ pub struct ReviewDraft {
     pub body: String,
     /// False when the PR changed and what it was about is gone.
     pub placed: bool,
+    /// The thread on GitHub it answers (U68).
+    pub reply_to: Option<String>,
+    /// A note for me, never sent (U70).
+    pub private: bool,
 }
 
 /// One comment of a thread on GitHub; `body` is the start of its text.
@@ -361,18 +366,32 @@ fn waiting(
     clone: &Path,
     files: &[FileChange],
 ) -> Result<Vec<ReviewDraft>, ReviewError> {
-    db.read(|c| store::drafts(c, pr_id))?
-        .into_iter()
+    let (rows, open) = db.read(|c| {
+        let rows = store::drafts(c, pr_id)?;
+        let mut there = HashSet::new();
+        for t in rows.iter().filter_map(|d| d.thread_id.as_ref()) {
+            if store::has_thread(c, pr_id, t)? {
+                there.insert(t.clone());
+            }
+        }
+        Ok((rows, there))
+    })?;
+    rows.into_iter()
         .map(|d| {
             let anchor: Anchor =
                 serde_json::from_str(&d.anchor).map_err(|_| ReviewError::Database)?;
-            let now = place(clone, files, &d, anchor);
+            let now = match &d.thread_id {
+                Some(t) => open.contains(t).then_some(anchor),
+                None => place(clone, files, &d, anchor),
+            };
             Ok(ReviewDraft {
                 anchor: now.unwrap_or(anchor),
                 placed: now.is_some(),
                 id: d.id,
                 path: d.path,
                 body: d.body,
+                reply_to: d.thread_id,
+                private: d.private,
             })
         })
         .collect()
@@ -419,10 +438,18 @@ pub struct DraftInput {
     pub new_blob: Option<String>,
     pub anchor: Anchor,
     pub body: String,
+    /// The thread it answers; `anchor` is then the file.
+    pub reply_to: Option<String>,
+    pub private: bool,
 }
 
 pub fn add_draft_with(db: &Db, pr_id: &str, d: &DraftInput) -> Result<ReviewDraft, ReviewError> {
     let pr = review::load(db, pr_id)?;
+    if let Some(t) = &d.reply_to
+        && (d.anchor != Anchor::File || !db.read(|c| store::has_thread(c, pr_id, t))?)
+    {
+        return Err(ReviewError::Invalid);
+    }
     let good = match &d.anchor {
         Anchor::File => true,
         Anchor::Area(a) => area_ok(a),
@@ -441,6 +468,8 @@ pub fn add_draft_with(db: &Db, pr_id: &str, d: &DraftInput) -> Result<ReviewDraf
         new_blob: d.new_blob.as_deref(),
         anchor: &anchor,
         body: d.body.trim_end(),
+        thread_id: d.reply_to.as_deref(),
+        private: d.private,
     };
     let now = crate::db::writers::now_iso();
     let id = db.write(|c| store::add_draft(c, pr_id, &new, &now))?;
@@ -450,6 +479,8 @@ pub fn add_draft_with(db: &Db, pr_id: &str, d: &DraftInput) -> Result<ReviewDraf
         anchor: d.anchor,
         body: new.body.into(),
         placed: true,
+        reply_to: d.reply_to.clone(),
+        private: d.private,
     })
 }
 
@@ -468,7 +499,8 @@ fn outgoing(
         return Err(SubmitError::Moved);
     }
     let (_, _, files) = review::changes(&pr.clone, &tips)?;
-    let drafts = waiting(db, pr_id, &pr.clone, &files)?;
+    let mut drafts = waiting(db, pr_id, &pr.clone, &files)?;
+    drafts.retain(|d| !d.private);
     let summary = db.read(|c| store::summary(c, pr_id))?;
     if verdict != ReviewVerdict::Comment && is_own(db, pr_id)? {
         return Err(SubmitError::OwnPr);
@@ -484,7 +516,18 @@ fn outgoing(
         old: s.old,
         line: s.line,
     };
-    let threads = drafts
+    let (answers, comments): (Vec<_>, Vec<_>) =
+        drafts.into_iter().partition(|d| d.reply_to.is_some());
+    let replies = answers
+        .into_iter()
+        .filter_map(|d| {
+            Some(OutReply {
+                thread_id: d.reply_to?,
+                body: d.body,
+            })
+        })
+        .collect();
+    let threads = comments
         .into_iter()
         .map(|d| OutThread {
             path: d.path,
@@ -508,9 +551,81 @@ fn outgoing(
         },
         body: summary.trim().into(),
         threads,
+        replies,
         anyway,
     };
     Ok((out, ids, summary))
+}
+
+/// One at a time: a second click must not send anything twice.
+static SENDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// gh as the account that owns the PR, and its login.
+async fn client_for_pr<S: ClientSource>(
+    src: &S,
+    db: &Arc<Db>,
+    pr_id: &str,
+) -> Result<(S::Client, String), SubmitError> {
+    let org: i64 = db
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT r.org_id FROM pull_request p JOIN repo r ON r.id = p.repo_id
+                  WHERE p.node_id = ?1",
+                [pr_id],
+                |r| r.get(0),
+            )?)
+        })
+        .map_err(|_| SubmitError::Local)?;
+    client_for_org(src, db, org)
+        .await
+        .map_err(|e| match e {
+            GhError::GhMissing => SubmitError::GhMissing,
+            _ => SubmitError::NotAllowed,
+        })?
+        .ok_or(SubmitError::NotAllowed)
+}
+
+fn known_thread(db: &Db, pr_id: &str, thread_id: &str) -> Result<(), SubmitError> {
+    if db.read(|c| store::has_thread(c, pr_id, thread_id))? {
+        Ok(())
+    } else {
+        Err(SubmitError::Local)
+    }
+}
+
+/// Answers a thread on GitHub at once (U68).
+pub async fn send_reply_with<S: ClientSource>(
+    src: &S,
+    db: &Arc<Db>,
+    pr_id: &str,
+    thread_id: &str,
+    body: &str,
+) -> Result<(), SubmitError> {
+    let _sending = SENDING.try_lock().map_err(|_| SubmitError::Busy)?;
+    store::check_comment(body).map_err(|_| SubmitError::Empty)?;
+    known_thread(db, pr_id, thread_id)?;
+    let (client, login) = client_for_pr(src, db, pr_id).await?;
+    let out = OutReply {
+        thread_id: thread_id.into(),
+        body: body.trim_end().into(),
+    };
+    Ok(gh::reply(&client, &login, pr_id, &out).await?)
+}
+
+/// Resolves or reopens a thread on GitHub (U68).
+pub async fn resolve_thread_with<S: ClientSource>(
+    src: &S,
+    db: &Arc<Db>,
+    pr_id: &str,
+    thread_id: &str,
+    resolved: bool,
+) -> Result<(), SubmitError> {
+    known_thread(db, pr_id, thread_id)?;
+    let (client, login) = client_for_pr(src, db, pr_id).await?;
+    gh::set_resolved(&client, &login, pr_id, thread_id, resolved).await?;
+    // Only a copy: the next sync says the same.
+    let _ = db.write(|c| store::set_thread_resolved(c, thread_id, resolved));
+    Ok(())
 }
 
 pub async fn submit_review_with<S: ClientSource>(
@@ -521,8 +636,6 @@ pub async fn submit_review_with<S: ClientSource>(
     verdict: ReviewVerdict,
     anyway: bool,
 ) -> Result<(), SubmitError> {
-    // One at a time: a second click must not send a second review.
-    static SENDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _sending = SENDING.try_lock().map_err(|_| SubmitError::Busy)?;
 
     let (db2, id2, head2) = (Arc::clone(db), pr_id.clone(), head.clone());
@@ -531,23 +644,7 @@ pub async fn submit_review_with<S: ClientSource>(
             .await
             .map_err(|_| SubmitError::Local)??;
 
-    let org: i64 = db
-        .read(|c| {
-            Ok(c.query_row(
-                "SELECT r.org_id FROM pull_request p JOIN repo r ON r.id = p.repo_id
-                  WHERE p.node_id = ?1",
-                [&pr_id],
-                |r| r.get(0),
-            )?)
-        })
-        .map_err(|_| SubmitError::Local)?;
-    let (client, login) = client_for_org(src, db, org)
-        .await
-        .map_err(|e| match e {
-            GhError::GhMissing => SubmitError::GhMissing,
-            _ => SubmitError::NotAllowed,
-        })?
-        .ok_or(SubmitError::NotAllowed)?;
+    let (client, login) = client_for_pr(src, db, &pr_id).await?;
     gh::send(&client, &login, &out).await?;
 
     let db = Arc::clone(db);
@@ -625,6 +722,44 @@ pub fn update_review_draft(
     Ok(db.write(|c| store::update_draft(c, &pr_id, id, body.trim_end(), anchor, &now))?)
 }
 
+/// Makes a waiting comment a private note, or a note a comment (U70).
+#[tauri::command]
+#[specta::specta]
+pub fn set_draft_private(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+    id: u32,
+    on: bool,
+) -> Result<(), ReviewError> {
+    Ok(db.write(|c| store::set_draft_private(c, &pr_id, id, on))?)
+}
+
+/// Answers a review thread on GitHub at once.
+#[tauri::command]
+#[specta::specta]
+pub async fn send_reply(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+    thread_id: String,
+    body: String,
+) -> Result<(), SubmitError> {
+    let db = Arc::clone(&db);
+    send_reply_with(&SystemClients, &db, &pr_id, &thread_id, &body).await
+}
+
+/// Resolves a review thread on GitHub, or reopens it.
+#[tauri::command]
+#[specta::specta]
+pub async fn resolve_thread(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+    thread_id: String,
+    resolved: bool,
+) -> Result<(), SubmitError> {
+    let db = Arc::clone(&db);
+    resolve_thread_with(&SystemClients, &db, &pr_id, &thread_id, resolved).await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn delete_review_draft(
@@ -647,7 +782,7 @@ pub fn set_review_summary(
 }
 
 /// Submits the waiting comments and the summary as one review on GitHub, for
-/// the commit `head` that is on screen. The only command that writes there.
+/// the commit `head` that is on screen.
 #[tauri::command]
 #[specta::specta]
 pub async fn submit_review(

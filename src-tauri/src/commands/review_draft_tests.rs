@@ -91,6 +91,8 @@ impl T {
             new_blob: f.new_blob.clone(),
             anchor,
             body: body.into(),
+            reply_to: None,
+            private: false,
         };
         add_draft_with(&self.db, PR_ID, &input)
     }
@@ -148,7 +150,12 @@ impl GhClient for Src {
     async fn viewer(&self) -> Result<Value, GhError> {
         unreachable!()
     }
-    async fn graphql(&self, _: &str, _: &[(&str, &str)]) -> Result<Value, GhError> {
+    async fn graphql(&self, q: &str, _: &[(&str, &str)]) -> Result<Value, GhError> {
+        if q == gh::LOOK_THREAD {
+            return Ok(json!({"data": {"viewer": {"login": self.login}, "node": {
+                "isResolved": false, "comments": {"nodes": []},
+                "pullRequest": {"id": PR_ID, "reviews": {"nodes": []}}}}}));
+        }
         Ok(json!({"data": {"viewer": {"login": self.login}, "node": {
             "headRefOid": "elsewhere", "reviews": {"nodes": []}, "pending": {"nodes": []}}}}))
     }
@@ -164,7 +171,9 @@ impl GhClient for Src {
         self.sent.lock().unwrap().push(input);
         Ok(json!({"data": {
             "addPullRequestReview": {"pullRequestReview": {"id": "N", "comments": {"totalCount": n}}},
-            "addPullRequestReviewThread": {"thread": {"id": "T"}}}}))
+            "addPullRequestReviewThread": {"thread": {"id": "T"}},
+            "addPullRequestReviewThreadReply": {"comment": {"id": "C"}},
+            "resolveReviewThread": {"thread": {"isResolved": true}}}}))
     }
 }
 
@@ -389,4 +398,117 @@ fn other_text_is_not_an_area() {
     ] {
         assert_eq!(read_area(s), None, "{s}");
     }
+}
+
+fn with_thread(t: &T) {
+    t.db.write(|c| {
+        c.execute_batch(&format!(
+            "INSERT INTO review_thread (id, pr_id, path, line) VALUES ('T1', '{PR_ID}', 'gone.txt', 7);
+             INSERT INTO comment (id, pr_id, thread_id, author_login, body_preview, created_at)
+             VALUES ('C1', '{PR_ID}', 'T1', 'ann', 'first', '2026-12-01T00:00:00Z');"
+        ))?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn answer(to: &str, private: bool) -> DraftInput {
+    DraftInput {
+        path: "gone.txt".into(),
+        old_blob: None,
+        new_blob: None,
+        anchor: Anchor::File,
+        body: "Fixed\n".into(),
+        reply_to: Some(to.into()),
+        private,
+    }
+}
+
+#[tokio::test]
+async fn answers_go_with_the_review_and_private_notes_never_do() {
+    let _turn = SENDS.lock().await;
+    let t = setup("rvd-reply");
+    with_thread(&t);
+    // Also in a file the PR no longer changes.
+    let a = add_draft_with(&t.db, PR_ID, &answer("T1", false)).unwrap();
+    assert!(add_draft_with(&t.db, PR_ID, &answer("T2", false)).is_err());
+    let note = t.add("code.txt", lines(false, 6, 6), "ask Bob").unwrap();
+    t.db.write(|c| store::set_draft_private(c, PR_ID, note.id, true))
+        .unwrap();
+    let d = t.open().drafts;
+    assert!(d.iter().all(|d| d.placed));
+    assert_eq!(d[0].reply_to.as_deref(), Some("T1"));
+
+    let gh = src("tom");
+    let head = t.open().head;
+    let r = submit_review_with(&gh, &t.db, PR_ID.into(), head, ReviewVerdict::Comment, true).await;
+    assert_eq!(r, Ok(()));
+    let sent = gh.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(
+        sent[1],
+        json!({"pullRequestReviewId": "N", "pullRequestReviewThreadId": "T1", "body": "Fixed"})
+    );
+    assert!(!format!("{sent:?}").contains("ask Bob"));
+    let left: Vec<_> = t.open().drafts.iter().map(|d| d.id).collect();
+    assert_eq!(left, [note.id]);
+    assert_ne!(a.id, note.id);
+    // A note alone is nothing to send, even when its lines are gone.
+    t.push(TEXT, "two");
+    let head = t.open().head;
+    let r = submit_review_with(&gh, &t.db, PR_ID.into(), head, ReviewVerdict::Comment, true).await;
+    assert_eq!(r, Err(SubmitError::Empty));
+}
+
+#[test]
+fn an_answer_to_a_thread_that_is_gone_says_so() {
+    let t = setup("rvd-reply-gone");
+    with_thread(&t);
+    let mut d = answer("T1", false);
+    d.path = "code.txt".into();
+    let a = add_draft_with(&t.db, PR_ID, &d).unwrap();
+    t.db.write(|c| {
+        c.execute("DELETE FROM review_thread", [])?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(!t.open().drafts[0].placed);
+    let file = serde_json::to_string(&Anchor::File).unwrap();
+    t.db.write(|c| store::update_draft(c, PR_ID, a.id, "x", Some(&file), "t"))
+        .unwrap();
+    let now = t.open().drafts.remove(0);
+    assert_eq!((now.placed, now.reply_to), (true, None));
+}
+
+#[tokio::test]
+async fn a_thread_is_answered_and_resolved_at_once() {
+    let _turn = SENDS.lock().await;
+    let t = setup("rvd-now");
+    with_thread(&t);
+    let gh = src("tom");
+    assert_eq!(
+        send_reply_with(&gh, &t.db, PR_ID, "T1", " \n").await,
+        Err(SubmitError::Empty)
+    );
+    assert_eq!(
+        send_reply_with(&gh, &t.db, PR_ID, "T9", "hi").await,
+        Err(SubmitError::Local)
+    );
+    assert!(gh.sent.lock().unwrap().is_empty());
+    assert_eq!(
+        send_reply_with(&gh, &t.db, PR_ID, "T1", "hi\n").await,
+        Ok(())
+    );
+    assert_eq!(
+        resolve_thread_with(&gh, &t.db, PR_ID, "T1", true).await,
+        Ok(())
+    );
+    assert_eq!(
+        *gh.sent.lock().unwrap(),
+        [
+            json!({"pullRequestReviewThreadId": "T1", "body": "hi"}),
+            json!({"threadId": "T1"})
+        ]
+    );
+    assert!(t.open().threads[0].resolved);
 }

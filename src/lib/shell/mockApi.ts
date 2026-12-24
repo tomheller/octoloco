@@ -112,6 +112,9 @@ export interface MockApi extends Api {
   commentHunksImpl: () => Promise<{ ok: DiffChange[] } | { error: ReviewError | "Unknown" }>;
   /** Every change to a waiting comment or the summary, in order. */
   draftCalls: unknown[][];
+  /** Every sendReply and resolveThread call; talkImpl answers them. */
+  talkCalls: unknown[][];
+  talkImpl: () => Promise<{ ok: null } | { error: SubmitError | "Unknown" }>;
   submitReviewCalls: Array<[string, string, ReviewVerdict, boolean]>;
   submitReviewImpl: () => Promise<{ ok: null } | { error: SubmitError | "Unknown" }>;
   /** Every setFileViewed(prId, path, blob) and setReviewed(prId, mark) call. */
@@ -537,12 +540,26 @@ export function mockApi(
     setReviewedCalls: [],
     commentHunksImpl: async () => ({ ok: [{ old_start: 0, old_count: 9999, new_start: 0, new_count: 9999 }] }),
     draftCalls: [],
+    talkCalls: [],
+    talkImpl: async () => ({ ok: null }),
+    async sendReply(prId, threadId, body) {
+      m.talkCalls.push(["reply", prId, threadId, body]);
+      return m.talkImpl();
+    },
+    async resolveThread(prId, threadId, resolved) {
+      m.talkCalls.push(["resolve", prId, threadId, resolved]);
+      return m.talkImpl();
+    },
+    async setDraftPrivate(prId, id, on) {
+      m.draftCalls.push(["private", prId, id, on]);
+      return { ok: null };
+    },
     submitReviewCalls: [],
     submitReviewImpl: async () => ({ ok: null }),
     commentHunks: () => m.commentHunksImpl(),
     async addReviewDraft(prId, d) {
       m.draftCalls.push(["add", prId, d]);
-      return { ok: { id: 100 + m.draftCalls.length, path: d.path, anchor: d.anchor, body: d.body, placed: true } };
+      return { ok: { id: 100 + m.draftCalls.length, path: d.path, anchor: d.anchor, body: d.body, placed: true, reply_to: d.reply_to, private: d.private } };
     },
     async updateReviewDraft(prId, id, body, onFile) {
       m.draftCalls.push(["update", prId, id, body, onFile]);

@@ -1,6 +1,7 @@
-//! Submitting a review (R5): the only thing the app ever writes to GitHub.
+//! Submitting a review, answering a review thread and resolving one (R5): the
+//! only things the app ever writes to GitHub.
 //!
-//! Four fixed mutations, each taking one `$input`. A review with comments is
+//! Seven fixed mutations, each taking one `$input`. A review with comments is
 //! first created unsubmitted (only its author can see it), checked, completed
 //! and then submitted; when anything goes wrong on the way it is deleted
 //! again. So a review arrives whole or not at all. When a call's outcome is
@@ -20,8 +21,15 @@ submitPullRequestReview(input: $input) { pullRequestReview { id state } } }";
 const DELETE: &str = "mutation OctolocoDeleteReview($input: DeletePullRequestReviewInput!) { \
 deletePullRequestReview(input: $input) { pullRequestReview { id } } }";
 
+const REPLY: &str = "mutation OctolocoReply($input: AddPullRequestReviewThreadReplyInput!) { \
+addPullRequestReviewThreadReply(input: $input) { comment { id } } }";
+const RESOLVE: &str = "mutation OctolocoResolve($input: ResolveReviewThreadInput!) { \
+resolveReviewThread(input: $input) { thread { id isResolved } } }";
+const REOPEN: &str = "mutation OctolocoReopen($input: UnresolveReviewThreadInput!) { \
+unresolveReviewThread(input: $input) { thread { id isResolved } } }";
+
 /// Every mutation the app can run; the allow-list compares word for word.
-pub const MUTATIONS: &[&str] = &[CREATE, ADD_THREAD, SUBMIT, DELETE];
+pub const MUTATIONS: &[&str] = &[CREATE, ADD_THREAD, SUBMIT, DELETE, REPLY, RESOLVE, REOPEN];
 
 /// What is on GitHub now: read before sending and when an outcome is unknown.
 pub const LOOK: &str = "query($id: ID!) { viewer { login } node(id: $id) { \
@@ -29,7 +37,13 @@ pub const LOOK: &str = "query($id: ID!) { viewer { login } node(id: $id) { \
 reviews(last: 50) { nodes { id state viewerDidAuthor } } \
 pending: reviews(last: 5, states: [PENDING]) { nodes { id state viewerDidAuthor } } } } }";
 
-/// One of the four mutations and its input.
+/// One thread as it is on GitHub now.
+pub const LOOK_THREAD: &str = "query($id: ID!) { viewer { login } node(id: $id) { \
+... on PullRequestReviewThread { isResolved \
+comments(last: 20) { nodes { id viewerDidAuthor } } \
+pullRequest { id reviews(last: 5, states: [PENDING]) { nodes { viewerDidAuthor } } } } } }";
+
+/// One of the mutations and its input.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReviewMutation {
     query: &'static str,
@@ -80,6 +94,13 @@ pub struct OutThread {
     pub lines: Option<(Spot, Spot)>,
 }
 
+/// An answer to a thread that is on GitHub.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutReply {
+    pub thread_id: String,
+    pub body: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutReview {
     pub pr_id: String,
@@ -88,6 +109,7 @@ pub struct OutReview {
     pub event: Event,
     pub body: String,
     pub threads: Vec<OutThread>,
+    pub replies: Vec<OutReply>,
     /// Send even when the PR has newer commits.
     pub anyway: bool,
 }
@@ -235,7 +257,7 @@ pub async fn send<C: GhClient>(c: &C, login: &str, r: &OutReview) -> Result<(), 
     let known: HashSet<&str> = before.mine.iter().map(|(id, _)| id.as_str()).collect();
 
     let mut input = json!({ "pullRequestId": r.pr_id, "commitOID": r.head });
-    let whole = r.threads.is_empty();
+    let whole = r.threads.is_empty() && r.replies.is_empty();
     if whole {
         input["event"] = r.event.as_str().into();
         if !r.body.is_empty() {
@@ -297,6 +319,18 @@ pub async fn send<C: GhClient>(c: &C, login: &str, r: &OutReview) -> Result<(), 
         }
     }
 
+    for t in &r.replies {
+        let input = json!({
+            "pullRequestReviewId": id, "pullRequestReviewThreadId": t.thread_id, "body": t.body,
+        });
+        match run(c, REPLY, input).await {
+            Step::Done(v) if replied(&v) => {}
+            Step::Done(_) => return Err(undo(c, &id, SendError::Refused).await),
+            Step::No(e) => return Err(undo(c, &id, e).await),
+            Step::Unknown => return Err(undo(c, &id, SendError::NotSent).await),
+        }
+    }
+
     let mut input = json!({ "pullRequestReviewId": id, "event": r.event.as_str() });
     if !r.body.is_empty() {
         input["body"] = r.body.as_str().into();
@@ -312,6 +346,125 @@ pub async fn send<C: GhClient>(c: &C, login: &str, r: &OutReview) -> Result<(), 
                 None => Err(SendError::Unsure),
             }
         }
+    }
+}
+
+fn replied(v: &Value) -> bool {
+    v["data"]["addPullRequestReviewThreadReply"]["comment"]["id"].is_string()
+}
+
+struct SeenThread {
+    resolved: bool,
+    /// An unsubmitted review of mine is on the PR.
+    pending: bool,
+    /// My comments in it.
+    mine: HashSet<String>,
+}
+
+/// Reads thread `id` of PR `pr_id` as `login`.
+async fn look_thread<C: GhClient>(
+    c: &C,
+    login: &str,
+    pr_id: &str,
+    id: &str,
+) -> Result<SeenThread, SendError> {
+    let v = c
+        .graphql_partial(LOOK_THREAD, &[("id", id)])
+        .await
+        .map_err(|e| match e {
+            GhError::GhMissing => SendError::GhMissing,
+            GhError::NotAuthenticated => SendError::NotAllowed,
+            GhError::Network(m) if m.contains("SAML") => SendError::NotAllowed,
+            _ => SendError::NotSent,
+        })?;
+    let t = &v["data"]["node"];
+    let (Some(me), Some(pr), Some(resolved)) = (
+        v["data"]["viewer"]["login"].as_str(),
+        t["pullRequest"]["id"].as_str(),
+        t["isResolved"].as_bool(),
+    ) else {
+        return Err(match error_of(&v) {
+            Some(SendError::NotAllowed) => SendError::NotAllowed,
+            _ => SendError::NotSent,
+        });
+    };
+    if !me.eq_ignore_ascii_case(login) {
+        return Err(SendError::WrongAccount);
+    }
+    if pr != pr_id {
+        return Err(SendError::Refused);
+    }
+    let by_me = |list: &Value| -> Vec<Value> {
+        let all = list["nodes"].as_array().cloned().unwrap_or_default();
+        all.into_iter()
+            .filter(|n| n["viewerDidAuthor"] == true)
+            .collect()
+    };
+    Ok(SeenThread {
+        resolved,
+        pending: !by_me(&t["pullRequest"]["reviews"]).is_empty(),
+        mine: by_me(&t["comments"])
+            .iter()
+            .filter_map(|n| Some(n["id"].as_str()?.to_string()))
+            .collect(),
+    })
+}
+
+/// Answers a thread at once, outside a review.
+pub async fn reply<C: GhClient>(
+    c: &C,
+    login: &str,
+    pr_id: &str,
+    r: &OutReply,
+) -> Result<(), SendError> {
+    let before = look_thread(c, login, pr_id, &r.thread_id).await?;
+    // GitHub would add the answer to that review, where nobody sees it.
+    if before.pending {
+        return Err(SendError::PendingThere);
+    }
+    let input = json!({ "pullRequestReviewThreadId": r.thread_id, "body": r.body });
+    match run(c, REPLY, input).await {
+        Step::Done(v) if replied(&v) => Ok(()),
+        Step::Done(_) => Err(SendError::Unsure),
+        Step::No(e) => Err(e),
+        Step::Unknown => {
+            let now = look_thread(c, login, pr_id, &r.thread_id)
+                .await
+                .map_err(|_| SendError::Unsure)?;
+            if now.mine.is_subset(&before.mine) {
+                Err(SendError::NotSent)
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Resolves a thread, or reopens it.
+pub async fn set_resolved<C: GhClient>(
+    c: &C,
+    login: &str,
+    pr_id: &str,
+    thread_id: &str,
+    on: bool,
+) -> Result<(), SendError> {
+    if look_thread(c, login, pr_id, thread_id).await?.resolved == on {
+        return Ok(());
+    }
+    let (query, field) = if on {
+        (RESOLVE, "resolveReviewThread")
+    } else {
+        (REOPEN, "unresolveReviewThread")
+    };
+    match run(c, query, json!({ "threadId": thread_id })).await {
+        Step::Done(v) if v["data"][field]["thread"]["isResolved"] == on => Ok(()),
+        Step::Done(_) => Err(SendError::Refused),
+        Step::No(e) => Err(e),
+        Step::Unknown => match look_thread(c, login, pr_id, thread_id).await {
+            Ok(t) if t.resolved == on => Ok(()),
+            Ok(_) => Err(SendError::NotSent),
+            Err(_) => Err(SendError::Unsure),
+        },
     }
 }
 
