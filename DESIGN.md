@@ -108,6 +108,7 @@ Swipe · Pixel diff, at Fit, 100% or 400%.
 and time on those from GitHub, resolved ones folded. A line comment sits under its last line, a file comment under the
 file's name, an image comment under the image with the number of its area. Drag over the line numbers, or shift-click,
 for several lines; a `+` shows on the numbers that take a comment. *Mark an area* on an image draws a numbered box.
+*Suggest a change* (Ctrl G) puts the lines in the comment to edit; a suggestion reads as a small diff, old lines over new.
 Typed text is never thrown away: leaving a comment open keeps it as a waiting one.
 
 **Finish review** (`r`) is a popover under its button and the only place that sends: Comment / Approve / Request

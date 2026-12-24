@@ -179,6 +179,16 @@ fn area_ok(a: &Area) -> bool {
             .is_some_and(|b| b <= a.image_height)
 }
 
+/// Whether a comment holds a change for GitHub to apply: a fenced block named
+/// "suggestion".
+fn suggests(body: &str) -> bool {
+    body.lines().any(|l| {
+        let l = l.trim();
+        let name = l.trim_start_matches(['`', '~']);
+        l.len() - name.len() >= 3 && name.trim().eq_ignore_ascii_case("suggestion")
+    })
+}
+
 /// Where a waiting comment belongs in the PR as it is now, if anywhere.
 fn place(clone: &Path, files: &[FileChange], d: &DraftRow, anchor: Anchor) -> Option<Anchor> {
     let f = files.iter().find(|f| f.path == d.path)?;
@@ -196,25 +206,47 @@ fn place(clone: &Path, files: &[FileChange], d: &DraftRow, anchor: Anchor) -> Op
             if f.old_blob == d.old_blob && f.new_blob == d.new_blob {
                 return Some(anchor);
             }
-            let find = |s: LineSpot| {
-                let (was, is) = if s.old {
+            let changes = |old: bool| {
+                let (was, is) = if old {
                     (&d.old_blob, &f.old_blob)
                 } else {
                     (&d.new_blob, &f.new_blob)
                 };
                 if was == is {
-                    return Some(s);
+                    return Some(Vec::new());
                 }
-                let diff = git::text_diff(clone, was.as_deref(), is.as_deref(), false).ok()?;
-                let TextDiff::Text { changes, .. } = diff else {
-                    return None;
-                };
-                Some(LineSpot {
-                    line: git::moved_line(&changes, s.line.checked_sub(1)?)? + 1,
-                    ..s
-                })
+                match git::text_diff(clone, was.as_deref(), is.as_deref(), false) {
+                    Ok(TextDiff::Text { changes, .. }) => Some(changes),
+                    _ => None,
+                }
             };
-            let (start, end) = (find(start)?, find(end)?);
+            let first = changes(start.old)?;
+            let last = if start.old == end.old {
+                first.clone()
+            } else {
+                changes(end.old)?
+            };
+            let find = |changes: &[git::Change], line: u32| {
+                Some(git::moved_line(changes, line.checked_sub(1)?)? + 1)
+            };
+            let from = LineSpot {
+                line: find(&first, start.line)?,
+                ..start
+            };
+            let to = LineSpot {
+                line: find(&last, end.line)?,
+                ..end
+            };
+            // A suggestion replaces every line in between, so it must not
+            // undo what was changed there since (U66).
+            if !start.old && !end.old && suggests(&d.body) {
+                let whole = (start.line..=end.line)
+                    .all(|l| find(&first, l) == Some(from.line + (l - start.line)));
+                if !whole {
+                    return None;
+                }
+            }
+            let (start, end) = (from, to);
             let hunks = hunks_of(clone, f.old_blob.as_deref(), f.new_blob.as_deref());
             fits(&hunks, start, end).then_some(Anchor::Lines { start, end })
         }

@@ -3,6 +3,7 @@
   // place, resolved or unresolved state and its comments, oldest first. Its
   // "Open in browser" button hands the thread's URL to the opener; it is a
   // button, not a link, so the app window never navigates.
+  import CommentText from "../../review/CommentText.svelte";
   import type { Thread } from "../../bindings";
   import { openExternal, type OpenUrl } from "../../opener";
   import Avatar from "../../ui/Avatar.svelte";
@@ -100,7 +101,7 @@
                         <span class="who">{c.author_login ?? "unknown"}</span>
                         <time datetime={c.created_at} title={fullTime(c.created_at)}>{timeAgo(c.created_at, now)}</time>
                       </div>
-                      <p class="body">{tidy(c.body ?? "")}{cut(c.body ?? "") ? "…" : ""}</p>
+                      <div class="body"><CommentText body={tidy(c.body ?? "")} cut={cut(c.body ?? "")} /></div>
                       {#if cut(c.body ?? "") && url}<p class="more">Shortened here. Open in browser to read it all.</p>{/if}
                     </div>
                   </li>
@@ -147,7 +148,7 @@
   .by { display: flex; align-items: baseline; gap: var(--s-2); }
   .who { font-weight: 600; }
   time { font: var(--t-mono); font-size: 11.5px; color: var(--muted); }
-  .body { margin: var(--s-1) 0 0; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .body { margin: var(--s-1) 0 0; color: var(--text-2); }
   .more { margin: var(--s-1) 0 0; font: var(--t-chip); color: var(--muted); }
   .none { margin: 0; color: var(--muted); font: var(--t-body); }
   .pad { padding: var(--s-3); }

@@ -171,6 +171,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U63 [approved, must] Finish review sends the waiting comments and a summary as one review: comment, approve or request changes. My own PR can only be commented on. If commits arrived meanwhile it says so before sending. Or I only mark the PR reviewed here, which sends nothing. | gate: src/lib/review/ReviewView.test.ts | serves: U62
 - U64 [approved, must] On an image I can mark an area of the old or the new version and comment on it. GitHub has no such comment, so it is sent as a comment on the file that names the area in words; Octoloco draws the area again when it reads one. | gate: src-tauri/src/commands/review_draft_tests.rs | serves: U61, U62
 - U65 [approved, must] Review threads already on GitHub show in the review view at their lines, read-only, with a link to answer them there. | gate: src/lib/review/ReviewView.test.ts | serves: U62
+- U66 [approved, must] In a comment on lines of the new version I can suggest a change: the lines are put in the comment to edit, in GitHub's own suggestion format, so the author can apply it there. Suggestions show as a small diff. One whose lines changed since is not sent until I place it on the file or delete it, and it says so where GitHub cannot apply one. | gate: src/lib/review/suggest.test.ts | serves: U62
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs

@@ -4,6 +4,7 @@
   import type { ReviewDraft, ReviewVerdict, SubmitError } from "../bindings";
   import Icon from "../shell/Icon.svelte";
   import Popover from "../ui/Popover.svelte";
+  import { gist } from "./suggest";
   import { placeName } from "./anchor";
 
   export type Choice = ReviewVerdict | "Mark";
@@ -103,9 +104,9 @@
                 <button type="button" class="show" onclick={() => onshow(d)}>
                   {#if !d.placed}<span class="lost" title="It has lost its place"><Icon name="warn" size={13} /></span>{/if}
                   <span class="where">{d.path.split("/").pop()} · {placeName(d.anchor)}</span>
-                  <span class="text">{d.body}</span>
+                  <span class="text">{gist(d.body)}</span>
                 </button>
-                <button type="button" class="del" aria-label="Delete comment: {d.body.slice(0, 40)}" title="Delete" onclick={() => ondelete(d)}><Icon name="trash" size={14} /></button>
+                <button type="button" class="del" aria-label="Delete comment: {gist(d.body).slice(0, 40)}" title="Delete" onclick={() => ondelete(d)}><Icon name="trash" size={14} /></button>
               </li>
             {/each}
           </ul>

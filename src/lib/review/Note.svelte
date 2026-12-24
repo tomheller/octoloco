@@ -8,12 +8,15 @@
   import Avatar from "../ui/Avatar.svelte";
   import { actorFromLogin } from "../ui/avatar";
   import Composer from "./Composer.svelte";
-  import { areaOf, placeName } from "./anchor";
+  import CommentText from "./CommentText.svelte";
+  import { areaOf, linesOf, placeName } from "./anchor";
+  import { hasSuggestion } from "./suggest";
 
   let {
     draft = null,
     thread = null,
     n = null,
+    target = null,
     editing = false,
     onediting,
     onedit,
@@ -25,6 +28,8 @@
     thread?: ReviewThread_Serialize | null;
     /** The number of its area on the image. */
     n?: number | null;
+    /** Its lines in the new version, which a suggestion replaces (U66). */
+    target?: readonly string[] | null;
     /** Which comment is being changed is the parent's: it ends all editing before sending. */
     editing?: boolean;
     onediting?: (on: boolean) => void;
@@ -50,6 +55,7 @@
   <Composer
     place={placeName(draft.anchor)}
     text={draft.body}
+    target={linesOf(draft.anchor) ? target : undefined}
     onsave={async (b) => (await onedit?.(b)) ?? false}
     oncancel={() => onediting?.(false)}
   />
@@ -63,7 +69,10 @@
         <button type="button" class="act" onclick={() => ondelete?.()}>Delete</button>
       </span>
     </div>
-    <p class="body">{draft.body}</p>
+    <div class="body"><CommentText body={draft.body} was={target} /></div>
+    {#if draft.placed && !target && hasSuggestion(draft.body)}
+      <div class="gone" role="status" data-testid="cannot-apply"><Icon name="warn" size={14} /><span>GitHub cannot apply this suggestion here. It works on lines of the new version only.</span></div>
+    {/if}
     {#if !draft.placed}
       <div class="gone" role="status">
         <Icon name="warn" size={14} />
@@ -88,7 +97,7 @@
         <div>
           <span class="who">{c.author ?? "unknown"}</span>
           <time datetime={c.at} title={fullTime(c.at)}>{timeAgo(c.at, Date.now())}</time>
-          <p class="body">{c.body.trim()}{long(c.body) ? "…" : ""}</p>
+          <div class="body"><CommentText body={c.body} was={thread.outdated ? null : target} cut={long(c.body)} /></div>
         </div>
       </div>
     {/each}

@@ -39,7 +39,8 @@ reads GitHub, with one exception: a review you write and submit yourself.
 - **A review view.** Read the changes over the whole window, from your local
   clone: unified or side by side, files marked viewed until they change, and
   only what is new since your last review, even after a force push. Comment on
-  lines, files or a marked area of an image, then approve, comment or request
+  lines, files or a marked area of an image, suggest a change the author can
+  apply on GitHub, then approve, comment or request
   changes in one go. Images compare side by side, as an onion overlay, with a
   swipe or pixel by pixel.
 - **From inbox to editor in one key.** Open a PR in its own git worktree, next

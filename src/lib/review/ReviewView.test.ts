@@ -305,6 +305,47 @@ describe("comments", () => {
     await waitFor(() => expect(screen.getAllByTestId("draft")).toHaveLength(1));
   });
 
+  it("suggests a change of the picked lines (U66)", async () => {
+    await ready();
+    await press("c");
+    const code = (screen.getAllByTestId("diff-row")[2].querySelector(".line")!.textContent ?? "").trim();
+    await type("Shorter:");
+    await fireEvent.click(screen.getByTestId("suggest"));
+    const box = screen.getByPlaceholderText(/Write a comment/) as HTMLTextAreaElement;
+    expect(box.value).toContain("Shorter:\n\n```suggestion\n");
+    expect(box.value).toContain(code);
+    // Unchanged, it says nothing, and there is one at most.
+    expect((screen.getByTestId("composer-save") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("suggest") as HTMLButtonElement).disabled).toBe(true);
+    const body = "Shorter:\n\n```suggestion\nx()\n```";
+    await type(body);
+    await fireEvent.click(screen.getByTestId("composer-save"));
+    const shown = await screen.findByTestId("suggestion");
+    expect(shown.querySelector(".was")!.textContent).toContain(code);
+    expect(shown.querySelector(".now")!.textContent).toBe("+x()");
+    expect(screen.getByTestId("draft").textContent).toContain("Shorter:");
+    expect(api.draftCalls[0][2]).toMatchObject({ anchor: L(2), body });
+  });
+
+  it("keeps no suggestion nobody changed, and offers none on removed lines or files", async () => {
+    await ready();
+    await press("c");
+    await fireEvent.keyDown(screen.getByPlaceholderText(/Write a comment/), { key: "g", ctrlKey: true });
+    await waitFor(() => expect((screen.getByPlaceholderText(/Write a comment/) as HTMLTextAreaElement).value).toContain("```suggestion"));
+    await fireEvent.pointerDown(number(1, 0), { button: 0 });
+    await fireEvent.pointerUp(window);
+    screen.getByText("Old line 2");
+    expect((screen.getByTestId("suggest") as HTMLButtonElement).disabled).toBe(true);
+    await press("f");
+    expect(screen.queryByTestId("suggest")).toBeNull();
+    expect(api.draftCalls).toEqual([]);
+  });
+
+  it("says when GitHub could not apply a suggestion", async () => {
+    await ready(one({ drafts: [draft({ anchor: "File", body: "```suggestion\nx\n```" })] }));
+    screen.getByTestId("cannot-apply");
+  });
+
   it("shows threads from GitHub at their lines, unfolding those", async () => {
     const big = Array.from({ length: 60 }, (_, i) => `l${i}`).join("\n") + "\n";
     api.reviewFileImpl = async () => ({ ok: { Text: { old: big, new: big.replace("l5\n", "L5\n"), changes: [{ old_start: 5, old_count: 1, new_start: 5, new_count: 1 }] } } });

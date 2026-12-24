@@ -1,13 +1,15 @@
 <script lang="ts">
   // Writing or changing a comment (U62). What was typed is never lost: leaving
   // the file or the view keeps it as a waiting comment; only Cancel drops it.
-  import { onDestroy, onMount, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import Kbd from "../ui/Kbd.svelte";
+  import { hasSuggestion, partsOf, sameLines, suggestionOf } from "./suggest";
 
   let {
     place,
     text = "",
     unsaved = false,
+    target,
     onsave,
     oncancel,
   }: {
@@ -15,6 +17,8 @@
     text?: string;
     /** `text` was typed before but could not be kept yet. */
     unsaved?: boolean;
+    /** The lines a suggestion would replace (U66); null where GitHub takes none, left out when not about lines. */
+    target?: readonly string[] | null;
     /** Resolves false when it could not be kept. */
     onsave: (body: string) => Promise<boolean>;
     oncancel: () => void;
@@ -27,7 +31,25 @@
   let busy = $state(false);
   let failed = $state(false);
   let settled = false;
-  const ready = $derived(body.trim() !== "");
+  const parts = $derived(partsOf(body));
+  const suggests = $derived(hasSuggestion(body));
+  /** A suggestion that changes nothing yet. */
+  const same = $derived(!!target && parts.some((p) => "suggestion" in p && sameLines(p.suggestion, target)));
+  /** There are words of the user's own in it. */
+  const typed = $derived(body.trim() !== "" && !(same && parts.length === 1));
+  const ready = $derived(typed && !same);
+
+  async function suggest() {
+    if (!target || suggests || busy) return;
+    const before = body.trim() ? `${body.trimEnd()}\n\n` : "";
+    const block = suggestionOf(target);
+    body = before + block;
+    await tick();
+    // The lines are selected, so typing replaces them.
+    const from = before.length + block.indexOf("\n") + 1;
+    el?.focus();
+    el?.setSelectionRange(from, Math.max(from, before.length + block.lastIndexOf("\n")));
+  }
 
   async function save() {
     if (!ready || busy) return;
@@ -46,10 +68,13 @@
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       void save();
+    } else if (e.key.toLowerCase() === "g" && (e.ctrlKey || e.metaKey) && target !== undefined) {
+      e.preventDefault();
+      void suggest();
     } else if (e.key === "Escape") {
       // Never the whole view, and never words already written.
       e.preventDefault();
-      if (body.trim() === first.trim()) cancel();
+      if (!typed || body.trim() === first.trim()) cancel();
     }
   }
 
@@ -59,15 +84,24 @@
     el?.closest("form")?.scrollIntoView?.({ block: "nearest" });
   });
   onDestroy(() => {
-    if (!settled && ready && body.trim() !== first.trim()) void keep(body);
+    if (!settled && typed && body.trim() !== first.trim()) void keep(body);
   });
 </script>
 
 <form class="note composer" data-testid="composer" onsubmit={(e) => { e.preventDefault(); void save(); }}>
-  <div class="note-head"><strong>{place}</strong></div>
-  <textarea rows="3" aria-label="Comment on: {place}" placeholder="Write a comment. Markdown works." bind:value={body} bind:this={el} {onkeydown}></textarea>
+  <div class="note-head">
+    <strong>{place}</strong>
+    {#if target !== undefined}
+      <span class="acts">
+        <button type="button" class="act" data-testid="suggest" disabled={!target || suggests}
+          title={!target ? "GitHub can only change lines of the new version" : suggests ? "There is a suggestion in it already" : "Put the lines in the comment, to change them (Ctrl G)"}
+          onclick={() => void suggest()}>Suggest a change</button>
+      </span>
+    {/if}
+  </div>
+  <textarea class:code={suggests} rows={suggests ? Math.min(16, body.split("\n").length + 1) : 3} aria-label="Comment on: {place}" placeholder="Write a comment. Markdown works." bind:value={body} bind:this={el} {onkeydown}></textarea>
   <div class="note-foot">
-    {#if failed}<span class="bad" role="alert">That could not be saved. Try again.</span>{:else}<span class="hint"><Kbd keys="Ctrl Enter" /> to save</span>{/if}
+    {#if failed}<span class="bad" role="alert">That could not be saved. Try again.</span>{:else if same}<span class="hint">Change the suggested lines first</span>{:else}<span class="hint"><Kbd keys="Ctrl Enter" /> to save</span>{/if}
     <button type="button" class="btn sm" onclick={cancel}>Cancel</button>
     <button type="submit" class="btn sm primary" data-testid="composer-save" disabled={!ready || busy}>{first ? "Save" : "Add comment"}</button>
   </div>
@@ -75,6 +109,7 @@
 
 <style>
   textarea { display: block; width: 100%; min-height: 72px; padding: var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: var(--t-body); resize: vertical; }
+  textarea.code { font: var(--t-mono); line-height: 1.5; tab-size: 4; }
   .hint { margin-right: auto; color: var(--muted); }
   .bad { margin-right: auto; color: var(--fail-fg); }
 </style>

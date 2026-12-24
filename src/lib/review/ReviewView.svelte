@@ -16,6 +16,7 @@
   import Note from "./Note.svelte";
   import TextDiff from "./TextDiff.svelte";
   import { areaOf, linesOf, placeName, sameSpot } from "./anchor";
+  import { targetOf } from "./suggest";
   import { IMAGE_MODES, loadPrefs, savePrefs, type ReviewPrefs } from "./prefs";
   import { treeOrder, treeRows } from "./tree";
 
@@ -142,6 +143,7 @@
   /** Since my review, the old side is not the PR's, so its lines have no place here. */
   const oldSide = $derived(scope === "all");
   const asLines = $derived(!!current && "diff" in current && typeof current.diff === "object");
+  const newText = $derived(current && "diff" in current && typeof current.diff === "object" ? current.diff.Text.new : null);
   const inline = (i: Item) => {
     const l = linesOf(i.anchor);
     return !!l && asLines && i.draft?.placed !== false && (oldSide || (!l.start.old && !l.end.old));
@@ -462,7 +464,7 @@
 
 {#snippet note(i: Item, n: number | null)}
   <div data-note={i.key}>
-    <Note draft={i.draft} thread={i.thread} {n} editing={!!i.draft && editing === i.draft.id}
+    <Note draft={i.draft} thread={i.thread} {n} target={inline(i) ? targetOf(i.anchor, newText) : null} editing={!!i.draft && editing === i.draft.id}
       onediting={(on) => { composing = null; editing = on && i.draft ? i.draft.id : null; }}
       onedit={i.draft ? editor(i.draft) : undefined}
       ondelete={() => { if (i.draft) void drop(i.draft); }}
@@ -472,7 +474,7 @@
 {#snippet writer()}
   {#if composing}
     {#key composing}
-      <Composer place={placeName(composing.anchor)} text={composing.text ?? ""} unsaved={!!composing.text} onsave={adder(composing)} oncancel={() => (composing = null)} />
+      <Composer place={placeName(composing.anchor)} target={composingLines ? targetOf(composing.anchor, newText) : undefined} text={composing.text ?? ""} unsaved={!!composing.text} onsave={adder(composing)} oncancel={() => (composing = null)} />
     {/key}
   {/if}
 {/snippet}
@@ -723,10 +725,10 @@
   .notes :global([data-note] + *) { margin-top: 0; }
   .review :global(.note-head) { display: flex; align-items: center; gap: var(--s-2); min-height: 20px; }
   .review :global(.note-foot) { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); }
-  .review :global(.note .body) { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .review :global(.note .acts) { margin-left: auto; display: inline-flex; gap: var(--s-1); }
   .review :global(.note .act) { display: inline-flex; align-items: center; gap: var(--s-1); padding: 2px var(--s-1_5); border: 0; border-radius: var(--r-xs); background: none; color: var(--text-2); font: var(--t-chip); font-weight: 500; cursor: pointer; }
-  .review :global(.note .act:hover) { background: var(--hover); }
+  .review :global(.note .act:disabled) { opacity: 0.55; cursor: default; }
+  .review :global(.note .act:hover:not(:disabled)) { background: var(--hover); }
   .review :global(.note .chip) { display: inline-flex; align-items: center; gap: var(--s-1); padding: 3px var(--s-1_5); border-radius: var(--r-xs); font: var(--t-label); }
   .review :global(.note .chip.wait) { background: var(--wait-bg); color: var(--wait-fg); }
   .review :global(.note .chip.done) { background: var(--done-bg); color: var(--done-fg); }

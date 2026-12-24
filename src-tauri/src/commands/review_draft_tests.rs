@@ -231,6 +231,25 @@ fn a_waiting_comment_moves_with_its_lines_or_says_they_are_gone() {
     assert_eq!(t.open().drafts.len(), 3);
 }
 
+#[test]
+fn a_suggestion_never_covers_lines_that_changed_since() {
+    let t = setup("rvd-suggest");
+    let block = "Shorter:\n\n```suggestion\nx\n```";
+    let words = t.add("code.txt", lines(false, 5, 7), "words").unwrap();
+    let over = t.add("code.txt", lines(false, 5, 7), block).unwrap();
+    let kept = t.add("code.txt", lines(false, 7, 8), block).unwrap();
+    // The line in the middle changed, the ones at both ends did not.
+    t.push(&format!("0\n{}", TEXT.replace("f\n", "FF\n")), "two");
+    let now = |id: u32| t.open().drafts.into_iter().find(|d| d.id == id).unwrap();
+    assert!(now(words.id).placed);
+    assert!(!now(over.id).placed);
+    assert_eq!(
+        (now(kept.id).anchor, now(kept.id).placed),
+        (lines(false, 8, 9), true)
+    );
+    assert!(!suggests("a ```suggestion``` in words") && !suggests("``suggestion"));
+}
+
 #[tokio::test]
 async fn a_submitted_review_carries_everything_and_clears_it() {
     let t = setup("rvd-submit");
