@@ -37,12 +37,15 @@ struct Row {
 
 fn open_prs(c: &rusqlite::Connection, pr_id: &str) -> DbResult<Vec<Row>> {
     Ok(c.prepare(
-        "SELECT p.node_id, p.head_ref, p.base_ref, p.head_sha, p.repo_id, r.full_name, p.number,
+        // Nothing here builds on a fork's branch, whatever it is called; one
+        // into a branch of its own name is a fork's for sure.
+        "SELECT p.node_id,
+                CASE WHEN p.is_fork = 1 OR p.head_ref = p.base_ref THEN '' ELSE p.head_ref END,
+                p.base_ref, p.head_sha, p.repo_id, r.full_name, p.number,
                 p.title
            FROM pull_request p JOIN repo r ON r.id = p.repo_id
           WHERE p.repo_id = (SELECT repo_id FROM pull_request WHERE node_id = ?1)
             AND p.state = 'OPEN' AND p.head_ref IS NOT NULL AND p.base_ref IS NOT NULL
-            -- A fork's PR from its own `main` is under nothing.
             AND p.head_ref <> coalesce(r.default_branch, '')
           ORDER BY p.number",
     )?
@@ -118,7 +121,8 @@ pub fn pr_stack(db: State<'_, Arc<Db>>, pr_id: String) -> Result<Vec<StackPr>, R
 mod tests {
     use super::*;
 
-    /// PRs as (number, head branch, base branch) in a repo with branch `main`.
+    /// PRs as (number, head branch, base branch) in a repo with branch `main`;
+    /// a head `fork:x` is branch `x` of a fork.
     fn numbers(tag: &str, prs: &[(i32, &str, &str)], of: i32) -> Vec<i32> {
         let dir = std::env::temp_dir().join(format!("octoloco-stack-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -132,12 +136,14 @@ mod tests {
                  VALUES (1, 1, 'r', 'o/r', 'main');",
             )?;
             for (n, head, base) in prs {
+                let fork = head.starts_with("fork:");
+                let head = head.trim_start_matches("fork:");
                 c.execute(
                     "INSERT INTO pull_request (node_id, repo_id, number, title, url, state,
                          head_ref, base_ref, head_sha, created_at, remote_updated_at,
-                         summary_fetched_at)
-                     VALUES (?1, 1, ?2, 't', 'u', 'OPEN', ?3, ?4, ?5, 't', 't', 't')",
-                    rusqlite::params![format!("PR_{n}"), n, head, base, "a".repeat(40)],
+                         summary_fetched_at, is_fork)
+                     VALUES (?1, 1, ?2, 't', 'u', 'OPEN', ?3, ?4, ?5, 't', 't', 't', ?6)",
+                    rusqlite::params![format!("PR_{n}"), n, head, base, "a".repeat(40), fork],
                 )?;
             }
             let mark = store::Reviewed {
@@ -175,6 +181,16 @@ mod tests {
     fn a_fork_s_main_and_circles_make_no_stack() {
         let fork = [(1, "main", "main"), (2, "x", "main"), (3, "y", "main")];
         assert!(numbers("fork", &fork, 2).is_empty());
+        // Its `develop` is not the one here, known as a fork's or not yet.
+        for head in ["fork:develop", "develop"] {
+            let fork = [(1, head, "develop"), (2, "x", "develop")];
+            assert!(numbers("fork2", &fork, 2).is_empty());
+        }
+        let fork = [(1, "fork:develop", "main"), (2, "x", "develop")];
+        assert!(numbers("fork3", &fork, 2).is_empty());
+        // But a fork's PR may be the top of a stack.
+        let top = [(1, "a", "main"), (2, "fork:x", "a")];
+        assert_eq!(numbers("fork4", &top, 2), [1, 2]);
         let circle = [(1, "a", "b"), (2, "b", "a")];
         assert!(numbers("circle", &circle, 1).is_empty());
     }

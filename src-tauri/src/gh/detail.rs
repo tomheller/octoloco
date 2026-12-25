@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::collections::HashSet;
 
 /// Most PRs fetched by one query. Per PR the query asks for at most
-/// 50 reviews, 50 threads x 20 comments, 50 comments, 100 checks, 100
+/// 50 reviews, 100 threads x 100 comments, 100 comments, 100 checks, 100
 /// changed files and 100 timeline items, so a batch stays far below GitHub's node limit.
 pub const MAX_BATCH: usize = 10;
 
@@ -41,12 +41,12 @@ pub fn node_id_ok(id: &str) -> bool {
 /// The fields fetched for every PR. Read-only selection set; no node id
 /// or other caller value ever appears in it.
 pub const DETAIL_FRAGMENT: &str = "fragment PrDetail on PullRequest { \
-id number updatedAt headRefOid \
-reviews(last: 50) { nodes { id state submittedAt \
+id number updatedAt headRefOid isCrossRepository body \
+reviews(last: 50) { nodes { id state submittedAt body \
 author { __typename login } commit { oid } } } \
-reviewThreads(last: 50) { nodes { id path line startLine diffSide startDiffSide isResolved isOutdated \
+reviewThreads(last: 100) { totalCount nodes { id path line startLine diffSide startDiffSide isResolved isOutdated \
 comments(first: 100) { nodes { id bodyText url createdAt author { __typename login } } } } } \
-comments(last: 50) { nodes { id bodyText url createdAt author { __typename login } } } \
+comments(last: 100) { totalCount nodes { id body bodyText url createdAt author { __typename login } } } \
 files(first: 100) { totalCount nodes { path additions deletions changeType } } \
 commits(last: 1) { nodes { commit { oid statusCheckRollup { \
 contexts(first: 100) { nodes { __typename \
@@ -179,13 +179,18 @@ pub struct Review {
     pub commit_sha: Option<String>,
     /// `None` while the review is pending.
     pub submitted_at: Option<String>,
+    /// Its summary, as Markdown.
+    pub body: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comment {
     pub id: String,
     pub author: Option<Actor>,
+    /// As plain text.
     pub body: String,
+    /// As Markdown; only for general comments.
+    pub markdown: Option<String>,
     pub url: String,
     pub created_at: String,
 }
@@ -244,10 +249,17 @@ pub struct PrDetail {
     pub number: u64,
     pub updated_at: String,
     pub head_sha: String,
+    /// The head branch is in a fork.
+    pub is_fork: bool,
+    /// The description, as Markdown.
+    pub body: String,
     pub reviews: Vec<Review>,
+    /// The newest threads; `threads_total` counts all.
     pub threads: Vec<Thread>,
-    /// PR-level (issue) comments.
+    pub threads_total: Option<u64>,
+    /// PR-level (issue) comments, the newest.
     pub comments: Vec<Comment>,
+    pub comments_total: Option<u64>,
     /// Check runs on the head commit (status contexts are not check runs).
     pub check_runs: Vec<CheckRun>,
     pub events: Vec<TimelineEvent>,
@@ -279,6 +291,14 @@ fn node_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 
 #[derive(Deserialize)]
 struct Nodes<T> {
+    nodes: Vec<T>,
+}
+/// A list that also says how many there are in all.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Counted<T> {
+    #[serde(default)]
+    total_count: Option<u64>,
     nodes: Vec<T>,
 }
 #[derive(Deserialize)]
@@ -316,6 +336,8 @@ struct WireReview {
     id: String,
     state: ReviewState,
     submitted_at: Option<String>,
+    #[serde(default)]
+    body: String,
     author: Option<WireActor>,
     commit: Option<Oid>,
 }
@@ -325,6 +347,8 @@ struct WireComment {
     #[serde(deserialize_with = "node_id")]
     id: String,
     body_text: String,
+    #[serde(default)]
+    body: Option<String>,
     url: String,
     created_at: String,
     author: Option<WireActor>,
@@ -335,6 +359,7 @@ impl From<WireComment> for Comment {
             id: c.id,
             author: c.author.map(Actor::from),
             body: c.body_text,
+            markdown: c.body,
             url: c.url,
             created_at: c.created_at,
         }
@@ -448,9 +473,13 @@ struct WirePr {
     number: u64,
     updated_at: String,
     head_ref_oid: String,
+    #[serde(default)]
+    is_cross_repository: bool,
+    #[serde(default)]
+    body: String,
     reviews: Nodes<WireReview>,
-    review_threads: Nodes<WireThread>,
-    comments: Nodes<WireComment>,
+    review_threads: Counted<WireThread>,
+    comments: Counted<WireComment>,
     files: WireFiles,
     commits: Nodes<WirePrCommit>,
     timeline_items: Nodes<WireTimelineItem>,
@@ -517,6 +546,10 @@ impl From<WirePr> for PrDetail {
             number: w.number,
             updated_at: w.updated_at,
             head_sha: w.head_ref_oid,
+            is_fork: w.is_cross_repository,
+            body: w.body,
+            threads_total: w.review_threads.total_count,
+            comments_total: w.comments.total_count,
             reviews: w
                 .reviews
                 .nodes
@@ -527,6 +560,7 @@ impl From<WirePr> for PrDetail {
                     state: r.state,
                     commit_sha: r.commit.map(|c| c.oid),
                     submitted_at: r.submitted_at,
+                    body: r.body,
                 })
                 .collect(),
             threads: w

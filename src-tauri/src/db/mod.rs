@@ -49,6 +49,7 @@ mod review_session_tests;
 #[cfg(test)]
 mod saved_filter_tests;
 pub mod sync_state;
+pub mod talk;
 pub mod viewed;
 pub mod workspace_crud;
 #[cfg(test)]
@@ -206,6 +207,7 @@ fn migration_steps() -> Vec<M<'static>> {
         M::up(include_str!("../../migrations/0021_replies_and_notes.sql")),
         M::up(include_str!("../../migrations/0022_ci_notes_and_fixes.sql")),
         M::up(include_str!("../../migrations/0023_repo_map.sql")),
+        M::up(include_str!("../../migrations/0024_talk_text.sql")),
     ]
 }
 

@@ -265,3 +265,48 @@ fn a_tick_is_kept_until_it_is_taken_away() {
     assert_eq!(done(Some("u")), ["T1"]);
     assert!(done(None).is_empty());
 }
+
+#[test]
+fn a_ticked_thread_opens_again_when_someone_else_answers() {
+    let t = setup("fix-answer");
+    let say = |id: &str, who: &str, at: &str| {
+        t.db.write(|c| {
+            c.execute(
+                "INSERT INTO comment (id, pr_id, thread_id, author_login, created_at)
+                 VALUES (?1, ?2, 'T1', ?3, ?4)",
+                [id, PR_ID, who, at],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    };
+    let tick = |at: &str| {
+        t.db.write(|c| store::set_thread_done(c, PR_ID, "T1", Some(at)))
+            .unwrap();
+    };
+    let done = || {
+        !t.db
+            .read(|c| store::done_threads(c, PR_ID))
+            .unwrap()
+            .is_empty()
+    };
+    t.db.write(|c| {
+        c.execute("INSERT INTO me (id, login) VALUES (1, 'tom')", [])?;
+        c.execute(
+            "INSERT INTO review_thread (id, pr_id) VALUES ('T1', ?1)",
+            [PR_ID],
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    say("C1", "bob", "2026-12-01T10:00:00Z");
+    tick("2026-12-01T12:00:00Z");
+    assert!(done());
+    say("C2", "Tom", "2026-12-01T13:00:00Z");
+    assert!(done(), "my own answer leaves the tick");
+    // Written before the tick, but only synced after it.
+    say("C3", "bob", "2026-12-01T11:00:00Z");
+    assert!(!done());
+    tick("2026-12-01T14:00:00Z");
+    assert!(done());
+}

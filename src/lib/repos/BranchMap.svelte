@@ -13,7 +13,7 @@
   import { recall, remember } from "./listing";
 
   let { api, repo, now = Date.now(), onopen, onreview, onclose }: {
-    api: Pick<Api, "repoMap" | "refreshRepoMap">;
+    api: Pick<Api, "repoMap" | "refreshRepoMap" | "onSyncDone">;
     repo: { repo_id: number; full_name: string };
     now?: number;
     onopen: (pr: MapPr) => void;
@@ -75,7 +75,17 @@
       const at = Date.parse(r.ok.fetched_at ?? "");
       if (r.ok.cloned && !(Date.now() - at < FRESH_MS)) void refresh();
     });
-    return () => (alive = false);
+    // A review or a sync changes what the PRs need: read what is stored again.
+    let unlisten: (() => void) | undefined;
+    void api.onSyncDone(async () => {
+      const r = await api.repoMap(repo.repo_id);
+      // A fetch under way brings newer distances with it.
+      if (alive && !fetching && "ok" in r) map = r.ok;
+    }).then((u) => (alive ? (unlisten = u) : u())).catch(() => {});
+    return () => {
+      alive = false;
+      unlisten?.();
+    };
   });
 
   function onkeydown(e: KeyboardEvent) {

@@ -34,7 +34,7 @@ describe("U9 (item 147): prDetail() carries the changed-files fields", () => {
     expect(d.summary).toEqual(prSummary());
     expect([d.reviews, d.threads, d.comments, d.check_runs, d.events]).toEqual([[], [], [], [], []]);
     expect(Object.keys(d).sort()).toEqual(
-      ["check_runs", "comments", "events", "files", "files_total", "files_truncated", "reasons", "reviews", "summary", "threads"],
+      ["check_runs", "comments", "events", "files", "files_total", "files_truncated", "reasons", "reviews", "summary", "talk", "threads", "threads_total"],
     );
     expect(prDetail({ reviews: [] }).summary.node_id).toBe("PR_D");
   });

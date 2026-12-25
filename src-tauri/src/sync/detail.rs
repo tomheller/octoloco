@@ -37,7 +37,7 @@ use crate::db::detail::{
 };
 use crate::db::discovery::is_user_login;
 use crate::db::pr_files::{PrFileRow, set_pr_files_total, store_pr_files_in};
-use crate::db::{Db, DbError, DbResult};
+use crate::db::{Db, DbError, DbResult, talk};
 use crate::gh::client::GhClient;
 use crate::gh::detail::{
     Actor, ChangedFile, Comment, EventKind, MAX_BATCH, PrDetail, ReviewState, fetch_batch,
@@ -163,6 +163,27 @@ pub(crate) fn store_files(tx: &Transaction, prs: &[PrDetail]) -> DbResult<()> {
         let rows: Vec<PrFileRow> = p.files.iter().map(file_row).collect();
         store_pr_files_in(tx, &p.node_id, &rows)?;
         set_pr_files_total(tx, &p.node_id, p.files_total)?;
+    }
+    Ok(())
+}
+
+/// U78: stores what was written about each PR in full, and whether it comes
+/// from a fork. Runs inside the batch's transaction, after its rows.
+pub(crate) fn store_talk(tx: &Transaction, prs: &[PrDetail]) -> DbResult<()> {
+    for p in prs {
+        let t = talk::Talk {
+            body: &p.body,
+            reviews: p.reviews.iter().map(|r| (&*r.id, &*r.body)).collect(),
+            comments: p
+                .comments
+                .iter()
+                .filter_map(|c| Some((&*c.id, c.markdown.as_deref()?)))
+                .collect(),
+            threads_total: p.threads_total,
+            comments_total: p.comments_total,
+            is_fork: p.is_fork,
+        };
+        talk::store(tx, &p.node_id, &t)?;
     }
     Ok(())
 }
@@ -336,6 +357,7 @@ where
     db.write(|conn| {
         store_detail_then(conn, &batch, now, |tx, stored| {
             store_files(tx, &fetched)?;
+            store_talk(tx, &fetched)?;
             record_versions(tx, &fetched, now)?;
             recompute(tx, stored)
         })

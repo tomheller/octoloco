@@ -427,8 +427,7 @@
   }
 
   /** A session landing on a PR opens it in the detail pane like a row select. */
-  function onsessionselect(id: string) {
-    const r = needsMe.find((n) => n.node_id === id);
+  function onsessionselect(id: string, r: InboxRow | null) {
     if (!r) return;
     selectedId = id;
     openedId = id;
@@ -564,7 +563,7 @@
       <p class="loading" role="status" data-testid="inbox-loading">Loading your inbox…</p>
     {:else if vm && reviewing && !bucketView}
       <div class="session">
-        <ReviewSession bind:this={session} rows={needsMe} onselect={onsessionselect} onread={onreview ? (id) => { const r = needsMe.find((n) => n.node_id === id); if (r) onreview(r); } : undefined} onstate={onsession} ondone={actionsApi ? (id) => doneFromSession(id) : undefined} api={actionsApi ?? null} />
+        <ReviewSession bind:this={session} rows={needsMe} onselect={onsessionselect} onread={onreview ? (_, r) => { if (r) onreview(r); } : undefined} onstate={onsession} ondone={actionsApi ? (id) => doneFromSession(id) : undefined} api={actionsApi ?? null} />
         <button type="button" class="close-btn" onclick={() => (reviewing = false)}>Close</button>
       </div>
     {:else if vm}

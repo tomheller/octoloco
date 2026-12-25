@@ -281,7 +281,7 @@ fn upsert_pr(tx: &Transaction, repo_id: i64, p: &PrRow, fetched_at: &str) -> DbR
              ?18, ?19, ?20, ?21, ?22, ?23, ?24)
          ON CONFLICT(node_id) DO UPDATE SET
              repo_id = excluded.repo_id, number = excluded.number, title = excluded.title,
-             body = excluded.body, url = excluded.url, author_login = excluded.author_login,
+             body = COALESCE(excluded.body, pull_request.body), url = excluded.url, author_login = excluded.author_login,
              state = excluded.state, is_draft = excluded.is_draft,
              head_ref = excluded.head_ref, head_sha = excluded.head_sha,
              base_ref = excluded.base_ref, review_decision = excluded.review_decision,

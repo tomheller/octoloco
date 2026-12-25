@@ -12,7 +12,7 @@ const F = (path: string, over = {}) => ({
   binary: false, image: false, submodule: false, viewed: false, kind: "core", rank: 0, ...over,
 });
 const review = (over: Partial<ReviewData_Serialize> = {}): ReviewData_Serialize => ({
-  head: "a".repeat(40), files: [F("a.ts"), F("b.ts"), F("lib/c.ts")], since: null, mark: null, offline: false, merged: false, own: false, drafts: [], summary: "", threads: [], ...over,
+  head: "a".repeat(40), files: [F("a.ts"), F("b.ts"), F("lib/c.ts")], since: null, mark: null, offline: false, merged: false, own: false, drafts: [], summary: "", threads: [], more_threads: false, body: null, talk: { said: [], more: false }, ...over,
 });
 
 let api: ReturnType<typeof mockApi>;

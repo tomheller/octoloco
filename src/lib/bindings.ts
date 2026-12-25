@@ -1018,6 +1018,9 @@ export type PrDetailView_Deserialize = {
 	summary: PrSummary_Deserialize,
 	reviews: Review_Deserialize[],
 	threads: Thread_Deserialize[],
+	/**  How many threads there are on GitHub (`None` when unknown). */
+	threads_total?: number | null,
+	talk: Talk_Deserialize,
 	/**  PR-level comments (not in a thread). */
 	comments: Comment_Deserialize[],
 	check_runs: CheckRun_Deserialize[],
@@ -1043,6 +1046,9 @@ export type PrDetailView_Serialize = {
 	summary: PrSummary_Serialize,
 	reviews: Review_Serialize[],
 	threads: Thread_Serialize[],
+	/**  How many threads there are on GitHub (`None` when unknown). */
+	threads_total: number | null,
+	talk: Talk_Serialize,
 	/**  PR-level comments (not in a thread). */
 	comments: Comment_Serialize[],
 	check_runs: CheckRun_Serialize[],
@@ -1088,6 +1094,7 @@ export type PrSummary_Deserialize = {
 	repo_full_name: string,
 	number: number,
 	title: string,
+	/**  Markdown; `None` until the PR's detail was read. */
 	body?: string | null,
 	url: string,
 	author_login?: string | null,
@@ -1097,6 +1104,8 @@ export type PrSummary_Deserialize = {
 	head_ref?: string | null,
 	head_sha?: string | null,
 	base_ref?: string | null,
+	/**  The head branch is in a fork, so no other PR builds on it. */
+	is_fork: boolean,
 	review_decision?: string | null,
 	mergeable?: string | null,
 	ci_state?: string | null,
@@ -1115,6 +1124,7 @@ export type PrSummary_Serialize = {
 	repo_full_name: string,
 	number: number,
 	title: string,
+	/**  Markdown; `None` until the PR's detail was read. */
 	body: string | null,
 	url: string,
 	author_login: string | null,
@@ -1124,6 +1134,8 @@ export type PrSummary_Serialize = {
 	head_ref: string | null,
 	head_sha: string | null,
 	base_ref: string | null,
+	/**  The head branch is in a fork, so no other PR builds on it. */
+	is_fork: boolean,
 	review_decision: string | null,
 	mergeable: string | null,
 	ci_state: string | null,
@@ -1335,6 +1347,11 @@ export type ReviewData_Deserialize = {
 	summary: string,
 	/**  The review threads on GitHub, as last synced. */
 	threads: ReviewThread_Deserialize[],
+	/**  GitHub has older threads than these. */
+	more_threads: boolean,
+	/**  The PR's description, as Markdown; `None` until it was read. */
+	body?: string | null,
+	talk: Talk_Deserialize,
 };
 
 /**  A PR's changes, ready to review. */
@@ -1358,6 +1375,11 @@ export type ReviewData_Serialize = {
 	summary: string,
 	/**  The review threads on GitHub, as last synced. */
 	threads: ReviewThread_Serialize[],
+	/**  GitHub has older threads than these. */
+	more_threads: boolean,
+	/**  The PR's description, as Markdown; `None` until it was read. */
+	body: string | null,
+	talk: Talk_Serialize,
 };
 
 /**  A comment that is not submitted yet. */
@@ -1513,6 +1535,46 @@ export type Review_Serialize = {
 	state: string,
 	commit_sha: string | null,
 	submitted_at: string | null,
+};
+
+/**
+ *  What someone wrote about the PR as a whole (U78): a review's summary or a
+ *  general comment.
+ */
+export type Said = Said_Serialize | Said_Deserialize;
+
+/**
+ *  What someone wrote about the PR as a whole (U78): a review's summary or a
+ *  general comment.
+ */
+export type Said_Deserialize = {
+	id: string,
+	author_login?: string | null,
+	/**  Markdown. */
+	body: string,
+	/**  `body` is only the start, in plain text, until the next sync. */
+	cut: boolean,
+	at: string,
+	/**  The review's state; `None` for a comment. */
+	review?: string | null,
+	url?: string | null,
+};
+
+/**
+ *  What someone wrote about the PR as a whole (U78): a review's summary or a
+ *  general comment.
+ */
+export type Said_Serialize = {
+	id: string,
+	author_login: string | null,
+	/**  Markdown. */
+	body: string,
+	/**  `body` is only the start, in plain text, until the next sync. */
+	cut: boolean,
+	at: string,
+	/**  The review's state; `None` for a comment. */
+	review: string | null,
+	url: string | null,
 };
 
 /**  Why a saved filter command failed. Codes only: never the refused value. */
@@ -1943,6 +2005,23 @@ export type SyncProgress_Serialize = {
 export type SyncStatusError = 
 /**  Reading the local database failed. */
 "Database";
+
+/**  The conversation about a PR, oldest first. */
+export type Talk = Talk_Serialize | Talk_Deserialize;
+
+/**  The conversation about a PR, oldest first. */
+export type Talk_Deserialize = {
+	said: Said_Deserialize[],
+	/**  There are older comments that were not read. */
+	more: boolean,
+};
+
+/**  The conversation about a PR, oldest first. */
+export type Talk_Serialize = {
+	said: Said_Serialize[],
+	/**  There are older comments that were not read. */
+	more: boolean,
+};
 
 /**  Safe failures; the command text is never included. */
 export type TestCommandError = "Empty" | "InvalidCharacters" | "SpawnFailed" | "Killed" | "Unreadable";

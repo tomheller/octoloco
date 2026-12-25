@@ -51,6 +51,24 @@ pub fn local_branches(clone: &Path) -> Result<Vec<Branch>, GitError> {
         .collect())
 }
 
+/// The branches of the clone whose commits are all in `main`.
+pub fn merged_branches(clone: &Path, main: &str) -> Result<HashSet<String>, GitError> {
+    let merged = format!("--merged={main}");
+    let out = git(
+        clone,
+        &[
+            "for-each-ref",
+            &merged,
+            "--format=%(refname)",
+            "refs/heads/",
+        ],
+    )?;
+    Ok(out
+        .lines()
+        .filter_map(|l| l.strip_prefix("refs/heads/").map(str::to_string))
+        .collect())
+}
+
 fn commit(clone: &Path, rev: &str) -> Option<String> {
     git(
         clone,

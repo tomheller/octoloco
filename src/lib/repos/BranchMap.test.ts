@@ -64,6 +64,18 @@ describe("branch map (U77)", () => {
     expect(screen.queryByTestId("map-fetch")).toBeNull();
   });
 
+  it("reads what is stored again after a sync", async () => {
+    const api = mockApi();
+    let me: string | null = "REVIEW_REQUESTED";
+    api.repoMapImpl = async () => ({ ok: map({ branches: [B("pr:2", { pr: pr(2, { needs_me: me }) })] }) });
+    render(BranchMap, { api, repo, onopen: () => {}, onreview: () => {}, onclose: () => {} });
+    await screen.findByText("Review requested");
+    me = null;
+    api.emitDone({ ok: true } as never);
+    await waitFor(() => expect(screen.queryByText("Review requested")).toBeNull());
+    expect(api.mapRefreshes).toEqual([]);
+  });
+
   it("opens from a repo's row", async () => {
     const api = mockApi();
     api.repos = [{ repo_id: 1, org: "acme", name: "web", full_name: "acme/web", default_branch: "main", is_archived: false, local_path: null, clone_target: "/c/acme/web", open_prs: 1, pushed_at: null, contributed: false }];

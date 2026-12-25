@@ -185,3 +185,51 @@ fn an_uncloned_repo_shows_the_shape_and_odd_bases_and_circles_do_no_harm() {
     );
     assert_eq!(repo_map_with(&r.db, 9), Err(MapError::UnknownRepo));
 }
+
+#[test]
+fn nothing_builds_on_a_fork_s_branch() {
+    let r = Repo::new("map-fork");
+    r.pr(4, "develop", "main", "OPEN");
+    r.pr(5, "x", "develop", "OPEN");
+    r.pr(6, "next", "next", "OPEN");
+    r.pr(7, "y", "next", "OPEN");
+    assert_eq!(find(&r.map(), "pr:5").parent.as_deref(), Some("pr:4"));
+    r.db.write(|c| {
+        c.execute("UPDATE pull_request SET is_fork = 1 WHERE number = 4", [])?;
+        Ok(())
+    })
+    .unwrap();
+    let m = r.map();
+    assert_eq!(find(&m, "pr:5").parent.as_deref(), Some("base:develop"));
+    // A branch into one of its own name is a fork's before the sync says so.
+    assert_eq!(find(&m, "pr:7").parent.as_deref(), Some("base:next"));
+}
+
+#[test]
+fn merged_branches_take_no_place_and_leftovers_name_their_pr() {
+    let r = Repo::new("map-many");
+    let c = &r.f.clone;
+    // All in one call: a process each would slow the timed tests down.
+    let new: Vec<String> = (0..=MOST_BRANCHES)
+        .map(|i| format!("main:refs/heads/done-{i:03}"))
+        .collect();
+    let mut fetch = vec!["fetch", "-q", "."];
+    fetch.extend(new.iter().map(String::as_str));
+    sh_git(c, &fetch);
+    for name in ["zz-open", "octoloco/pr-9"] {
+        sh_git(c, &["checkout", "-q", "-b", name]);
+        sh_git(c, &["commit", "-q", "--allow-empty", "-m", name]);
+        sh_git(c, &["checkout", "-q", "main"]);
+    }
+    r.pr(9, "theirs", "main", "MERGED");
+    r.db.write(|c| {
+        c.execute("UPDATE pull_request SET author_login = 'bob'", [])?;
+        Ok(())
+    })
+    .unwrap();
+    let m = r.map();
+    assert_eq!((m.in_main as usize, m.more), (MOST_BRANCHES + 1, 0));
+    assert_eq!(counts(find(&m, "local:zz-open")).0, Some(1));
+    let left = find(&m, "local:octoloco/pr-9").old_pr.as_ref();
+    assert!(left.is_some_and(|p| p.merged && p.number == 9));
+}

@@ -12,10 +12,11 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
+use super::detail::Talk;
 use super::review_draft::{self as draft, ReviewDraft, ReviewThread};
 use crate::db::detail::plain_path;
 use crate::db::review::{self as store, Fetched, Reviewed};
-use crate::db::{Db, DbError};
+use crate::db::{Db, DbError, talk};
 use crate::git::GitError;
 use crate::git::find;
 use crate::git::moved;
@@ -165,6 +166,11 @@ pub struct ReviewData {
     pub summary: String,
     /// The review threads on GitHub, as last synced.
     pub threads: Vec<ReviewThread>,
+    /// GitHub has older threads than these.
+    pub more_threads: bool,
+    /// The PR's description, as Markdown; `None` until it was read.
+    pub body: Option<String>,
+    pub talk: Talk,
 }
 
 /// One changed stretch, in lines counted from 0.
@@ -339,11 +345,12 @@ pub fn open_review_with(db: &Db, pr_id: &str) -> Result<ReviewData, ReviewError>
     let (tips, offline) = tips(db, pr_id, &pr)?;
     let (from, base, changed) = changes(&pr.clone, &tips)?;
     let (own, waiting, summary, threads) = draft::load(db, pr_id, &pr.clone, &changed)?;
-    let (viewed, mark, github) = db.read(|c| {
+    let (viewed, mark, github, said) = db.read(|c| {
         Ok((
             store::viewed_files(c, pr_id)?.into_iter().collect(),
             store::reviewed(c, pr_id)?,
             store::my_github_review(c, pr_id)?,
+            talk::load(c, pr_id)?,
         ))
     })?;
     // The newer of my mark here and my review on GitHub.
@@ -368,6 +375,11 @@ pub fn open_review_with(db: &Db, pr_id: &str) -> Result<ReviewData, ReviewError>
         own,
         drafts: waiting,
         summary,
+        more_threads: said
+            .threads_total
+            .is_some_and(|n| n as usize > threads.len()),
+        body: said.body.clone(),
+        talk: Talk::from(said),
         threads,
         merged: from == tips.head,
         head: tips.head,

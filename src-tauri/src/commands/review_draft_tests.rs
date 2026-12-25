@@ -387,6 +387,13 @@ fn threads_on_github_come_with_their_place() {
 }
 
 #[test]
+fn an_area_is_read_from_markdown_as_well() {
+    let body = format!("{}\n\ntoo **dark**", area_line(&AREA));
+    assert!(body.starts_with("**"));
+    assert_eq!(read_area(&body), Some((AREA, "too **dark**")));
+}
+
+#[test]
 fn other_text_is_not_an_area() {
     for s in [
         "",

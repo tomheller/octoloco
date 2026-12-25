@@ -403,16 +403,27 @@ pub fn set_thread_done(
         return Ok(());
     };
     conn.execute(
-        "INSERT INTO thread_done (pr_id, thread_id, done_at) VALUES (?1, ?2, ?3)
-         ON CONFLICT(pr_id, thread_id) DO NOTHING",
+        "INSERT INTO thread_done (pr_id, thread_id, done_at, seen_at)
+         VALUES (?1, ?2, ?3, (SELECT max(created_at) FROM comment WHERE thread_id = ?2))
+         ON CONFLICT(pr_id, thread_id) DO UPDATE SET
+           done_at = excluded.done_at, seen_at = excluded.seen_at",
         [pr_id, thread_id, at],
     )?;
     Ok(())
 }
 
+/// The threads ticked off that nobody else has answered since.
 pub fn done_threads(conn: &Connection, pr_id: &str) -> DbResult<Vec<String>> {
     Ok(conn
-        .prepare("SELECT thread_id FROM thread_done WHERE pr_id = ?1")?
+        .prepare(
+            "SELECT d.thread_id FROM thread_done d
+              WHERE d.pr_id = ?1 AND NOT EXISTS (
+                SELECT 1 FROM comment c
+                 WHERE c.thread_id = d.thread_id
+                   AND c.created_at > coalesce(d.seen_at, d.done_at)
+                   AND lower(coalesce(c.author_login, '')) <> coalesce(
+                     (SELECT lower(login) FROM v_pr_me WHERE pr_id = d.pr_id), ''))",
+        )?
         .query_map([pr_id], |r| r.get(0))?
         .collect::<Result<_, _>>()?)
 }

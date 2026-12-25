@@ -119,9 +119,9 @@ describe("the review view in a session (U67)", () => {
     localStorage.clear();
     const onread = vi.fn();
     await start({ onread });
-    expect(onread.mock.calls).toEqual([["PR_A"]]);
+    expect(onread.mock.calls).toEqual([["PR_A", A]]);
     await click("Next");
-    expect(onread).toHaveBeenLastCalledWith("PR_B");
+    expect(onread).toHaveBeenLastCalledWith("PR_B", B);
     cleanup();
     render(ReviewSession, { props: { rows: [A], onread } });
     await fireEvent.click(screen.getByTestId("session-read"));
@@ -129,6 +129,16 @@ describe("the review view in a session (U67)", () => {
     await click("Start session");
     expect(onread).toHaveBeenCalledTimes(2);
     localStorage.clear();
+  });
+
+  it("opens a PR that has left Needs me as it was", async () => {
+    localStorage.clear();
+    const [onread, onselect] = [vi.fn(), vi.fn()];
+    const view = await start({ onread, onselect });
+    await view.rerender({ rows: [A, C] });
+    await click("Next");
+    expect(onread).toHaveBeenLastCalledWith("PR_B", B);
+    expect(onselect).toHaveBeenLastCalledWith("PR_B", B);
   });
 
   it("moves on from there, and ends after the last PR", async () => {

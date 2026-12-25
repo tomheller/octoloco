@@ -8,7 +8,7 @@ function pr(over: Partial<PrSummary_Serialize>): PrSummary_Serialize {
   return {
     node_id: "PR_X", repo_full_name: "acme/app", number: 1, title: "T", body: null,
     url: "https://github.com/acme/app/pull/1", author_login: "octo", state: "OPEN",
-    is_draft: false, head_ref: null, head_sha: null, base_ref: "main",
+    is_draft: false, head_ref: null, head_sha: null, base_ref: "main", is_fork: false,
     review_decision: null, mergeable: null, ci_state: null,
     created_at: "2026-11-18T10:00:00Z", ["remote_updated_at"]: "2026-11-18T10:00:00Z",
     labels: [], participants: [], ...over,
@@ -20,6 +20,11 @@ const PARENT = pr({ node_id: "PR_P", number: 1, title: "Parent PR", head_ref: "f
 const CHILD = pr({ node_id: "PR_C", number: 3, title: "Child PR", head_ref: "feat-c", base_ref: "feat-b", state: "MERGED" });
 
 describe("StackContext", () => {
+  it("puts nothing on a fork's branch", () => {
+    render(StackContext, { pr: MID, cached: [{ ...PARENT, is_fork: true }] });
+    expect(screen.queryByText(/Parent PR/)).toBeNull();
+  });
+
   it("shows the related parent and child PRs with their status", () => {
     render(StackContext, { pr: MID, cached: [MID, PARENT, CHILD] });
     expect(screen.getByText(/Parent PR/)).toBeTruthy();

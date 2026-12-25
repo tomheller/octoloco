@@ -278,11 +278,15 @@ fn area_line(a: &Area) -> String {
     )
 }
 
-/// Reads [`area_line`] back from a comment's plain text: the area, and the
-/// text after it.
+/// Reads [`area_line`] back from a comment's text, plain or Markdown: the
+/// area, and the text after it.
 pub(super) fn read_area(body: &str) -> Option<(Area, &str)> {
-    let rest = body.strip_prefix("Marked area of the ")?;
-    let (side, rest) = rest.split_once(" version: ")?;
+    let (rest, end) = match body.strip_prefix("**") {
+        Some(rest) => (rest, " version:** "),
+        None => (body, " version: "),
+    };
+    let rest = rest.strip_prefix("Marked area of the ")?;
+    let (side, rest) = rest.split_once(end)?;
     let (inside, after) = rest.split_once(" px)")?;
     let mut n = inside
         .split(|c: char| !c.is_ascii_digit())

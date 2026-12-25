@@ -124,6 +124,8 @@ struct Pr {
     head: Option<String>,
     base: Option<String>,
     sha: Option<String>,
+    /// Its head branch is in a fork, so nothing here builds on it.
+    fork: bool,
     pr: MapPr,
 }
 
@@ -150,7 +152,9 @@ fn open_prs(c: &rusqlite::Connection, repo_id: i32) -> DbResult<Vec<Pr>> {
                 coalesce(lower(p.author_login) =
                     (SELECT lower(login) FROM v_pr_me WHERE pr_id = p.node_id), 0),
                 (SELECT v.reason FROM v_inbox v
-                  WHERE v.node_id = p.node_id AND v.bucket = 'NEEDS_ME')
+                  WHERE v.node_id = p.node_id AND v.bucket = 'NEEDS_ME'),
+                -- A branch into one of its own name is a fork's for sure.
+                p.is_fork = 1 OR p.head_ref IS p.base_ref
            FROM pull_request p
           WHERE p.repo_id = ?1 AND p.state = 'OPEN'
           ORDER BY p.remote_updated_at DESC, p.number DESC",
@@ -164,6 +168,7 @@ fn open_prs(c: &rusqlite::Connection, repo_id: i32) -> DbResult<Vec<Pr>> {
             head: r.get(6)?,
             base: r.get(7)?,
             sha: r.get(8)?,
+            fork: r.get(14)?,
             pr: MapPr {
                 node_id: r.get(0)?,
                 number: r.get(1)?,
@@ -182,25 +187,44 @@ fn open_prs(c: &rusqlite::Connection, repo_id: i32) -> DbResult<Vec<Pr>> {
     .collect::<Result<_, _>>()?)
 }
 
-/// The newest merged or closed PR of mine per head branch.
+/// The merged or closed PR per local branch it may have left behind: mine by
+/// their head branch, anybody's by the name the app gives its worktrees.
 fn old_prs(c: &rusqlite::Connection, repo_id: i32) -> DbResult<HashMap<String, OldPr>> {
-    Ok(c.prepare(
-        "SELECT p.head_ref, p.number, p.state = 'MERGED' FROM pull_request p
+    let mut mine: HashMap<String, OldPr> = c
+        .prepare(
+            "SELECT p.head_ref, p.number, p.state = 'MERGED' FROM pull_request p
           WHERE p.repo_id = ?1 AND p.state <> 'OPEN' AND p.head_ref IS NOT NULL
             -- Someone else's branch may be called like one of mine.
             AND lower(p.author_login) = (SELECT lower(login) FROM v_pr_me WHERE pr_id = p.node_id)
           ORDER BY p.number",
-    )?
-    .query_map([repo_id], |r| {
-        Ok((
-            r.get(0)?,
-            OldPr {
-                number: r.get(1)?,
-                merged: r.get(2)?,
-            },
-        ))
-    })?
-    .collect::<Result<_, _>>()?)
+        )?
+        .query_map([repo_id], |r| {
+            Ok((
+                r.get(0)?,
+                OldPr {
+                    number: r.get(1)?,
+                    merged: r.get(2)?,
+                },
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    let all: Vec<OldPr> = c
+        .prepare(
+            "SELECT number, state = 'MERGED' FROM pull_request
+              WHERE repo_id = ?1 AND state <> 'OPEN'",
+        )?
+        .query_map([repo_id], |r| {
+            Ok(OldPr {
+                number: r.get(0)?,
+                merged: r.get(1)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    mine.extend(
+        all.into_iter()
+            .map(|p| (format!("{APP_BRANCHES}{}", p.number), p)),
+    );
+    Ok(mine)
 }
 
 fn pr_id(n: i32) -> String {
@@ -210,9 +234,8 @@ fn pr_id(n: i32) -> String {
 /// The open PRs as branches, each on the PR or branch it builds on, and the
 /// commit each is at when the clone has it.
 fn from_prs(prs: Vec<Pr>, main: &str, clone: Option<&Path>) -> Vec<(MapBranch, Option<String>)> {
-    // A fork's PR from its own `main` is under nothing.
     let mut by_head: HashMap<String, i32> = HashMap::new();
-    for p in &prs {
+    for p in prs.iter().filter(|p| !p.fork) {
         if let Some(h) = p.head.as_ref().filter(|h| *h != main) {
             let n = by_head.entry(h.clone()).or_insert(p.pr.number);
             *n = p.pr.number.min(*n);
@@ -341,6 +364,10 @@ pub fn repo_map_with(db: &Db, repo_id: i32) -> Result<RepoMap, MapError> {
             }
         }
         let main = git::main_tip(clone, &repo.main);
+        let merged = match &main {
+            Some(tip) => git::merged_branches(clone, tip)?,
+            None => HashSet::new(),
+        };
         let mut left = Vec::new();
         for b in git::local_branches(clone)? {
             // The default branch is the line itself.
@@ -365,6 +392,11 @@ pub fn repo_map_with(db: &Db, repo_id: i32) -> Result<RepoMap, MapError> {
                 tip.get_or_insert(b.sha);
                 continue;
             }
+            // One checked out somewhere is shown whatever its place.
+            if at.is_none() && merged.contains(&b.name) {
+                in_main += 1;
+                continue;
+            }
             let mut m = branch(format!("local:{}", b.name), b.name, None, None);
             m.old_pr = old.get(&m.name).cloned();
             if let Some((folder, here)) = at {
@@ -374,17 +406,11 @@ pub fn repo_map_with(db: &Db, repo_id: i32) -> Result<RepoMap, MapError> {
             left.push((m, Some(b.sha)));
         }
         if let Some(main) = &main {
-            // Those checked out somewhere are shown whatever their place.
             left.sort_by_key(|(b, _)| b.folder.is_none());
             more += left.len().saturating_sub(MOST_BRANCHES);
             left.truncate(MOST_BRANCHES);
             all.extend(left);
             measure(clone, main, &mut all);
-            all.retain(|(b, _)| {
-                let done = b.id.starts_with("local:") && b.folder.is_none() && b.ahead == Some(0);
-                in_main += u32::from(done);
-                !done
-            });
         } else {
             all.extend(left);
         }

@@ -14,7 +14,7 @@ use tauri::State;
 
 use crate::db::detail::{self, CheckRunRow, CommentRow, EventRow, ReviewRow, ThreadRow};
 use crate::db::pr_files::{PrFileRow, load_pr_files};
-use crate::db::{Db, DbError};
+use crate::db::{Db, DbError, talk};
 
 /// Why `get_pr_detail` failed. Codes only: never the requested id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -42,6 +42,7 @@ pub struct PrSummary {
     pub repo_full_name: String,
     pub number: u32,
     pub title: String,
+    /// Markdown; `None` until the PR's detail was read.
     pub body: Option<String>,
     pub url: String,
     pub author_login: Option<String>,
@@ -51,6 +52,8 @@ pub struct PrSummary {
     pub head_ref: Option<String>,
     pub head_sha: Option<String>,
     pub base_ref: Option<String>,
+    /// The head branch is in a fork, so no other PR builds on it.
+    pub is_fork: bool,
     pub review_decision: Option<String>,
     pub mergeable: Option<String>,
     pub ci_state: Option<String>,
@@ -70,6 +73,30 @@ pub struct Review {
     pub state: String,
     pub commit_sha: Option<String>,
     pub submitted_at: Option<String>,
+}
+
+/// What someone wrote about the PR as a whole (U78): a review's summary or a
+/// general comment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct Said {
+    pub id: String,
+    pub author_login: Option<String>,
+    /// Markdown.
+    pub body: String,
+    /// `body` is only the start, in plain text, until the next sync.
+    pub cut: bool,
+    pub at: String,
+    /// The review's state; `None` for a comment.
+    pub review: Option<String>,
+    pub url: Option<String>,
+}
+
+/// The conversation about a PR, oldest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Type)]
+pub struct Talk {
+    pub said: Vec<Said>,
+    /// There are older comments that were not read.
+    pub more: bool,
 }
 
 /// One comment; `body` is the stored preview.
@@ -124,6 +151,9 @@ pub struct PrDetailView {
     pub summary: PrSummary,
     pub reviews: Vec<Review>,
     pub threads: Vec<Thread>,
+    /// How many threads there are on GitHub (`None` when unknown).
+    pub threads_total: Option<u32>,
+    pub talk: Talk,
     /// PR-level comments (not in a thread).
     pub comments: Vec<Comment>,
     pub check_runs: Vec<CheckRun>,
@@ -178,6 +208,27 @@ impl From<ReviewRow> for Review {
             state: r.state,
             commit_sha: r.commit_sha,
             submitted_at: r.submitted_at,
+        }
+    }
+}
+
+impl From<talk::Stored> for Talk {
+    fn from(t: talk::Stored) -> Self {
+        Self {
+            more: t.more,
+            said: t
+                .said
+                .into_iter()
+                .map(|s| Said {
+                    id: s.id,
+                    author_login: s.author,
+                    body: s.body,
+                    cut: s.cut,
+                    at: s.at,
+                    review: s.review,
+                    url: s.url,
+                })
+                .collect(),
         }
     }
 }
@@ -246,7 +297,7 @@ fn summary(c: &Connection, pr_id: &str) -> Result<Option<SummaryRow>, DbError> {
             "SELECT pr.node_id, r.full_name, pr.number, pr.title, pr.body, pr.url,
                     pr.author_login, pr.state, pr.is_draft, pr.head_ref, pr.head_sha,
                     pr.base_ref, pr.review_decision, pr.mergeable, pr.ci_state,
-                    pr.created_at, pr.remote_updated_at
+                    pr.created_at, pr.remote_updated_at, pr.is_fork
              FROM pull_request pr JOIN repo r ON r.id = pr.repo_id
              WHERE pr.node_id = ?1",
             [pr_id],
@@ -265,6 +316,7 @@ fn summary(c: &Connection, pr_id: &str) -> Result<Option<SummaryRow>, DbError> {
                         head_ref: r.get(9)?,
                         head_sha: r.get(10)?,
                         base_ref: r.get(11)?,
+                        is_fork: r.get(17)?,
                         review_decision: r.get(12)?,
                         mergeable: r.get(13)?,
                         ci_state: r.get(14)?,
@@ -340,15 +392,18 @@ pub fn get_pr_detail_with(db: &Db, pr_id: &str) -> Result<PrDetailView, DetailEr
                 load_pr_files(c, pr_id)?,
                 total,
                 load_reasons(c, pr_id)?,
+                talk::load(c, pr_id)?,
             )))
         })
         .map_err(|_| DetailError::Database)?;
-    let Some(((mut summary, number), d, files, total, reasons)) = read else {
+    let Some(((mut summary, number), d, files, total, reasons, talk)) = read else {
         return Err(DetailError::NotFound);
     };
     summary.number = small(number)?;
     let files_total = total.map(small).transpose()?;
     Ok(PrDetailView {
+        threads_total: talk.threads_total,
+        talk: Talk::from(talk),
         reasons,
         files_truncated: files_truncated(files_total, files.len()),
         files_total,

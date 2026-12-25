@@ -41,10 +41,10 @@
     clock?: () => number;
     /** Candidate PRs; only Needs-me rows are offered. */
     rows: InboxRow[];
-    /** Called with the PR id each time navigation lands on a PR. */
-    onselect?: (id: string) => void;
+    /** Called each time navigation lands on a PR; the row is as last known, also when the PR left Needs me. */
+    onselect?: (id: string, row: InboxRow | null) => void;
     /** Opens the PR's changes (U67); without it the session does not offer to. */
-    onread?: (id: string) => void;
+    onread?: (id: string, row: InboxRow | null) => void;
     /** Told what the running session is on, and null when none runs. */
     onstate?: (s: SessionState | null) => void;
     /**
@@ -211,8 +211,8 @@
       tickAt = stamp;
     }
     index = i;
-    onselect(queue[i]);
-    if (read) onread?.(queue[i]);
+    onselect(queue[i], currentRow);
+    if (read) onread?.(queue[i], currentRow);
   }
 
   function start() {
@@ -312,7 +312,7 @@
     }
     if (last) await end();
     // Moving on from the review view stays in it.
-    else if (!read && current !== null) onread?.(current);
+    else if (!read && current !== null) onread?.(current, currentRow);
     return true;
   }
   $effect(() => {

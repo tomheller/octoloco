@@ -7,8 +7,8 @@ use super::client::GhClient;
 use super::error::GhError;
 
 pub const ALL: &str = "query($id: ID!) { node(id: $id) { ... on PullRequest { \
-reviewThreads(first: 100) { nodes { id diffSide startDiffSide \
-comments(first: 50) { nodes { id body createdAt url author { login } } } } } } } }";
+reviewThreads(last: 100) { nodes { id diffSide startDiffSide \
+comments(first: 100) { nodes { id body createdAt url author { login } } } } } } } }";
 
 pub const PLACE: &str = "query($id: ID!) { node(id: $id) { ... on PullRequestReviewComment { \
 body path line startLine originalLine originalStartLine commit { oid } originalCommit { oid } \

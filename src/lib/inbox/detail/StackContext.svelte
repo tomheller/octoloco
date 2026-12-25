@@ -2,7 +2,7 @@
   // Stack context (U22). Shows the parent and child PRs of the open PR
   // when cached branch data identifies a stack: a parent is a cached PR in the
   // same repo whose head branch is this PR's base branch; a child is one whose
-  // base branch is this PR's head branch. Only cached data is used: no
+  // base branch is this PR's head branch. Nothing builds on a fork's branch. Only cached data is used: no
   // speculative matches, no remote calls. Renders nothing without a relation.
   import type { PrSummary } from "../../bindings";
 
@@ -22,10 +22,10 @@
     cached.filter((c) => c.node_id !== pr.node_id && c.repo_full_name === pr.repo_full_name),
   );
   const parents = $derived(
-    pr.base_ref ? others.filter((c) => c.head_ref === pr.base_ref) : [],
+    pr.base_ref ? others.filter((c) => c.head_ref === pr.base_ref && !c.is_fork) : [],
   );
   const children = $derived(
-    pr.head_ref ? others.filter((c) => c.base_ref === pr.head_ref) : [],
+    pr.head_ref && !pr.is_fork ? others.filter((c) => c.base_ref === pr.head_ref) : [],
   );
   const sorted = (l: PrSummary[]) => [...l].sort((a, b) => a.number - b.number);
   const groups = $derived([

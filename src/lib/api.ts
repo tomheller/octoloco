@@ -192,7 +192,6 @@ export interface Api {
   deleteReviewDraft(prId: string, id: number): Promise<Result<null, ReviewError>>;
   /** Keeps the unsent summary (U63). Local only. */
   setReviewSummary(prId: string, body: string): Promise<Result<null, ReviewError>>;
-  /** Submits comments and summary as one review on GitHub: the only call that writes there (R5). */
   /** Makes a waiting comment a private note, or a note a comment (U70). */
   setDraftPrivate(prId: string, id: number, on: boolean): Promise<Result<null, ReviewError>>;
   /** Answers a thread on GitHub at once (U68). */
@@ -215,6 +214,7 @@ export interface Api {
   setThreadDone(prId: string, threadId: string, done: boolean): Promise<Result<null, ReviewError>>;
   /** The stack a PR is in, from the lowest up; empty when there is none (U76). */
   prStack(prId: string): Promise<Result<StackPr[], ReviewError>>;
+  /** Submits comments and summary as one review on GitHub (R5). */
   submitReview(prId: string, head: string, verdict: ReviewVerdict, anyway: boolean): Promise<Result<null, SubmitError>>;
   /** Cancels the open in flight for `prId`; the partial directory is removed (W9). */
   cancelOpenWorktree(prId: string): Promise<Result<null, never>>;

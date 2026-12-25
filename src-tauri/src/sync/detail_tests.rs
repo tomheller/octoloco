@@ -197,6 +197,43 @@ fn odd_values_do_not_fail_the_batch() {
     assert!(has_detail(&t.db, 1));
 }
 
+/// U78: descriptions, summaries and general comments are stored in full, and
+/// the search, which does not ask for the description, leaves it alone.
+#[test]
+fn what_people_wrote_is_stored_in_full() {
+    let t = temp_db("talk");
+    discover(&t.db, &[(1, T1, None)]);
+    let d = odd_detail();
+    let batch = crate::db::detail::DetailBatch {
+        prs: vec![to_rows(&d)],
+    };
+    t.db.write(|c| {
+        crate::db::detail::store_detail_then(c, &batch, NOW, |tx, _| {
+            store_talk(tx, std::slice::from_ref(&d))
+        })
+    })
+    .unwrap();
+    discover(&t.db, &[(1, T1, None)]);
+    let got = t.db.read(|c| crate::db::talk::load(c, &pr_id(1))).unwrap();
+    assert_eq!(got.body.as_deref(), Some("Why:\n- it broke"));
+    let mut said: Vec<_> = got
+        .said
+        .iter()
+        .map(|s| (s.id.as_str(), s.body.as_str(), s.cut))
+        .collect();
+    said.sort_unstable();
+    // The pending review is not said yet.
+    assert_eq!(
+        said,
+        [("IC_1", "**hi**", false), ("PRR_1", "Looks *good*", false)]
+    );
+    assert_eq!((got.threads_total, got.more), (Some(120), false));
+    let fork: bool =
+        t.db.read(|c| Ok(c.query_row("SELECT is_fork FROM pull_request", [], |r| r.get(0))?))
+            .unwrap();
+    assert!(fork);
+}
+
 fn odd_detail() -> PrDetail {
     let who = |login: &str| {
         Some(Actor {
@@ -208,6 +245,7 @@ fn odd_detail() -> PrDetail {
         id: id.into(),
         author,
         body: "hi".into(),
+        markdown: Some("**hi**".into()),
         url: "https://github.com/acme/widgets/pull/1#c".into(),
         created_at: T1.into(),
     };
@@ -217,12 +255,17 @@ fn odd_detail() -> PrDetail {
         state,
         commit_sha: None,
         submitted_at: at.map(Into::into),
+        body: "Looks *good*".into(),
     };
     PrDetail {
         node_id: pr_id(1),
         number: 1,
         updated_at: T1.into(),
         head_sha: SHA_A.into(),
+        is_fork: true,
+        body: "Why:\r\n- it broke\u{7}".into(),
+        threads_total: Some(120),
+        comments_total: Some(1),
         reviews: vec![
             review("PRR_1", ReviewState::Approved, Some(T1)),
             review("PRR_2", ReviewState::Pending, None),
