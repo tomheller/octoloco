@@ -49,6 +49,9 @@ import {
   type DiffChange,
   type DraftInput_Serialize,
   type FileDiff,
+  type AssistantError,
+  type AssistantSetup,
+  type StagedNews_Serialize,
   type ReviewDraft_Serialize,
   type Applied,
   type CiNotes,
@@ -188,6 +191,11 @@ export interface Api {
   /** Keeps a comment on this machine until the review is submitted (U62). */
   addReviewDraft(prId: string, draft: DraftInput_Serialize): Promise<Result<ReviewDraft_Serialize, ReviewError>>;
   /** Changes a waiting comment's text; `onFile` puts it on the whole file. */
+  /** What assistants staged, when it is not `known` (U82). */
+  stagedNews(prId: string, head: string, known: number[]): Promise<Result<StagedNews_Serialize, ReviewError>>;
+  /** The MCP server's switch, and how to connect to it (U82). */
+  assistantSetup(): Promise<Result<AssistantSetup, never>>;
+  setAssistantEnabled(enabled: boolean): Promise<Result<null, AssistantError>>;
   updateReviewDraft(prId: string, id: number, body: string, onFile: boolean): Promise<Result<null, ReviewError>>;
   deleteReviewDraft(prId: string, id: number): Promise<Result<null, ReviewError>>;
   /** Keeps the unsent summary (U63). Local only. */
@@ -391,6 +399,9 @@ export const tauriApi: Api = {
   setReviewed: (prId, mark) => call(() => commands.setReviewed(prId, mark), REVIEW_CODES),
   commentHunks: (prId, oldBlob, newBlob) => call(() => commands.commentHunks(prId, oldBlob, newBlob), REVIEW_CODES),
   addReviewDraft: (prId, draft) => call(() => commands.addReviewDraft(prId, draft), REVIEW_CODES),
+  stagedNews: (prId, head, known) => call(() => commands.stagedNews(prId, head, known), REVIEW_CODES),
+  assistantSetup: () => call(() => commands.assistantSetup(), [] as never[]),
+  setAssistantEnabled: (enabled) => call(async () => (await commands.setAssistantEnabled(enabled), null), ["Database"] as AssistantError[]),
   updateReviewDraft: (prId, id, body, onFile) => call(() => commands.updateReviewDraft(prId, id, body, onFile), REVIEW_CODES),
   deleteReviewDraft: (prId, id) => call(() => commands.deleteReviewDraft(prId, id), REVIEW_CODES),
   setReviewSummary: (prId, body) => call(() => commands.setReviewSummary(prId, body), REVIEW_CODES),

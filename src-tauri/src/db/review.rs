@@ -177,6 +177,8 @@ pub struct DraftRow {
     pub thread_id: Option<String>,
     /// A note for me, never sent.
     pub private: bool,
+    /// The assistant that staged it, until I checked it (U82).
+    pub staged_by: Option<String>,
 }
 
 /// A comment to store.
@@ -189,6 +191,7 @@ pub struct NewDraft<'a> {
     pub body: &'a str,
     pub thread_id: Option<&'a str>,
     pub private: bool,
+    pub staged_by: Option<&'a str>,
 }
 
 pub fn check_comment(body: &str) -> DbResult<()> {
@@ -216,8 +219,8 @@ pub fn add_draft(conn: &Connection, pr_id: &str, d: &NewDraft<'_>, now: &str) ->
     }
     check_comment(d.body)?;
     conn.execute(
-        "INSERT INTO review_draft (pr_id, path, old_blob, new_blob, anchor, body, thread_id, is_private, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+        "INSERT INTO review_draft (pr_id, path, old_blob, new_blob, anchor, body, thread_id, is_private, staged_by, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
         params![
             pr_id,
             d.path,
@@ -227,16 +230,18 @@ pub fn add_draft(conn: &Connection, pr_id: &str, d: &NewDraft<'_>, now: &str) ->
             d.body,
             d.thread_id,
             d.private,
+            d.staged_by,
             now
         ],
     )?;
     u32::try_from(conn.last_insert_rowid()).map_err(|_| refuse("id", "out of range"))
 }
 
-/// Makes a waiting comment a private note, or a note a comment.
+/// Makes a waiting comment a private note, or a note a comment. Either way
+/// I looked at it, so it no longer counts as staged.
 pub fn set_draft_private(conn: &Connection, pr_id: &str, id: u32, on: bool) -> DbResult<()> {
     let n = conn.execute(
-        "UPDATE review_draft SET is_private = ?3 WHERE pr_id = ?1 AND id = ?2",
+        "UPDATE review_draft SET is_private = ?3, staged_by = NULL WHERE pr_id = ?1 AND id = ?2",
         params![pr_id, id, on],
     )?;
     if n == 1 {
@@ -265,7 +270,8 @@ pub fn set_thread_resolved(conn: &Connection, thread_id: &str, on: bool) -> DbRe
 }
 
 /// Changes a comment's text and, with an `anchor`, where it belongs; it then
-/// no longer answers a thread.
+/// no longer answers a thread. A staged comment whose text I save is mine from
+/// then on; only moving it to the file does not check it.
 pub fn update_draft(
     conn: &Connection,
     pr_id: &str,
@@ -277,7 +283,8 @@ pub fn update_draft(
     check_comment(body)?;
     let n = conn.execute(
         "UPDATE review_draft SET body = ?3, anchor = coalesce(?4, anchor), updated_at = ?5,
-             thread_id = CASE WHEN ?4 IS NULL THEN thread_id END
+             thread_id = CASE WHEN ?4 IS NULL THEN thread_id END,
+             staged_by = CASE WHEN ?4 IS NOT NULL THEN staged_by END
          WHERE pr_id = ?1 AND id = ?2",
         params![pr_id, id, body, anchor, now],
     )?;
@@ -296,11 +303,31 @@ pub fn delete_draft(conn: &Connection, pr_id: &str, id: u32) -> DbResult<()> {
     Ok(())
 }
 
+/// Removes a comment an assistant staged, while nobody has checked it. False
+/// when there is none such.
+pub fn unstage(conn: &Connection, pr_id: &str, id: u32) -> DbResult<bool> {
+    let n = conn.execute(
+        "DELETE FROM review_draft WHERE pr_id = ?1 AND id = ?2 AND staged_by IS NOT NULL",
+        params![pr_id, id],
+    )?;
+    Ok(n == 1)
+}
+
+/// The ids of the comments staged and not checked, oldest first.
+pub fn staged_ids(conn: &Connection, pr_id: &str) -> DbResult<Vec<u32>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT id FROM review_draft WHERE pr_id = ?1 AND staged_by IS NOT NULL ORDER BY id",
+        )?
+        .query_map([pr_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
 /// The PR's waiting comments, oldest first.
 pub fn drafts(conn: &Connection, pr_id: &str) -> DbResult<Vec<DraftRow>> {
     Ok(conn
         .prepare(
-            "SELECT id, path, old_blob, new_blob, anchor, body, thread_id, is_private FROM review_draft
+            "SELECT id, path, old_blob, new_blob, anchor, body, thread_id, is_private, staged_by FROM review_draft
              WHERE pr_id = ?1 ORDER BY id",
         )?
         .query_map([pr_id], |r| {
@@ -313,6 +340,7 @@ pub fn drafts(conn: &Connection, pr_id: &str) -> DbResult<Vec<DraftRow>> {
                 body: r.get(5)?,
                 thread_id: r.get(6)?,
                 private: r.get(7)?,
+                staged_by: r.get(8)?,
             })
         })?
         .collect::<Result<_, _>>()?)

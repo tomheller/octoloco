@@ -23,6 +23,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - K5 [approved, must] Required `gh` scopes are `repo` for private repos and `read:org` for teams. | gate: src-tauri/src/gh/check_tests.rs | serves: H3
 - K6 [approved, must] Linux is the first target; macOS and Windows follow later. | gate: review | serves: N5
 - K7 [approved, must] Every phase ends green on `cargo test`, `cargo clippy`, `pnpm check` and `pnpm test`, with no remote writes added. | gate: scripts/gate.sh
+- K8 [approved, must] The app has no AI of its own: no model calls, API keys, model settings or bundled models. An assistant comes in only from outside, over the MCP server. Source: chat, 2026-12-25. | gate: review | serves: U82
 
 ## R · Hard rules
 - R1 [approved, must] The app never changes GitHub state, except for the writes in R5: only allow-listed read operations run, and any other mutation or non-GET `gh api` call is rejected. | gate: src-tauri/src/gh/allowlist.rs
@@ -187,6 +188,7 @@ Write each requirement as one row under its section, in this format. The fence k
 - U79 [approved, must] The review view shows the PR's description, before the first file when nothing of the PR was read yet, and at a key at any time. | gate: src/lib/review/ReviewView.test.ts | serves: U58
 - U80 [approved, must] I can write a general comment on a PR from the Conversation tab and from the review view's description page, and on my own open PR ask a person who reviewed it to look again from the Reviewers panel, which keeps everyone else's request. Each goes out at once, once at most, and a comment that could not be sent keeps its words. | gate: src-tauri/src/gh/review_write_tests.rs | serves: R5, U78
 - U81 [approved, aim] What others wrote since I last read it is marked new: in the conversation and in review threads, in the detail pane and in the review view. It counts from when I first looked at the PR; opening the tab, the page or the file it is in marks it read. Kept on this machine only. | gate: src-tauri/src/commands/review_draft_tests.rs | serves: U78, U11
+- U82 [approved, must] An assistant of the user's choice can give a PR a first read: `octoloco mcp` is a Model Context Protocol server over stdin and stdout through which it lists and reads stored PRs, their code and the repo at the PR's head, and stages review comments on this machine. It is off until switched on in Settings, and checks that switch at every call. A staged comment names who wrote it and is in no review until the user adds, edits or keeps it; the assistant can take back only what is not checked yet. It never sees private notes, unsent comments or the unsent summary, does not count as the user having looked, never creates or migrates the database, and has no way to write to GitHub. | gate: src-tauri/src/mcp/tools_tests.rs | serves: R5, U62
 
 ## H · gh integration
 - H1 [approved, must] A `GhClient` trait has a real implementation that spawns `gh` and a fixture implementation that reads recorded JSON. | gate: src-tauri/src/gh/client_tests.rs

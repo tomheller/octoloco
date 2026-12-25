@@ -340,6 +340,29 @@ pub(super) fn changes(
     Ok((from, base, files))
 }
 
+/// A PR's changes for a reader other than the user (U82): nothing here
+/// counts as the user having looked at it.
+pub(crate) struct Changed {
+    pub clone: PathBuf,
+    pub head: String,
+    pub offline: bool,
+    pub files: Vec<ReviewFile>,
+}
+
+pub(crate) fn changed(db: &Db, pr_id: &str) -> Result<Changed, ReviewError> {
+    let pr = load(db, pr_id)?;
+    let (tips, offline) = tips(db, pr_id, &pr)?;
+    let (_, _, changed) = changes(&pr.clone, &tips)?;
+    let mut files = files(changed, &HashMap::new());
+    files.sort_by_key(|f| f.rank);
+    Ok(Changed {
+        clone: pr.clone,
+        head: tips.head,
+        offline,
+        files,
+    })
+}
+
 pub fn open_review_with(db: &Db, pr_id: &str) -> Result<ReviewData, ReviewError> {
     let pr = load(db, pr_id)?;
     let (tips, offline) = tips(db, pr_id, &pr)?;

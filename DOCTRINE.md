@@ -11,6 +11,7 @@ Our house rules for agentic development.
 - C1 [approved, must] Read-only against GitHub, except for a review the user submits, answering, resolving or reopening a review thread, a general comment, and asking a reviewer of the user's own PR again (R5). Nothing else writes, and nothing writes without that click. Any new `gh` call is added to the allow-list with a test. | gate: src-tauri/src/gh/client_tests.rs
 - C2 [approved, must] Rust: `cargo fmt`, `cargo clippy -D warnings`, no `unwrap()` outside tests, errors via a typed enum. | gate: scripts/gate.sh
 - C3 [approved, must] IPC types are generated (tauri-specta); never hand-write duplicates. | gate: src/lib/bindings.ts
+- C4 [approved, must] No AI in the app (K8), and no MCP tool that sends: the tools read, and stage comments on this machine for the user to check. `src-tauri/src/mcp` never uses `gh`. | gate: src-tauri/src/mcp/tools_tests.rs
 
 ## T · Tests
 

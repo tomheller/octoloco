@@ -7,6 +7,7 @@ pub mod events;
 pub mod gh;
 pub mod git;
 pub mod inbox;
+pub mod mcp;
 pub mod nav_guard;
 pub mod platform;
 pub mod settings;
@@ -89,6 +90,9 @@ pub fn ipc_builder() -> Builder<tauri::Wry> {
             commands::review_draft::comment_hunks,
             commands::review_draft::add_review_draft,
             commands::review_draft::update_review_draft,
+            commands::review_draft::staged_news,
+            commands::assistant::assistant_setup,
+            commands::assistant::set_assistant_enabled,
             commands::review_draft::delete_review_draft,
             commands::review_draft::set_review_summary,
             commands::review::moved_code,

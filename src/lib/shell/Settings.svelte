@@ -11,6 +11,7 @@
   import Accounts from "./Accounts.svelte";
   import Select from "../ui/Select.svelte";
   import NotifySettings from "./NotifySettings.svelte";
+  import AssistantSettings from "./AssistantSettings.svelte";
   import ClaudeSettings from "./ClaudeSettings.svelte";
   import UpdateSettings from "../updates/UpdateSettings.svelte";
   import type { Updater } from "../updates/updater";
@@ -195,6 +196,7 @@
     ["settings-appearance", "Appearance"],
     ["settings-notify", "Notifications"],
     ["settings-claude", "Claude Code review"],
+    ["settings-assistants", "AI assistants"],
     ["settings-general", "Sync & commands"],
     ["settings-accounts", "GitHub accounts"],
     ["settings-github", "GitHub status"],
@@ -358,6 +360,11 @@
       <section class="card" id="settings-claude" aria-labelledby="h-claude">
         <div class="card-h"><h2 id="h-claude">Claude Code review</h2><p class="sub">What "Open in Claude" starts a session with. Each change is stored as you make it.</p></div>
         <ClaudeSettings />
+      </section>
+
+      <section class="card" id="settings-assistants" aria-labelledby="h-assistants">
+        <div class="card-h"><h2 id="h-assistants">AI assistants</h2><p class="sub">Octoloco has no AI of its own. An assistant you already use can connect to it (MCP) and prepare comments for you to check.</p></div>
+        <AssistantSettings {api} />
       </section>
 
       <form class="card" id="settings-general" aria-labelledby="h-general" onsubmit={onSave}>

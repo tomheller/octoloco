@@ -24,6 +24,7 @@
     ondelete,
     onfile,
     onprivate,
+    oncheck,
     onreply,
     onresolve,
     onapply,
@@ -51,6 +52,8 @@
     onfile?: () => void;
     /** Makes it a private note, or a comment again (U70). */
     onprivate?: (on: boolean) => void;
+    /** Takes a comment an assistant staged into my review (U82). */
+    oncheck?: () => void;
     onreply?: () => void;
     onresolve?: (on: boolean) => Promise<void>;
     /** Puts a comment's suggestion into my worktree (U75). */
@@ -98,11 +101,12 @@
     oncancel={() => onediting?.(false)}
   />
 {:else if draft}
-  <article class="note mine" data-testid="draft" data-id={draft.id} data-placed={draft.placed} data-private={draft.private}>
+  <article class="note mine" data-testid="draft" data-id={draft.id} data-placed={draft.placed} data-private={draft.private} data-staged={!!draft.staged_by}>
     <div class="note-head">
       {#if draft.reply_to}<strong>Your reply</strong>{:else}{@render place(draft.anchor)}{/if}
-      {#if draft.private}<span class="chip done" title="Stays on this machine">Private note</span>{:else}<span class="chip wait"><Icon name="pend" size={11} />Not sent yet</span>{/if}
+      {#if draft.staged_by}<span class="chip ask" title="An assistant wrote this. It is not in your review until you add it.">From {draft.staged_by}, not checked</span>{:else if draft.private}<span class="chip done" title="Stays on this machine">Private note</span>{:else}<span class="chip wait"><Icon name="pend" size={11} />Not sent yet</span>{/if}
       <span class="acts">
+        {#if draft.staged_by}<button type="button" class="act" data-testid="staged-add" title="It will be sent with your review" onclick={() => oncheck?.()}>Add to review</button>{/if}
         {#if !draft.reply_to}<button type="button" class="act" data-testid="toggle-private" title={draft.private ? "It will be sent with your review" : "Keeps it on this machine, never sent"} onclick={() => onprivate?.(!draft.private)}>{draft.private ? "Make it a comment" : "Keep private"}</button>{/if}
         <button type="button" class="act" onclick={() => onediting?.(true)}>Edit</button>
         <button type="button" class="act" onclick={() => ondelete?.()}>Delete</button>

@@ -194,7 +194,7 @@ describe("review view", () => {
 
 const at1 = (line: number, old = false) => ({ old, line });
 const L = (a: number, b = a, old = false) => ({ Lines: { start: at1(a, old), end: at1(b, old) } });
-const draft = (over = {}) => ({ id: 7, path: "a.ts", anchor: L(2), body: "Why?", placed: true, reply_to: null, private: false, ...over });
+const draft = (over = {}) => ({ id: 7, path: "a.ts", anchor: L(2), body: "Why?", placed: true, reply_to: null, private: false, staged_by: null, ...over });
 const one = (over: Partial<ReviewData_Serialize> = {}) => review({ files: [F("a.ts"), F("b.ts")], ...over });
 const number = (row: number, cell = 1) => screen.getAllByTestId("diff-row")[row].querySelectorAll<HTMLElement>(".no")[cell];
 const type = (text: string) => fireEvent.input(screen.getByPlaceholderText(/Write a comment/), { target: { value: text } });
@@ -891,5 +891,89 @@ describe("what the PR is for (U78, U79)", () => {
     expect((screen.getByTestId("gh-thread") as HTMLDetailsElement).open).toBe(true);
     expect(screen.queryByTestId("file-new")).toBeNull();
     expect(api.talkCalls).toEqual([["seen", pr.node_id, "T1", "2026-12-02T10:00:00Z"]]);
+  });
+});
+
+describe("comments an assistant staged (U82)", () => {
+  const ready = async (data: ReviewData_Serialize) => {
+    await open(data);
+    await screen.findAllByTestId("draft");
+  };
+  const theirs = (over = {}) => draft({ id: 9, body: "Off by one", staged_by: "Helper", ...over });
+
+  it("says who wrote it, and sends it only after I added it", async () => {
+    await open(one({ drafts: [draft(), theirs(), theirs({ id: 10, path: "b.ts", body: "Unused" })] }));
+    expect(screen.getByTestId("staged-next").textContent).toContain("To check: 2");
+    expect((await screen.findAllByTestId("draft")).map((e) => e.dataset.staged)).toEqual(["false", "true"]);
+    screen.getByText("From Helper, not checked");
+    await press("r");
+    await screen.findByText("1 comment");
+    expect(screen.getByTestId("finish-unchecked").textContent).toContain("2 comments from an assistant are not checked");
+    // From there straight to the first of them.
+    await fireEvent.click(screen.getByText("Check now"));
+    expect(screen.queryByTestId("finish")).toBeNull();
+    await fireEvent.click(await screen.findByTestId("staged-add"));
+    await waitFor(() => expect(screen.queryByTestId("staged-add")).toBeNull());
+    expect(api.draftCalls).toEqual([["update", "PR_1", 9, "Off by one", false]]);
+    await press("i");
+    await waitFor(() => expect(at()).toBe("b.ts"));
+    await press("r");
+    await screen.findByText("2 comments");
+    await fireEvent.click(screen.getByTestId("submit"));
+    await screen.findByTestId("review-sent");
+    // The one I did not check is still here, unsent.
+    expect(screen.getByTestId("staged-next").textContent).toContain("To check: 1");
+    expect(screen.getByText("Unused")).toBeTruthy();
+  });
+
+  it("counts as checked when I edit it or keep it to myself", async () => {
+    await ready(one({ drafts: [theirs(), theirs({ id: 10, body: "Second" })] }));
+    await fireEvent.click(screen.getAllByText("Edit")[0]);
+    await type("Off by two");
+    await fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(screen.getByTestId("staged-next").textContent).toContain("To check: 1"));
+    await fireEvent.click(screen.getAllByTestId("toggle-private")[1]);
+    await waitFor(() => expect(screen.queryByTestId("staged-next")).toBeNull());
+    expect(api.draftCalls.map((c) => c[0])).toEqual(["update", "private"]);
+  });
+
+  describe("while the view is open", () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] }));
+    afterEach(() => void vi.useRealTimers());
+    const look = async () => {
+      vi.advanceTimersByTime(4000);
+      await new Promise((r) => setTimeout(r));
+    };
+
+    it("shows what comes in and drops what was taken back", async () => {
+      await ready(one({ drafts: [draft()] }));
+      const asked = vi.spyOn(api, "stagedNews");
+      api.staged = { Now: [theirs()] };
+      await look();
+      await screen.findByText("Off by one");
+      expect(asked).toHaveBeenCalledWith("PR_1", "a".repeat(40), []);
+      api.staged = { Now: [] };
+      await look();
+      await waitFor(() => expect(screen.queryByText("Off by one")).toBeNull());
+      expect(asked).toHaveBeenLastCalledWith("PR_1", "a".repeat(40), [9]);
+      expect(screen.getAllByTestId("draft")).toHaveLength(1);
+    });
+
+    it("keeps the one I am editing, and offers newer commits without losing words", async () => {
+      await ready(one({ drafts: [theirs()] }));
+      await fireEvent.click(screen.getByText("Edit"));
+      await type("My words");
+      api.staged = { Now: [] };
+      await look();
+      expect((screen.getByPlaceholderText(/Write a comment/) as HTMLTextAreaElement).value).toBe("My words");
+      api.staged = "Moved";
+      await look();
+      const show = (await screen.findByTestId("staged-later")).querySelector("button")!;
+      expect(show.disabled).toBe(true);
+      await fireEvent.click(screen.getByText("Save"));
+      await waitFor(() => expect(show.disabled).toBe(false));
+      await fireEvent.click(show);
+      await waitFor(() => expect(screen.queryByTestId("staged-later")).toBeNull());
+    });
   });
 });

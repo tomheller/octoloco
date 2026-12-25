@@ -114,6 +114,10 @@ A thread from GitHub has *Reply* and *Resolve*; the answer waits under it (*Add 
 *Keep private* makes a comment a note that is never sent. *Saved replies* (Ctrl .) puts in a text used before.
 Typed text is never thrown away: leaving a comment open keeps it as a waiting one.
 
+A comment an assistant staged (U82) says *From <name>, not checked* in the attention colours and has *Add to review* first.
+*To check: n* in the tools goes through them (`i`); Finish review says how many are left out, and the detail pane's
+*Review changes* button how many wait. Editing one or keeping it private also counts as checked.
+
 **Before the changes**: *Description and conversation* sits above the files (`a`): what the PR is for, then review summaries
 and general comments with who, verdict and time. It comes first on a PR nothing was read of yet. Markdown keeps the app's
 own type and sizes; pictures are links; a bot's long report is folded.

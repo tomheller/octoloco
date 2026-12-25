@@ -1,6 +1,6 @@
 // Test double for the Api wrapper: no Tauri, events fired by hand.
 import type { Api } from "../api";
-import type { MapError, RepoMap_Serialize, StackPr, Applied, FixError, ThreadNotes_Serialize, CiNotes, FindResult, RepoFile, DiffChange, MovedBlock, ReviewVerdict, SubmitError, FileDiff, ReviewData_Serialize, ReviewError, ReviewImage, ReviewMark, AccountInfo, RepoCatalogChanged, RepoCloneProgress_Deserialize, RepoCommandError, RepoOrg, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
+import type { AssistantSetup, StagedNews_Serialize, MapError, RepoMap_Serialize, StackPr, Applied, FixError, ThreadNotes_Serialize, CiNotes, FindResult, RepoFile, DiffChange, MovedBlock, ReviewVerdict, SubmitError, FileDiff, ReviewData_Serialize, ReviewError, ReviewImage, ReviewMark, AccountInfo, RepoCatalogChanged, RepoCloneProgress_Deserialize, RepoCommandError, RepoOrg, RepoInfo_Serialize, ClonesError, Bucket, RepoMuteError, WorkspaceRepo, CheckGhError, ChecklistEntry, DispositionError, GhStatus_Serialize, InboxRow_Serialize, InboxTally, Org, OrgsError, OrgsRefreshed_Deserialize, PrReminder, ReminderError, SavedFilterError, SavedFilterRow, ScopeSyncStatus_Serialize, SettingsView, StoredGhStatus_Deserialize, StoredGhStatus_Serialize, SyncDone_Deserialize, SyncProgress_Deserialize, UndoToken_Serialize, RepoIgnoreError, TrayPopoverView_Serialize, WorktreeInfo_Serialize, WorktreeProgress_Deserialize, WorktreeCommandError, ConfiguredCommand, Workspace, WorkspaceError, SessionOrder, SessionPrResult } from "../bindings";
 
 type GhR = Awaited<ReturnType<Api["checkGh"]>>;
 type SsR = Awaited<ReturnType<Api["syncStatus"]>>;
@@ -132,6 +132,8 @@ export interface MockApi extends Api {
   commentHunksImpl: () => Promise<{ ok: DiffChange[] } | { error: ReviewError | "Unknown" }>;
   /** Every change to a waiting comment or the summary, in order. */
   draftCalls: unknown[][];
+  staged: StagedNews_Serialize;
+  assistant: AssistantSetup;
   /** Every sendReply, sendComment, askAgain, markTalkSeen and resolveThread call; talkImpl answers them. */
   talkCalls: unknown[][];
   talkImpl: () => Promise<{ ok: null } | { error: SubmitError | "Unknown" }>;
@@ -628,7 +630,19 @@ export function mockApi(
     commentHunks: () => m.commentHunksImpl(),
     async addReviewDraft(prId, d) {
       m.draftCalls.push(["add", prId, d]);
-      return { ok: { id: 100 + m.draftCalls.length, path: d.path, anchor: d.anchor, body: d.body, placed: true, reply_to: d.reply_to, private: d.private } };
+      return { ok: { id: 100 + m.draftCalls.length, path: d.path, anchor: d.anchor, body: d.body, placed: true, reply_to: d.reply_to, private: d.private, staged_by: null } };
+    },
+    staged: "Same",
+    async stagedNews() {
+      return { ok: m.staged };
+    },
+    assistant: { enabled: false, program: "/usr/bin/octoloco", config: JSON.stringify({ mcpServers: { octoloco: { args: ["mcp"], command: "/usr/bin/octoloco" } } }, null, 2) },
+    async assistantSetup() {
+      return { ok: { ...m.assistant } };
+    },
+    async setAssistantEnabled(on) {
+      m.assistant.enabled = on;
+      return { ok: null };
     },
     async updateReviewDraft(prId, id, body, onFile) {
       m.draftCalls.push(["update", prId, id, body, onFile]);

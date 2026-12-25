@@ -44,6 +44,9 @@ resolve a review thread, or ask a reviewer again.
   apply on GitHub, then approve, comment or request
   changes in one go. Images compare side by side, as an onion overlay, with a
   swipe or pixel by pixel.
+- **Your assistant can go first.** Octoloco has no AI of its own. Connect an
+  assistant you already use over MCP, and it reads a PR and stages comments;
+  you check each one, and only you send them.
 - **From inbox to editor in one key.** Open a PR in its own git worktree, next
   to your clone, and launch your editor or terminal there. Your main working
   tree is never touched, and a worktree is only removed after a clean-status
@@ -70,8 +73,10 @@ resolve a review thread, or ask a reviewer again.
 
 ## What it writes
 
-One thing: a review, when you send it from Finish review. Until then your
-comments stay on your machine. Everything else is allow-listed read operations,
+Only what you click to send: a review from Finish review, an answer to a review
+thread, resolving or reopening one, a general comment, and asking a reviewer of
+your own PR to look again. Until then your comments stay on your machine.
+Everything else is allow-listed read operations,
 and anything that would write is rejected. It never asks for a token and never
 writes one to disk or to its logs; all authentication goes through `gh`.
 
@@ -99,12 +104,21 @@ once.
 Other scripts: `pnpm test` (vitest), `pnpm check` (svelte-check),
 `pnpm build` (frontend build).
 
+
+## Connect an assistant
+
+Switch it on in Settings > AI assistants, and add the JSON shown there to your
+assistant's MCP servers. It starts `octoloco mcp`, which talks over stdin and
+stdout only. Ask for a first read of a PR in your inbox whose repo is cloned on
+this machine; the staged comments show up in the review view, marked as not
+checked. What the assistant reads goes to whoever runs it.
+
 ## Where things live
 
 - `src/lib/<area>/`: the Svelte UI, one folder per area (`inbox`, `orgs`,
   `palette`, `review`, `shell`, `status`, `stores`, `workspaces`, `worktree`, and so on).
 - `src-tauri/src/`: the Rust side (`gh`, `git`, `db`, `sync`, `inbox`,
-  `commands`).
+  `commands`, and `mcp`, the server for assistants).
 - `design/tokens.css`: design tokens (colors, type, spacing).
 - `SPEC.md`: the requirements. `DESIGN.md`: the design. `DOCTRINE.md`: house rules.
 - `docs/`: design notes, including the [release plan](docs/release-plan.md).

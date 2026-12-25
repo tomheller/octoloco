@@ -26,6 +26,7 @@
   import { targetOf } from "./suggest";
   import { feedbackOrder, settled } from "./feedback";
   import { fixWhy } from "./fixWords";
+  import { isStaged, stagedChanges, withStaged } from "./staged.svelte";
   import { commentWhy, threadWhy } from "./sendWords";
   import { IMAGE_MODES, loadPrefs, savePrefs, type ReviewPrefs } from "./prefs";
   import { groupKey, readingOrder, readingRows, treeOrder, treeRows } from "./tree";
@@ -42,7 +43,7 @@
     onpr,
     onclose,
   }: {
-    api: Pick<Api, "openReview" | "prStack" | "fullThreads" | "applySuggestion" | "openInEditor" | "setThreadDone" | "openWorktree" | "findInRepo" | "repoFile" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "sendComment" | "markTalkSeen" | "resolveThread" | "refresh" | "onSyncDone">;
+    api: Pick<Api, "openReview" | "prStack" | "fullThreads" | "applySuggestion" | "openInEditor" | "setThreadDone" | "openWorktree" | "findInRepo" | "repoFile" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "stagedNews" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "sendComment" | "markTalkSeen" | "resolveThread" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
     /** The review session this PR is in (U67). */
     session?: SessionState | null;
@@ -117,6 +118,7 @@
     moved = [];
     ci = [];
     ciAt = -1;
+    stagedLater = false;
     problem = null;
     const r = await api.openReview(pr.node_id);
     if (!alive) return;
@@ -202,8 +204,28 @@
   ]);
   /** The thread a waiting answer is shown under (U68). */
   const threadOf = (d: ReviewDraft_Serialize) => (d.reply_to ? (data?.threads.find((t) => t.id === d.reply_to) ?? null) : null);
-  /** What a review sends: all that waits but my private notes (U70). */
-  const outgoing = $derived((data?.drafts ?? []).filter((d) => !d.private));
+  /** What a review sends: all that waits but my private notes (U70) and what I have not checked (U82). */
+  const outgoing = $derived((data?.drafts ?? []).filter((d) => !d.private && !isStaged(d)));
+  /** What an assistant staged, in the order of the files. */
+  const unchecked = $derived((data?.files.length ? (reading ? readingOrder(data.files) : treeOrder(data.files)) : []).flatMap((f) => (data?.drafts ?? []).filter((d) => isStaged(d) && d.path === f.path)));
+  let uncheckedAt: number | null = null;
+  function nextUnchecked() {
+    const next = unchecked[(unchecked.findIndex((d) => d.id === uncheckedAt) + 1) % unchecked.length];
+    if (!next) return;
+    uncheckedAt = next.id;
+    show(next);
+  }
+  /** It staged comments on commits that came after what is shown here. */
+  let stagedLater = $state(false);
+  async function lookForStaged() {
+    if (!data || document.hidden || sending || saves.size) return;
+    const [before, n] = [data, saved];
+    const r = await api.stagedNews(pr.node_id, data.head, data.drafts.filter(isStaged).map((d) => d.id).sort((a, b) => a - b));
+    // Something of mine changed meanwhile: the next look tells.
+    if (!alive || data !== before || saved !== n || saves.size || !("ok" in r)) return;
+    stagedLater = r.ok === "Moved";
+    if (typeof r.ok === "object") data.drafts = withStaged(data.drafts, r.ok.Now, editing);
+  }
   const count = (p: string) => (data?.drafts ?? []).filter((d) => d.path === p).length + (data?.threads ?? []).filter((t) => t.path === p && !t.resolved).length;
   /** The file in the whole PR: comments are about that, in every scope. */
   const whole = $derived(data?.files.find((f) => f.path === path) ?? null);
@@ -296,16 +318,18 @@
   async function setPrivate(d: ReviewDraft_Serialize, on: boolean) {
     const r = await saving(api.setDraftPrivate(pr.node_id, d.id, on));
     saveFailed = !("ok" in r);
-    if (!saveFailed) d.private = on;
+    if (!saveFailed) checked(Object.assign(d, { private: on }));
   }
   /** Saves under way: a review is sent only when they are done. */
   const saves = new Set<Promise<unknown>>();
+  let saved = 0;
   async function saving<T>(p: Promise<T>): Promise<T> {
     saves.add(p);
     try {
       return await p;
     } finally {
       saves.delete(p);
+      saved++;
     }
   }
   const adder = (c: NonNullable<typeof composing>, asNote = false) => async (text: string) => {
@@ -323,11 +347,17 @@
     const r = await saving(api.updateReviewDraft(pr.node_id, d.id, text, false));
     const ok = "ok" in r;
     const now = data?.drafts.find((x) => x.id === d.id);
-    if (ok && now) now.body = text.trimEnd();
+    if (ok && now) checked(Object.assign(now, { body: text.trimEnd() }));
     if (ok && editing === d.id) editing = null;
     saveFailed = !ok;
     return ok;
   };
+  /** I looked at what an assistant staged, so it is mine now (U82). */
+  function checked(d: ReviewDraft_Serialize) {
+    if (!isStaged(d)) return;
+    d.staged_by = null;
+    stagedChanges.n++;
+  }
   async function putOnFile(d: ReviewDraft_Serialize) {
     const r = await saving(api.updateReviewDraft(pr.node_id, d.id, d.body, true));
     saveFailed = !("ok" in r);
@@ -337,6 +367,7 @@
     const r = await saving(api.deleteReviewDraft(pr.node_id, d.id));
     saveFailed = !("ok" in r);
     if (!saveFailed && data) data.drafts = data.drafts.filter((x) => x.id !== d.id);
+    if (!saveFailed && isStaged(d)) stagedChanges.n++;
   }
 
   // Finish review (U63).
@@ -408,7 +439,7 @@
       else data.threads.push({ id: `sent-${d.id}`, path: d.path, anchor: d.anchor, resolved: false, outdated: false, done: false, fresh: 0, notes: [said] });
     }
     if (data.threads.length > before) unsynced = before;
-    data.drafts = data.drafts.filter((d) => d.private);
+    data.drafts = data.drafts.filter((d) => d.private || isStaged(d));
     if (summary.trim())
       data.talk.said.push({ id: `sent-${data.talk.said.length}`, author_login: "You", body: summary.trim(), cut: false, at: new Date().toISOString(), review: STATE[verdict], url: null, fresh: false });
     summary = "";
@@ -690,6 +721,7 @@
       h: () => setPrefs({ hideWhitespace: !prefs.hideWhitespace }),
       x: () => text?.toggleAll(),
       e: nextCi,
+      i: nextUnchecked,
       "]": () => toPr(above),
       "[": () => { if (stackAt > 0) toPr(stack[stackAt - 1]); },
       a: toggleAbout,
@@ -712,6 +744,8 @@
     let unlisten: (() => void) | undefined;
     void api.onSyncDone(() => void synced()).then((u) => (alive ? (unlisten = u) : u())).catch(() => {});
     void load();
+    // Another process stages them, so there is nothing that would tell.
+    const looking = setInterval(() => void lookForStaged(), 4000);
     if (!session && onpr)
       void api.prStack(pr.node_id).then((s) => {
         if (alive && "ok" in s) stack = s.ok;
@@ -724,6 +758,7 @@
     document.addEventListener("focusin", keepIn);
     return () => {
       saveSummary();
+      clearInterval(looking);
       alive = false;
       unlisten?.();
       document.removeEventListener("focusin", keepIn);
@@ -748,6 +783,7 @@
       onedit={i.draft ? editor(i.draft) : undefined}
       ondelete={() => { if (i.draft) void drop(i.draft); }}
       onfile={() => { if (i.draft) void putOnFile(i.draft); }}
+      oncheck={() => { if (i.draft) void editor(i.draft)(i.draft.body); }}
       onprivate={(on) => { if (i.draft) void setPrivate(i.draft, on); }}
       onreply={i.thread && onGitHub(i.thread) ? () => answer(i.thread!) : undefined}
       onresolve={i.thread && onGitHub(i.thread) ? (on) => resolve(i.thread!, on) : undefined}
@@ -875,6 +911,10 @@
       {#if ciHere.length}
         <button type="button" class="btn sm" data-testid="ci-next" title="Go to the next message from a failing check (e)" onclick={nextCi}><span class="bad"><Icon name="xc" size={14} /></span>Failing checks: {ciHere.length}</button>
       {/if}
+      {#if unchecked.length}
+        <button type="button" class="btn sm" data-testid="staged-next" title="Go to the next comment an assistant staged (i)" onclick={nextUnchecked}><Icon name="eye" size={14} />To check: {unchecked.length}</button>
+      {/if}
+      {#if stagedLater}<span class="warn" role="status" data-testid="staged-later">An assistant commented on newer commits. <button type="button" class="btn sm" disabled={!!composing || editing !== null} title={composing || editing !== null ? "Save the comment you are writing first" : undefined} onclick={() => void reload()}>Show them</button></span>{/if}
       {#if data.offline}<span class="warn" role="status" data-testid="review-offline">GitHub could not be reached. These are the changes fetched before.</span>{/if}
       {#if scope === "since" && since && !since.exact}<span class="warn" role="status" data-testid="review-inexact">The base branch changed too, so some lines here may come from it.</span>{/if}
       {#if data.more_threads}<span class="warn" role="status" data-testid="threads-more">Only the newest review threads are shown. Older ones are on GitHub.</span>{/if}
@@ -1022,14 +1062,15 @@
       {#if stack.length}<span><Kbd keys="[ ]" /> stack</span>{/if}
       <span><Kbd keys="g" /> find in repo</span>
       {#if ciHere.length}<span><Kbd keys="e" /> failing checks</span>{/if}
+      {#if unchecked.length}<span><Kbd keys="i" /> to check</span>{/if}
       {#if since?.files}<span><Kbd keys="s" /> since my review</span>{/if}
       {#if isImage}<span><Kbd keys="1–4" /> image view</span>{/if}
       <span><Kbd keys="Esc" /> close</span>
     </footer>
   {/if}
   {#if finishing && data}
-    <FinishPanel anchor={finishButton} account="{pr.repo_full_name}#{pr.number}" own={data.own} drafts={outgoing} bind:summary bind:choice {sending} error={submitError}
-      onsummary={summaryTyped} onshow={show} ondelete={(d) => void drop(d)} onsubmit={(anyway) => void submit(anyway)} onreload={() => void reload()} onclose={closeFinish} />
+    <FinishPanel anchor={finishButton} account="{pr.repo_full_name}#{pr.number}" own={data.own} drafts={outgoing} unchecked={unchecked.length} bind:summary bind:choice {sending} error={submitError}
+      onsummary={summaryTyped} onshow={show} onunchecked={nextUnchecked} ondelete={(d) => void drop(d)} onsubmit={(anyway) => void submit(anyway)} onreload={() => void reload()} onclose={closeFinish} />
   {/if}
 </div>
 
@@ -1118,6 +1159,7 @@
   .review :global(.note .act:disabled) { opacity: 0.55; cursor: default; }
   .review :global(.note .act:hover:not(:disabled)) { background: var(--hover); }
   .review :global(.note .chip) { display: inline-flex; align-items: center; gap: var(--s-1); padding: 3px var(--s-1_5); border-radius: var(--r-xs); font: var(--t-label); }
+  .review :global(.note .chip.ask) { background: var(--attn-bg); color: var(--attn-fg); }
   .review :global(.note .chip.wait) { background: var(--wait-bg); color: var(--wait-fg); }
   .review :global(.note .chip.done) { background: var(--done-bg); color: var(--done-fg); }
   .review :global(.note .pin) { min-width: 18px; height: 18px; border-radius: var(--r-pill); background: var(--needs); color: var(--on-primary); font: var(--t-label); line-height: 18px; text-align: center; }

@@ -56,6 +56,8 @@ pub struct PrSummary {
     pub is_fork: bool,
     /// I opened it.
     pub own: bool,
+    /// Comments an assistant staged that I have not checked (U82).
+    pub staged: u32,
     pub review_decision: Option<String>,
     pub mergeable: Option<String>,
     pub ci_state: Option<String>,
@@ -307,7 +309,9 @@ fn summary(c: &Connection, pr_id: &str) -> Result<Option<SummaryRow>, DbError> {
                     pr.base_ref, pr.review_decision, pr.mergeable, pr.ci_state,
                     pr.created_at, pr.remote_updated_at, pr.is_fork,
                     coalesce(lower(pr.author_login) =
-                      (SELECT lower(login) FROM v_pr_me WHERE pr_id = pr.node_id), 0)
+                      (SELECT lower(login) FROM v_pr_me WHERE pr_id = pr.node_id), 0),
+                    (SELECT count(*) FROM review_draft
+                      WHERE pr_id = pr.node_id AND staged_by IS NOT NULL)
              FROM pull_request pr JOIN repo r ON r.id = pr.repo_id
              WHERE pr.node_id = ?1",
             [pr_id],
@@ -328,6 +332,7 @@ fn summary(c: &Connection, pr_id: &str) -> Result<Option<SummaryRow>, DbError> {
                         base_ref: r.get(11)?,
                         is_fork: r.get(17)?,
                         own: r.get(18)?,
+                        staged: r.get(19)?,
                         review_decision: r.get(12)?,
                         mergeable: r.get(13)?,
                         ci_state: r.get(14)?,

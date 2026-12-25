@@ -23,10 +23,11 @@
   import DetailSection from "./detail/DetailSection.svelte";
   import Conversation from "../review/Conversation.svelte";
   import { askWhy, commentWhy } from "../review/sendWords";
+  import { stagedChanges } from "../review/staged.svelte";
   import LocalReviewNotes from "./detail/LocalReviewNotes.svelte";
   import DispositionActions from "./DispositionActions.svelte";
   import FollowUpReminder from "./FollowUpReminder.svelte";
-  import { getContext } from "svelte";
+  import { getContext, untrack } from "svelte";
   import CleanupSuggestion from "../worktree/CleanupSuggestion.svelte";
   import { WORKTREES_KEY, removeMessage, type WorktreesApi } from "../worktree/wiring";
   import type { WorktreeInfo_Serialize } from "../bindings";
@@ -200,6 +201,19 @@
     };
   });
 
+  // An assistant stages comments while its own window is in front (U82), so
+  // coming back here is when to look. Only the number: the rest stays put.
+  let focused = $state(0);
+  $effect(() => {
+    void stagedChanges.n;
+    if (focused + stagedChanges.n === 0) return;
+    const id = untrack(() => prId);
+    if (id === null) return;
+    void load(id).then((r) => {
+      if ("ok" in r && prId === id && detail?.summary.node_id === id) detail.summary.staged = r.ok.summary.staged;
+    }, () => {});
+  });
+
   /** Cached summaries of the inbox's other PRs in this PR's repo, read through `load`. */
   let cachedSiblings = $state<PrSummary[]>([]);
   const siblingKey = $derived(
@@ -344,6 +358,8 @@
   }
 </script>
 
+<svelte:window onfocus={() => focused++} />
+
 <aside
   class="detail"
   aria-label="Pull request detail"
@@ -367,7 +383,7 @@
         </button>
         {#if onreview}
           <button type="button" class="btn" data-testid="detail-review" onclick={() => onreview(row)}>
-            <Icon name="changes" size={14} />Review changes<Kbd keys="r" />
+            <Icon name="changes" size={14} />Review changes{#if detail?.summary.staged}<span class="to-check" data-testid="detail-staged" title="Comments an assistant staged for you to check">{detail.summary.staged} to check</span>{/if}<Kbd keys="r" />
           </button>
         {/if}
         {#if onworktree}
@@ -535,6 +551,7 @@
     .top { padding-right: var(--s-6); }
   }
   /* The action bar: one quiet strip under the header. */
+  .to-check { padding: 1px var(--s-1); border-radius: var(--r-pill); background: var(--attn-bg); color: var(--attn-fg); font: var(--t-chip); }
   .act-row {
     display: flex;
     flex-wrap: wrap;

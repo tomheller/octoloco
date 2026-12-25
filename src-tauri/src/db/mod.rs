@@ -3,6 +3,7 @@
 //! One writer connection behind a mutex plus a small read pool. The UI reads
 //! from SQLite only; sync writes remote tables and never touches local state.
 
+use std::cmp::Ordering;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -10,7 +11,7 @@ use std::time::Duration;
 
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use rusqlite_migration::{M, Migrations};
 
 pub mod accounts;
@@ -77,6 +78,10 @@ pub enum DbError {
     /// changed; opening it with this version could corrupt it.
     #[error("database schema {found} is newer than this version supports ({supported})")]
     TooNew { found: usize, supported: usize },
+    /// The file is missing or older than this build: the app has to open it
+    /// first (only it creates and migrates the database).
+    #[error("the database is not ready for this version")]
+    NotReady,
     /// A write closure panicked; its transaction was rolled back. Carries
     /// no panic text on purpose.
     #[error("write aborted: the write closure panicked and was rolled back")]
@@ -209,6 +214,7 @@ fn migration_steps() -> Vec<M<'static>> {
         M::up(include_str!("../../migrations/0023_repo_map.sql")),
         M::up(include_str!("../../migrations/0024_talk_text.sql")),
         M::up(include_str!("../../migrations/0025_talk_seen.sql")),
+        M::up(include_str!("../../migrations/0026_staged_comments.sql")),
     ]
 }
 
@@ -253,6 +259,25 @@ impl Db {
             writer: Mutex::new(writer),
             readers,
         })
+    }
+
+    /// Opens a database for a second process beside the app (U82): never
+    /// creates or migrates one.
+    pub fn open_ready(path: &Path) -> DbResult<Self> {
+        if !path.is_file() {
+            return Err(DbError::NotReady);
+        }
+        let found = {
+            let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            conn.busy_timeout(BUSY_TIMEOUT)?;
+            stored_schema(&conn)?
+        };
+        let supported = schema_version();
+        match found.cmp(&supported) {
+            Ordering::Less => Err(DbError::NotReady),
+            Ordering::Greater => Err(DbError::TooNew { found, supported }),
+            Ordering::Equal => Self::open(path),
+        }
     }
 
     /// Opens the DB as [`DB_FILE_NAME`] inside `app_data_dir` (D4), which

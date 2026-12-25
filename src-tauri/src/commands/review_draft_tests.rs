@@ -639,3 +639,45 @@ fn what_others_wrote_since_i_read_it_is_new() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn u82_a_staged_comment_is_in_no_review_until_it_is_checked() {
+    let _turn = SENDS.lock().await;
+    let t = setup("staged");
+    t.add("code.txt", Anchor::File, "Mine").unwrap();
+    let d = t.open();
+    let f = d.files.iter().find(|f| f.path == "code.txt").unwrap();
+    let input = DraftInput {
+        path: f.path.clone(),
+        old_blob: f.old_blob.clone(),
+        new_blob: f.new_blob.clone(),
+        anchor: Anchor::File,
+        body: "Theirs".into(),
+        reply_to: None,
+        private: false,
+    };
+    keep_draft(&t.db, PR_ID, &input, Some("Helper")).unwrap();
+    let sent = |t: &T| {
+        let (out, ids, _) = outgoing(&t.db, PR_ID, &d.head, ReviewVerdict::Comment, false).unwrap();
+        let bodies: Vec<String> = out.threads.into_iter().map(|t| t.body).collect();
+        (bodies, ids)
+    };
+    assert_eq!(sent(&t), (vec!["Mine".to_string()], vec![1]));
+    // Once the review is sent, what was not checked is still there to check.
+    t.db.write(|c| {
+        let mark = Reviewed {
+            head: d.head.clone(),
+            at: crate::db::writers::now_iso(),
+        };
+        store::submitted(c, PR_ID, &[1], "", &mark)
+    })
+    .unwrap();
+    assert_eq!(t.open().drafts.len(), 1);
+    assert_eq!(
+        outgoing(&t.db, PR_ID, &d.head, ReviewVerdict::Comment, false).unwrap_err(),
+        SubmitError::Empty
+    );
+    t.db.write(|c| store::update_draft(c, PR_ID, 2, "Theirs, checked", None, "t"))
+        .unwrap();
+    assert_eq!(sent(&t).0, ["Theirs, checked"]);
+}

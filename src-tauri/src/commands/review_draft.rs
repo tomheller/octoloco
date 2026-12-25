@@ -60,6 +60,19 @@ pub struct ReviewDraft {
     pub reply_to: Option<String>,
     /// A note for me, never sent (U70).
     pub private: bool,
+    /// The assistant that staged it over MCP, until I checked it (U82). It is
+    /// in no review before that.
+    pub staged_by: Option<String>,
+}
+
+/// What assistants staged for a PR that is open in the review view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub enum StagedNews {
+    /// The same as the view has.
+    Same,
+    Now(Vec<ReviewDraft>),
+    /// They are about newer commits than the view shows.
+    Moved,
 }
 
 /// One comment of a thread on GitHub.
@@ -311,7 +324,7 @@ pub(super) fn read_area(body: &str) -> Option<(Area, &str)> {
     area_ok(&a).then(|| (a, after.trim_start()))
 }
 
-fn threads(c: &rusqlite::Connection, pr_id: &str) -> Result<Vec<ReviewThread>, DbError> {
+pub(crate) fn threads(c: &rusqlite::Connection, pr_id: &str) -> Result<Vec<ReviewThread>, DbError> {
     let mut st = c.prepare(
         "SELECT id, path, line, on_old_side, start_line, start_on_old_side, is_resolved, is_outdated
            FROM review_thread WHERE pr_id = ?1 AND path IS NOT NULL ORDER BY id",
@@ -382,7 +395,7 @@ fn threads(c: &rusqlite::Connection, pr_id: &str) -> Result<Vec<ReviewThread>, D
     Ok(out)
 }
 
-fn waiting(
+pub(crate) fn waiting(
     db: &Db,
     pr_id: &str,
     clone: &Path,
@@ -414,6 +427,7 @@ fn waiting(
                 body: d.body,
                 reply_to: d.thread_id,
                 private: d.private,
+                staged_by: d.staged_by,
             })
         })
         .collect()
@@ -466,6 +480,16 @@ pub struct DraftInput {
 }
 
 pub fn add_draft_with(db: &Db, pr_id: &str, d: &DraftInput) -> Result<ReviewDraft, ReviewError> {
+    keep_draft(db, pr_id, d, None)
+}
+
+/// Stores a comment; with `staged_by` it is one the user has yet to check.
+pub(crate) fn keep_draft(
+    db: &Db,
+    pr_id: &str,
+    d: &DraftInput,
+    staged_by: Option<&str>,
+) -> Result<ReviewDraft, ReviewError> {
     let pr = review::load(db, pr_id)?;
     if let Some(t) = &d.reply_to
         && (d.anchor != Anchor::File || !db.read(|c| store::has_thread(c, pr_id, t))?)
@@ -492,6 +516,7 @@ pub fn add_draft_with(db: &Db, pr_id: &str, d: &DraftInput) -> Result<ReviewDraf
         body: d.body.trim_end(),
         thread_id: d.reply_to.as_deref(),
         private: d.private,
+        staged_by,
     };
     let now = crate::db::writers::now_iso();
     let id = db.write(|c| store::add_draft(c, pr_id, &new, &now))?;
@@ -503,7 +528,34 @@ pub fn add_draft_with(db: &Db, pr_id: &str, d: &DraftInput) -> Result<ReviewDraf
         placed: true,
         reply_to: d.reply_to.clone(),
         private: d.private,
+        staged_by: staged_by.map(Into::into),
     })
+}
+
+/// What is staged now, for a view that shows `head` and has the comments
+/// `known`.
+pub fn staged_news_with(
+    db: &Db,
+    pr_id: &str,
+    head: &str,
+    known: &[u32],
+) -> Result<StagedNews, ReviewError> {
+    let now = db.read(|c| store::staged_ids(c, pr_id))?;
+    if now == known {
+        return Ok(StagedNews::Same);
+    }
+    if now.is_empty() {
+        return Ok(StagedNews::Now(Vec::new()));
+    }
+    let pr = review::load(db, pr_id)?;
+    let tips = git::local_tips(&pr.clone, pr.number).ok_or(ReviewError::Fetch)?;
+    if tips.head != head {
+        return Ok(StagedNews::Moved);
+    }
+    let (_, _, files) = review::changes(&pr.clone, &tips)?;
+    let mut drafts = waiting(db, pr_id, &pr.clone, &files)?;
+    drafts.retain(|d| d.staged_by.is_some());
+    Ok(StagedNews::Now(drafts))
 }
 
 /// The review to send and the ids of the comments in it.
@@ -522,7 +574,8 @@ fn outgoing(
     }
     let (_, _, files) = review::changes(&pr.clone, &tips)?;
     let mut drafts = waiting(db, pr_id, &pr.clone, &files)?;
-    drafts.retain(|d| !d.private);
+    // Nor what an assistant staged and I have not checked (U82).
+    drafts.retain(|d| !d.private && d.staged_by.is_none());
     let summary = db.read(|c| store::summary(c, pr_id))?;
     if verdict != ReviewVerdict::Comment && is_own(db, pr_id)? {
         return Err(SubmitError::OwnPr);
@@ -753,6 +806,19 @@ pub async fn add_review_draft(
 ) -> Result<ReviewDraft, ReviewError> {
     let db = Arc::clone(&db);
     blocking(move || add_draft_with(&db, &pr_id, &draft)).await
+}
+
+/// What assistants staged since the view last asked (U82).
+#[tauri::command]
+#[specta::specta]
+pub async fn staged_news(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+    head: String,
+    known: Vec<u32>,
+) -> Result<StagedNews, ReviewError> {
+    let db = Arc::clone(&db);
+    blocking(move || staged_news_with(&db, &pr_id, &head, &known)).await
 }
 
 /// Changes a waiting comment's text; with `on_file` it is about the whole

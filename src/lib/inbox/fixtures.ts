@@ -69,6 +69,7 @@ export function prSummary(over: Partial<PrSummary_Serialize> = {}): PrSummary_Se
     base_ref: "main",
     is_fork: false,
     own: false,
+    staged: 0,
     review_decision: null,
     mergeable: null,
     ci_state: null,

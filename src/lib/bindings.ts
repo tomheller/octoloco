@@ -154,6 +154,10 @@ export const commands = {
 	 *  file from now on.
 	 */
 	updateReviewDraft: (prId: string, id: number, body: string, onFile: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("update_review_draft", { prId, id, body, onFile }, options),
+	/**  What assistants staged since the view last asked (U82). */
+	stagedNews: (prId: string, head: string, known: number[], options?: InvokeOptions) => __TAURI_INVOKE<StagedNews_Serialize>("staged_news", { prId, head, known }, options),
+	assistantSetup: (options?: InvokeOptions) => __TAURI_INVOKE<AssistantSetup>("assistant_setup", undefined, options),
+	setAssistantEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_assistant_enabled", { enabled }, options),
 	deleteReviewDraft: (prId: string, id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_review_draft", { prId, id }, options),
 	/**  Keeps the review's summary until it is submitted. */
 	setReviewSummary: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_review_summary", { prId, body }, options),
@@ -307,6 +311,17 @@ export type Area = {
 	height: number,
 	image_width: number,
 	image_height: number,
+};
+
+export type AssistantError = "Database";
+
+/**  What the settings card shows. */
+export type AssistantSetup = {
+	enabled: boolean,
+	/**  The program an MCP client starts; its one argument is `mcp`. */
+	program: string,
+	/**  The same as the JSON most clients take. */
+	config: string,
 };
 
 /**  Which inbox list to show. */
@@ -1117,6 +1132,8 @@ export type PrSummary_Deserialize = {
 	is_fork: boolean,
 	/**  I opened it. */
 	own: boolean,
+	/**  Comments an assistant staged that I have not checked (U82). */
+	staged: number,
 	review_decision?: string | null,
 	mergeable?: string | null,
 	ci_state?: string | null,
@@ -1149,6 +1166,8 @@ export type PrSummary_Serialize = {
 	is_fork: boolean,
 	/**  I opened it. */
 	own: boolean,
+	/**  Comments an assistant staged that I have not checked (U82). */
+	staged: number,
 	review_decision: string | null,
 	mergeable: string | null,
 	ci_state: string | null,
@@ -1411,6 +1430,11 @@ export type ReviewDraft_Deserialize = {
 	reply_to?: string | null,
 	/**  A note for me, never sent (U70). */
 	private: boolean,
+	/**
+	 *  The assistant that staged it over MCP, until I checked it (U82). It is
+	 *  in no review before that.
+	 */
+	staged_by?: string | null,
 };
 
 /**  A comment that is not submitted yet. */
@@ -1426,6 +1450,11 @@ export type ReviewDraft_Serialize = {
 	reply_to: string | null,
 	/**  A note for me, never sent (U70). */
 	private: boolean,
+	/**
+	 *  The assistant that staged it over MCP, until I checked it (U82). It is
+	 *  in no review before that.
+	 */
+	staged_by: string | null,
 };
 
 /**  Why a review command failed. Codes only: never a path or git's text. */
@@ -1769,6 +1798,23 @@ export type StackPr = {
 	/**  I reviewed this very version, here or on GitHub. */
 	reviewed: boolean,
 };
+
+/**  What assistants staged for a PR that is open in the review view. */
+export type StagedNews = StagedNews_Serialize | StagedNews_Deserialize;
+
+/**  What assistants staged for a PR that is open in the review view. */
+export type StagedNews_Deserialize = 
+/**  The same as the view has. */
+"Same" | { Now: ReviewDraft_Deserialize[] } | 
+/**  They are about newer commits than the view shows. */
+"Moved";
+
+/**  What assistants staged for a PR that is open in the review view. */
+export type StagedNews_Serialize = 
+/**  The same as the view has. */
+"Same" | { Now: ReviewDraft_Serialize[] } | 
+/**  They are about newer commits than the view shows. */
+"Moved";
 
 /**  A stored check's error as kept in `gh_status.error_code`. */
 export type StoredGhError = 

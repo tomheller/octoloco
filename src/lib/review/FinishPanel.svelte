@@ -14,12 +14,14 @@
     account,
     own,
     drafts,
+    unchecked,
     summary = $bindable(),
     choice = $bindable(),
     sending,
     error,
     onsummary,
     onshow,
+    onunchecked,
     ondelete,
     onsubmit,
     onreload,
@@ -30,12 +32,15 @@
     account: string;
     own: boolean;
     drafts: readonly ReviewDraft_Serialize[];
+    /** How many comments an assistant staged that are not checked (U82). */
+    unchecked: number;
     summary: string;
     choice: Choice;
     sending: boolean;
     error: SubmitError | "Unknown" | null;
     onsummary: () => void;
     onshow: (d: ReviewDraft_Serialize) => void;
+    onunchecked: () => void;
     ondelete: (d: ReviewDraft_Serialize) => void;
     onsubmit: (anyway: boolean) => void;
     onreload: () => void;
@@ -114,6 +119,9 @@
       {/if}
     {/if}
 
+    {#if unchecked && choice !== "Mark"}
+      <p class="hint" data-testid="finish-unchecked">{unchecked === 1 ? "1 comment from an assistant is" : `${unchecked} comments from an assistant are`} not checked and will not be sent. <button type="button" class="link" onclick={onunchecked}>Check now</button></p>
+    {/if}
     {#if error}
       <p class="why" role="alert" data-testid="submit-error" data-code={error}>{WHY[error]}</p>
     {:else if blocked}
@@ -156,6 +164,7 @@
   .text { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .why { margin: 0; padding: var(--s-2); border-radius: var(--r-sm); background: var(--attn-bg); color: var(--attn-fg); }
   .hint { margin: 0; color: var(--muted); }
+  .link { padding: 0; border: 0; background: none; color: var(--needs-fg); font: inherit; text-decoration: underline; cursor: pointer; }
   .go { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2); }
   .go .hint { margin-right: auto; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
