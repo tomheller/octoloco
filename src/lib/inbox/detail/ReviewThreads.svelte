@@ -3,6 +3,8 @@
   // place, resolved or unresolved state and its comments, oldest first. Its
   // "Open in browser" button hands the thread's URL to the opener; it is a
   // button, not a link, so the app window never navigates.
+  import { untrack } from "svelte";
+  import { newest } from "../../review/fresh";
   import CommentText from "../../review/CommentText.svelte";
   import type { Thread } from "../../bindings";
   import { openExternal, type OpenUrl } from "../../opener";
@@ -24,6 +26,8 @@
     now = Date.now(),
     prId = null,
     talk = null,
+    shown = true,
+    onseen,
   }: {
     threads?: readonly Thread[];
     /** How many GitHub has; the sync keeps the newest. */
@@ -34,7 +38,23 @@
     prId?: string | null;
     /** Answers and resolves threads on GitHub (U68); without it they are only shown. */
     talk?: Pick<Api, "sendReply" | "resolveThread" | "refresh"> | null;
+    /** It is on the screen, so what is in it gets read (U81). */
+    shown?: boolean;
+    /** A thread was shown up to this time. */
+    onseen?: (thread: string, at: string) => void;
   } = $props();
+
+  /** Had something new when it came on the screen: marked until this is left. */
+  let news = $state.raw<ReadonlySet<string>>(new Set());
+  $effect(() => {
+    const fresh = shown ? stored.filter((t) => t.fresh) : [];
+    if (!fresh.length) return;
+    const read = fresh.map((t) => ({ id: t.id, at: newest(t.comments.map((c) => c.created_at)) }));
+    untrack(() => {
+      news = new Set([...news, ...read.map((t) => t.id)]);
+      for (const t of read) if (t.at) onseen?.(t.id, t.at);
+    });
+  });
 
   // What GitHub just took, shown until the sync brings it: the new list
   // replaces it.
@@ -116,10 +136,11 @@
           data-resolved={thread.is_resolved ? "true" : "false"}
         >
           <!-- A resolved thread starts folded: it is history, not work. -->
-          <details open={!thread.is_resolved}>
+          <details open={!thread.is_resolved || news.has(thread.id)}>
             <summary>
               <span class="chev" aria-hidden="true"><Icon name="chevron" size={14} /></span>
               <span class="place mono" title={threadPlace(thread)}>{threadPlace(thread)}</span>
+              {#if news.has(thread.id)}<span class="new" data-testid="thread-new">New</span>{/if}
               <span
                 class="state"
                 class:resolved={thread.is_resolved}
@@ -201,7 +222,9 @@
   .place { min-width: 0; margin-right: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; unicode-bidi: plaintext; }
   .mono { font: var(--t-mono); }
   .state,
+  .new,
   .outdated { flex: none; padding: 1px var(--s-2); border-radius: var(--r-pill); font: var(--t-chip); background: var(--attn-bg); color: var(--attn-fg); }
+  .new { background: var(--needs-bg); color: var(--needs-fg); }
   .state.resolved { background: var(--done-bg); color: var(--done-fg); }
   .outdated { background: var(--neutral-bg); color: var(--neutral-fg); }
   .open { flex: none; display: inline-flex; padding: var(--s-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }

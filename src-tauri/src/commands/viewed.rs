@@ -10,7 +10,7 @@ use specta::Type;
 use tauri::State;
 
 use crate::db::writers::now_iso;
-use crate::db::{Db, DbError};
+use crate::db::{Db, DbError, talk};
 
 /// Why `mark_pr_viewed` failed. Codes only: never the refused value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -62,6 +62,20 @@ pub fn mark_pr_viewed(
     head_sha: String,
 ) -> Result<(), MarkViewedError> {
     mark_pr_viewed_with(&db, &pr_id, &head_sha)
+}
+
+/// Notes that what people wrote was read up to `at`: the conversation, or the
+/// review thread `thread_id` (U81; database only).
+#[tauri::command]
+#[specta::specta]
+pub fn mark_talk_seen(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+    thread_id: Option<String>,
+    at: String,
+) -> Result<(), MarkViewedError> {
+    db.write(|c| talk::mark_seen(c, &pr_id, thread_id.as_deref(), &at))
+        .map_err(|e| MarkViewedError::from(&e))
 }
 
 #[cfg(test)]

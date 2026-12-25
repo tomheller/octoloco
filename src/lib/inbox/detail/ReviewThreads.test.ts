@@ -16,7 +16,7 @@ function cm(id: string, author: string | null, body: string | null, url: string 
   return { id, author_login: author, body, url, created_at: "2026-11-18T10:00:00Z" };
 }
 function th(id: string, over: Partial<Thread_Serialize> = {}): Thread_Serialize {
-  return { id, path: "src/a.ts", line: 12, is_resolved: false, is_outdated: false, comments: [], ...over };
+  return { id, path: "src/a.ts", line: 12, is_resolved: false, is_outdated: false, fresh: 0, comments: [], ...over };
 }
 function rv(id: string, author: string | null, state: string, at: string | null): Review_Serialize {
   return { id, author_login: author, state, commit_sha: null, submitted_at: at };
@@ -158,7 +158,7 @@ describe("U10 clause 2 (item 118): the Reviewers panel lists users, teams and bo
       [pt("Bob", "REVIEW_REQUESTED")],
       [rv("b", "bob", "APPROVED", "2026-11-18T11:00:00Z"), rv("a", "BOB", "CHANGES_REQUESTED", "2026-11-18T09:00:00Z")],
     );
-    expect(rows).toEqual([{ login: "Bob", kind: "user", state: "APPROVED", requested: true }]);
+    expect(rows).toEqual([{ login: "Bob", kind: "user", state: "APPROVED", requested: true, canAsk: false }]);
   });
 
   it("blank logins are skipped; no reviewers says so", () => {

@@ -43,7 +43,9 @@ impl GhClient for Fake {
         unreachable!()
     }
     async fn graphql(&self, q: &str, _: &[(&str, &str)]) -> Result<Value, GhError> {
-        assert!(q == LOOK || q == LOOK_THREAD);
+        assert!([LOOK, LOOK_THREAD, LOOK_TALK].contains(&q));
+        let read = ["api", "graphql", "-f", &format!("query={q}"), "-f", "id=x"].map(String::from);
+        assert_eq!(check(&read), Ok(()));
         self.next()
     }
     async fn rate_limit(&self) -> Result<Value, GhError> {
@@ -316,11 +318,11 @@ async fn an_unknown_outcome_is_looked_up_and_never_sent_again() {
 }
 
 #[test]
-fn only_the_seven_mutations_pass_and_only_through_their_own_door() {
+fn only_the_nine_mutations_pass_and_only_through_their_own_door() {
     let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let good = args(WRITE_ARGS);
     assert!(check(&good).is_err(), "the read path takes no body");
-    assert_eq!(MUTATIONS.len(), 7);
+    assert_eq!(MUTATIONS.len(), 9);
     for q in MUTATIONS {
         assert_eq!(
             check_write(&good, &json!({"query": q, "variables": {}})),
@@ -545,5 +547,131 @@ async fn a_thread_is_resolved_and_reopened() {
         let got = set_resolved(&f, "tom", "PR_1", "T1", on).await;
         assert_eq!(got, want, "case {i}");
         assert_eq!(f.names(), names, "case {i}");
+    }
+}
+
+/// GitHub's answers, who asks or is asked, the outcome and how many mutations.
+type TalkCase = (Vec<Answer>, &'static str, Result<(), SendError>, usize);
+
+fn pr_talk(mine: &[&str], asked: &[&str]) -> Answer {
+    let mine: Vec<Value> = mine
+        .iter()
+        .map(|id| json!({"id": id, "viewerDidAuthor": true}))
+        .chain([json!({"id": "THEIRS", "viewerDidAuthor": false})])
+        .collect();
+    let asked: Vec<Value> = asked
+        .iter()
+        .map(|l| json!({"requestedReviewer": {"__typename": "User", "login": l}}))
+        .chain([json!({"requestedReviewer": null})])
+        .collect();
+    Ok(
+        json!({"data": {"viewer": {"login": "Tom"}, "node": {"id": "PR_1",
+        "comments": {"nodes": mine}, "reviewRequests": {"nodes": asked},
+        "latestReviews": {"nodes": [
+            {"author": {"__typename": "User", "login": "Bob", "id": "U_bob"}},
+            {"author": {"__typename": "Bot", "login": "lint"}}, {"author": null}]}}}}),
+    )
+}
+
+#[tokio::test]
+async fn a_general_comment_is_sent_once_at_most() {
+    let sent = || Ok(json!({"data": {"addComment": {"commentEdge": {"node": {"id": "C"}}}}}));
+    let cases: Vec<TalkCase> = vec![
+        (vec![pr_talk(&["OLD"], &[]), sent()], "tom", Ok(()), 1),
+        (
+            vec![pr_talk(&[], &[])],
+            "eve",
+            Err(SendError::WrongAccount),
+            0,
+        ),
+        (vec![broken()], "tom", Err(SendError::NotSent), 0),
+        (
+            vec![pr_talk(&[], &[]), done()],
+            "tom",
+            Err(SendError::Unsure),
+            1,
+        ),
+        (
+            vec![pr_talk(&[], &[]), refused("The conversation is locked")],
+            "tom",
+            Err(SendError::Refused),
+            1,
+        ),
+        (
+            vec![pr_talk(&["OLD"], &[]), broken(), pr_talk(&["OLD"], &[])],
+            "tom",
+            Err(SendError::NotSent),
+            1,
+        ),
+        (
+            vec![
+                pr_talk(&["OLD"], &[]),
+                broken(),
+                pr_talk(&["OLD", "NEW"], &[]),
+            ],
+            "tom",
+            Ok(()),
+            1,
+        ),
+        (
+            vec![pr_talk(&[], &[]), broken(), broken()],
+            "tom",
+            Err(SendError::Unsure),
+            1,
+        ),
+    ];
+    for (i, (answers, login, want, calls)) in cases.into_iter().enumerate() {
+        let f = Fake::new(answers);
+        assert_eq!(
+            comment(&f, login, "PR_1", "Rebased.").await,
+            want,
+            "case {i}"
+        );
+        assert_eq!(f.names(), vec!["Comment"; calls], "case {i}");
+        if calls > 0 {
+            assert_eq!(f.input(0), json!({"subjectId": "PR_1", "body": "Rebased."}));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_reviewer_is_asked_again_and_the_others_stay_asked() {
+    let ok = || Ok(json!({"data": {"requestReviews": {"pullRequest": {"id": "PR_1"}}}}));
+    let cases: Vec<TalkCase> = vec![
+        (vec![pr_talk(&[], &["ann"]), ok()], "bob", Ok(()), 1),
+        // Asked already: nothing to send.
+        (vec![pr_talk(&[], &["Bob"])], "bob", Ok(()), 0),
+        // Only people who reviewed it before.
+        (vec![pr_talk(&[], &[])], "zoe", Err(SendError::Refused), 0),
+        (vec![pr_talk(&[], &[])], "lint", Err(SendError::Refused), 0),
+        (
+            vec![pr_talk(&[], &[]), refused("You do not have permission")],
+            "bob",
+            Err(SendError::NotAllowed),
+            1,
+        ),
+        (
+            vec![pr_talk(&[], &[]), broken(), pr_talk(&[], &["bob"])],
+            "bob",
+            Ok(()),
+            1,
+        ),
+        (
+            vec![pr_talk(&[], &[]), broken(), pr_talk(&[], &[])],
+            "bob",
+            Err(SendError::NotSent),
+            1,
+        ),
+    ];
+    for (i, (answers, who, want, calls)) in cases.into_iter().enumerate() {
+        let f = Fake::new(answers);
+        assert_eq!(ask_again(&f, "tom", "PR_1", who).await, want, "case {i}");
+        assert_eq!(f.names(), vec!["AskAgain"; calls], "case {i}");
+        if calls > 0 {
+            assert_eq!(
+                f.input(0),
+                json!({"pullRequestId": "PR_1", "userIds": ["U_bob"], "union": true})
+            );
+        }
     }
 }

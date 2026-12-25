@@ -13,7 +13,8 @@ tells you what needs *you* right now, and why. Work the list down to zero, and
 a PR only comes back when something new happens on it.
 
 Built with Tauri 2, Svelte 5 and Rust. It only
-reads GitHub, except when you submit a review, or answer or resolve a review thread, yourself.
+reads GitHub, except when you yourself submit a review, comment, answer or
+resolve a review thread, or ask a reviewer again.
 
 **[Documentation](https://github.com/tomheller/octoloco/wiki)**: getting started, features and workflows, with screenshots.
 
@@ -33,8 +34,8 @@ reads GitHub, except when you submit a review, or answer or resolve a review thr
 - **Search that understands PRs.** Type free text, or filter with `repo:`,
   `org:`, `label:`, `author:`, `reason:`, `age:` and `is:stale`, with
   suggestions drawn from your own PRs. Save a filter to reuse it.
-- **A detail pane built for triage.** Overview, activity, review threads,
-  checks and changed files, plus a private note and checklist per PR that
+- **A detail pane built for triage.** Overview, activity, the conversation,
+  review threads, checks and changed files, with what is new to you marked, plus a private note and checklist per PR that
   never leave your machine.
 - **A review view.** Read the changes over the whole window, from your local
   clone: unified or side by side, files marked viewed until they change, and

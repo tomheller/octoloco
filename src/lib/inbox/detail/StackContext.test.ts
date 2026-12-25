@@ -8,7 +8,7 @@ function pr(over: Partial<PrSummary_Serialize>): PrSummary_Serialize {
   return {
     node_id: "PR_X", repo_full_name: "acme/app", number: 1, title: "T", body: null,
     url: "https://github.com/acme/app/pull/1", author_login: "octo", state: "OPEN",
-    is_draft: false, head_ref: null, head_sha: null, base_ref: "main", is_fork: false,
+    is_draft: false, head_ref: null, head_sha: null, base_ref: "main", is_fork: false, own: false,
     review_decision: null, mergeable: null, ci_state: null,
     created_at: "2026-11-18T10:00:00Z", ["remote_updated_at"]: "2026-11-18T10:00:00Z",
     labels: [], participants: [], ...over,

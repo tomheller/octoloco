@@ -274,6 +274,9 @@ import { claudeLink, loadReviewConfig, openClaude, renderPrompt } from "./lib/cl
     recordReviewSession: (id: string, results: SessionPrResult[]) => api.recordReviewSession(id, results),
     sendReply: (prId: string, threadId: string, body: string) => api.sendReply(prId, threadId, body),
     resolveThread: (prId: string, threadId: string, on: boolean) => api.resolveThread(prId, threadId, on),
+    sendComment: (prId: string, body: string) => api.sendComment(prId, body),
+    askAgain: (prId: string, login: string) => api.askAgain(prId, login),
+    markTalkSeen: (prId: string, threadId: string | null, at: string) => api.markTalkSeen(prId, threadId, at),
     refresh: () => api.refresh(),
   };
   async function undoLast() {

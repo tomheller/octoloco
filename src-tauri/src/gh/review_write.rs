@@ -1,7 +1,8 @@
-//! Submitting a review, answering a review thread and resolving one (R5): the
-//! only things the app ever writes to GitHub.
+//! Submitting a review, answering a review thread and resolving one, a general
+//! comment, and asking a reviewer to look again (R5): the only things the app
+//! ever writes to GitHub.
 //!
-//! Seven fixed mutations, each taking one `$input`. A review with comments is
+//! Nine fixed mutations, each taking one `$input`. A review with comments is
 //! first created unsubmitted (only its author can see it), checked, completed
 //! and then submitted; when anything goes wrong on the way it is deleted
 //! again. So a review arrives whole or not at all. When a call's outcome is
@@ -28,8 +29,15 @@ resolveReviewThread(input: $input) { thread { id isResolved } } }";
 const REOPEN: &str = "mutation OctolocoReopen($input: UnresolveReviewThreadInput!) { \
 unresolveReviewThread(input: $input) { thread { id isResolved } } }";
 
+const COMMENT: &str = "mutation OctolocoComment($input: AddCommentInput!) { \
+addComment(input: $input) { commentEdge { node { id } } } }";
+const ASK: &str = "mutation OctolocoAskAgain($input: RequestReviewsInput!) { \
+requestReviews(input: $input) { pullRequest { id } } }";
+
 /// Every mutation the app can run; the allow-list compares word for word.
-pub const MUTATIONS: &[&str] = &[CREATE, ADD_THREAD, SUBMIT, DELETE, REPLY, RESOLVE, REOPEN];
+pub const MUTATIONS: &[&str] = &[
+    CREATE, ADD_THREAD, SUBMIT, DELETE, REPLY, RESOLVE, REOPEN, COMMENT, ASK,
+];
 
 /// What is on GitHub now: read before sending and when an outcome is unknown.
 pub const LOOK: &str = "query($id: ID!) { viewer { login } node(id: $id) { \
@@ -42,6 +50,13 @@ pub const LOOK_THREAD: &str = "query($id: ID!) { viewer { login } node(id: $id) 
 ... on PullRequestReviewThread { isResolved \
 comments(last: 20) { nodes { id viewerDidAuthor } } \
 pullRequest { id reviews(last: 5, states: [PENDING]) { nodes { viewerDidAuthor } } } } } }";
+
+/// The conversation of a PR and its reviewers, as they are on GitHub now.
+/// `latestReviews` leaves out those who are asked at the moment.
+pub const LOOK_TALK: &str = "query($id: ID!) { viewer { login } node(id: $id) { \
+... on PullRequest { id comments(last: 20) { nodes { id viewerDidAuthor } } \
+latestReviews(first: 100) { nodes { author { __typename login ... on User { id } } } } \
+reviewRequests(first: 100) { nodes { requestedReviewer { __typename ... on User { login } } } } } } }";
 
 /// One of the mutations and its input.
 #[derive(Debug, Clone, PartialEq)]
@@ -475,5 +490,110 @@ async fn undo<C: GhClient>(c: &C, id: &str, why: SendError) -> SendError {
     match run(c, DELETE, json!({ "pullRequestReviewId": id })).await {
         Step::Done(_) => why,
         _ => SendError::LeftPending,
+    }
+}
+
+struct SeenTalk {
+    /// My comments, the newest.
+    mine: HashSet<String>,
+    /// Who reviewed and is not asked now, as (login, id).
+    reviewed: Vec<(String, String)>,
+    asked: Vec<String>,
+}
+
+async fn look_talk<C: GhClient>(c: &C, login: &str, pr_id: &str) -> Result<SeenTalk, SendError> {
+    let v = c
+        .graphql_partial(LOOK_TALK, &[("id", pr_id)])
+        .await
+        .map_err(|e| match e {
+            GhError::GhMissing => SendError::GhMissing,
+            GhError::NotAuthenticated => SendError::NotAllowed,
+            GhError::Network(m) if m.contains("SAML") => SendError::NotAllowed,
+            _ => SendError::NotSent,
+        })?;
+    let pr = &v["data"]["node"];
+    let (Some(me), true) = (v["data"]["viewer"]["login"].as_str(), pr["id"] == pr_id) else {
+        return Err(match error_of(&v) {
+            Some(SendError::NotAllowed) => SendError::NotAllowed,
+            _ => SendError::NotSent,
+        });
+    };
+    if !me.eq_ignore_ascii_case(login) {
+        return Err(SendError::WrongAccount);
+    }
+    let nodes = |k: &str| pr[k]["nodes"].as_array().cloned().unwrap_or_default();
+    let text = |v: &Value| v.as_str().map(str::to_string);
+    Ok(SeenTalk {
+        mine: nodes("comments")
+            .iter()
+            .filter(|n| n["viewerDidAuthor"] == true)
+            .filter_map(|n| text(&n["id"]))
+            .collect(),
+        reviewed: nodes("latestReviews")
+            .iter()
+            .filter_map(|n| Some((text(&n["author"]["login"])?, text(&n["author"]["id"])?)))
+            .collect(),
+        asked: nodes("reviewRequests")
+            .iter()
+            .filter_map(|n| text(&n["requestedReviewer"]["login"]))
+            .collect(),
+    })
+}
+
+/// Writes a general comment on the PR (U80), once at most.
+pub async fn comment<C: GhClient>(
+    c: &C,
+    login: &str,
+    pr_id: &str,
+    body: &str,
+) -> Result<(), SendError> {
+    let before = look_talk(c, login, pr_id).await?;
+    match run(c, COMMENT, json!({ "subjectId": pr_id, "body": body })).await {
+        Step::Done(v) if v["data"]["addComment"]["commentEdge"]["node"]["id"].is_string() => Ok(()),
+        Step::Done(_) => Err(SendError::Unsure),
+        Step::No(e) => Err(e),
+        Step::Unknown => {
+            let now = look_talk(c, login, pr_id)
+                .await
+                .map_err(|_| SendError::Unsure)?;
+            if now.mine.is_subset(&before.mine) {
+                Err(SendError::NotSent)
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Asks `who`, a person who reviewed the PR before, to look again (U80). The
+/// others who are asked stay asked.
+pub async fn ask_again<C: GhClient>(
+    c: &C,
+    login: &str,
+    pr_id: &str,
+    who: &str,
+) -> Result<(), SendError> {
+    let is_asked = |t: &SeenTalk| t.asked.iter().any(|l| l.eq_ignore_ascii_case(who));
+    let before = look_talk(c, login, pr_id).await?;
+    if is_asked(&before) {
+        return Ok(());
+    }
+    let Some((_, id)) = before
+        .reviewed
+        .iter()
+        .find(|(l, _)| l.eq_ignore_ascii_case(who))
+    else {
+        return Err(SendError::Refused);
+    };
+    let input = json!({ "pullRequestId": pr_id, "userIds": [id], "union": true });
+    match run(c, ASK, input).await {
+        Step::Done(v) if v["data"]["requestReviews"]["pullRequest"]["id"] == pr_id => Ok(()),
+        Step::Done(_) => Err(SendError::Refused),
+        Step::No(e) => Err(e),
+        Step::Unknown => match look_talk(c, login, pr_id).await {
+            Ok(t) if is_asked(&t) => Ok(()),
+            Ok(_) => Err(SendError::NotSent),
+            Err(_) => Err(SendError::Unsure),
+        },
     }
 }

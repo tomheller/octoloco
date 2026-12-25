@@ -3,7 +3,7 @@
   // from the local clone. The tree on the left, one file at a time in the
   // middle. Viewed files, comments and the summary stay on this machine until
   // Finish review sends them (R5).
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import type { Api } from "../api";
   import type { Anchor, CiNote, DiffChange, FileDiff, FixError, LineSpot, MovedBlock, ReviewData_Serialize, ReviewDraft_Serialize, ReviewError, ReviewFile, ReviewThread_Serialize, StackPr, SubmitError } from "../bindings";
   import { openOverlay } from "../keyboard/overlayFocus";
@@ -12,6 +12,7 @@
   import { isBlank } from "../ui/markdown";
   import Kbd from "../ui/Kbd.svelte";
   import About from "./About.svelte";
+  import { newest } from "./fresh";
   import CiCard from "./CiCard.svelte";
   import Composer from "./Composer.svelte";
   import FinishPanel, { type Choice } from "./FinishPanel.svelte";
@@ -25,7 +26,7 @@
   import { targetOf } from "./suggest";
   import { feedbackOrder, settled } from "./feedback";
   import { fixWhy } from "./fixWords";
-  import { threadWhy } from "./sendWords";
+  import { commentWhy, threadWhy } from "./sendWords";
   import { IMAGE_MODES, loadPrefs, savePrefs, type ReviewPrefs } from "./prefs";
   import { groupKey, readingOrder, readingRows, treeOrder, treeRows } from "./tree";
   import { movesIn } from "./moves";
@@ -41,7 +42,7 @@
     onpr,
     onclose,
   }: {
-    api: Pick<Api, "openReview" | "prStack" | "fullThreads" | "applySuggestion" | "openInEditor" | "setThreadDone" | "openWorktree" | "findInRepo" | "repoFile" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "resolveThread" | "refresh" | "onSyncDone">;
+    api: Pick<Api, "openReview" | "prStack" | "fullThreads" | "applySuggestion" | "openInEditor" | "setThreadDone" | "openWorktree" | "findInRepo" | "repoFile" | "ciNotes" | "movedCode" | "reviewFile" | "reviewImage" | "setFileViewed" | "setReviewed" | "cloneRepo" | "cancelCloneRepo" | "commentHunks" | "addReviewDraft" | "updateReviewDraft" | "deleteReviewDraft" | "setReviewSummary" | "submitReview" | "setDraftPrivate" | "sendReply" | "sendComment" | "markTalkSeen" | "resolveThread" | "refresh" | "onSyncDone">;
     pr: { node_id: string; repo_id: number; repo_full_name: string; number: number; title: string };
     /** The review session this PR is in (U67). */
     session?: SessionState | null;
@@ -277,6 +278,14 @@
     void api.refresh();
     return null;
   }
+  /** A general comment, sent at once (U80). */
+  async function comment(body: string): Promise<string | null> {
+    const r = await saving(api.sendComment(pr.node_id, body));
+    if (!("ok" in r)) return commentWhy(r.error);
+    data?.talk.said.push({ id: `sent-${data.talk.said.length}`, author_login: "You", body: body.trim(), cut: false, at: new Date().toISOString(), review: null, url: null, fresh: false });
+    void api.refresh();
+    return null;
+  }
   async function resolve(t: ReviewThread_Serialize, on: boolean) {
     const r = await api.resolveThread(pr.node_id, t.id, on);
     problems[t.id] = "ok" in r ? null : threadWhy(r.error);
@@ -396,12 +405,12 @@
       const said = { author: "You", body: d.body, at: new Date().toISOString(), url: null, whole: true, apply: null };
       const t = threadOf(d);
       if (t) t.notes.push(said);
-      else data.threads.push({ id: `sent-${d.id}`, path: d.path, anchor: d.anchor, resolved: false, outdated: false, done: false, notes: [said] });
+      else data.threads.push({ id: `sent-${d.id}`, path: d.path, anchor: d.anchor, resolved: false, outdated: false, done: false, fresh: 0, notes: [said] });
     }
     if (data.threads.length > before) unsynced = before;
     data.drafts = data.drafts.filter((d) => d.private);
     if (summary.trim())
-      data.talk.said.push({ id: `sent-${data.talk.said.length}`, author_login: "You", body: summary.trim(), cut: false, at: new Date().toISOString(), review: STATE[verdict], url: null });
+      data.talk.said.push({ id: `sent-${data.talk.said.length}`, author_login: "You", body: summary.trim(), cut: false, at: new Date().toISOString(), review: STATE[verdict], url: null, fresh: false });
     summary = "";
     choice = "Comment";
     finishing = false;
@@ -581,6 +590,26 @@
     before = was;
     about = true;
   }
+  const talkNew = $derived(data?.talk.said.filter((s) => s.fresh).length ?? 0);
+  function seenTalk(at: string) {
+    for (const s of data?.talk.said ?? []) s.fresh = false;
+    void api.markTalkSeen(pr.node_id, null, at);
+  }
+  /** Threads that had something new when their file was opened (U81). */
+  let news = $state.raw<ReadonlySet<string>>(new Set());
+  $effect(() => {
+    const fresh = (data?.threads ?? []).filter((t) => t.fresh && (t.path === file?.path || t.id === loose?.id));
+    if (!fresh.length) return;
+    untrack(() => {
+      news = new Set([...news, ...fresh.map((t) => t.id)]);
+      for (const t of fresh) {
+        const at = newest(t.notes.map((n) => n.at));
+        t.fresh = 0;
+        if (at) void api.markTalkSeen(pr.node_id, t.id, at);
+      }
+    });
+  });
+  const newIn = (p: string) => (data?.threads ?? []).some((t) => t.path === p && t.fresh);
   function toggleAbout() {
     if (about) go(files.find((f) => f.path === before) ?? files[0] ?? null);
     else showAbout();
@@ -714,7 +743,7 @@
 
 {#snippet note(i: Item, n: number | null)}
   <div data-note={i.key}>
-    <Note draft={i.draft} thread={i.thread} {n} target={inline(i) ? targetOf(i.anchor, newText) : null} editing={!!i.draft && editing === i.draft.id}
+    <Note draft={i.draft} thread={i.thread} fresh={!!i.thread && news.has(i.thread.id)} {n} target={inline(i) ? targetOf(i.anchor, newText) : null} editing={!!i.draft && editing === i.draft.id}
       onediting={(on) => { composing = null; editing = on && i.draft ? i.draft.id : null; }}
       onedit={i.draft ? editor(i.draft) : undefined}
       ondelete={() => { if (i.draft) void drop(i.draft); }}
@@ -854,7 +883,7 @@
     <div class="panes" class:finding={!!find}>
       <nav class="tree" aria-label="Changed files">
         <button type="button" class="about" aria-current={about} data-testid="about-open" title="What the pull request is for, and what people wrote about it (a)" onclick={() => { if (!about) showAbout(); }}>
-          <Icon name="reply" size={13} /><span class="name">Description and conversation</span>{#if data.talk.said.length}<span class="n">{data.talk.said.length}</span>{/if}
+          <Icon name="reply" size={13} /><span class="name">Description and conversation</span>{#if data.talk.said.length}<span class="n">{data.talk.said.length}</span>{/if}{#if talkNew}<span class="n new" data-testid="about-new">{talkNew} new</span>{/if}
         </button>
         {#if own}
           <div class="seg order" role="group" aria-label="What to go through">
@@ -883,7 +912,7 @@
                 <button type="button" style="padding-left:{8 + r.depth * 12}px" data-testid="review-file" data-path={r.file.path} aria-current={r.file.path === path} title={r.file.old_path ? `${r.file.old_path} → ${r.file.path}` : r.file.path} onclick={() => go(r.file)}>
                   <span class="dot {r.file.status}" title={WORD[r.file.status] ?? "Modified"}></span><span class="name">{r.name}{#if r.dir}<span class="in">{r.dir}</span>{/if}</span>
                   {#if ciIn(r.file.path).length}<span class="bad" title="Messages from failing checks"><Icon name="xc" size={12} />{ciIn(r.file.path).length}</span>{/if}
-                  {#if count(r.file.path)}<span class="talk" title="Comments"><Icon name="thread" size={12} />{count(r.file.path)}</span>{/if}
+                  {#if count(r.file.path) || newIn(r.file.path)}<span class="talk" title={newIn(r.file.path) ? "Comments, some of them new" : "Comments"}><Icon name="thread" size={12} />{count(r.file.path) || ""}{#if newIn(r.file.path)}<span data-testid="file-new">new</span>{/if}</span>{/if}
                   {#if r.file.additions}<span class="add">+{r.file.additions}</span>{/if}
                   {#if r.file.deletions}<span class="del">−{r.file.deletions}</span>{/if}
                 </button>
@@ -903,7 +932,7 @@
       </nav>
       <main bind:this={body}>
         {#if about}
-          <About title={pr.title} body={data.body} talk={data.talk} />
+          <About title={pr.title} body={data.body} talk={data.talk} prId={pr.node_id} oncomment={comment} onseen={seenTalk} />
         {:else if loose}
           <div class="head"><span class="path">{loose.path}</span><span class="tag">Not in the changes any more</span></div>
           <div class="notes">{@render note({ key: `t${loose.id}`, anchor: loose.anchor, draft: null, thread: loose }, null)}</div>
@@ -1029,6 +1058,7 @@
   .review :global(.seg button:disabled) { opacity: 0.5; cursor: default; }
   .review :global(.seg button:focus-visible) { outline-offset: -2px; }
   .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .n.new { color: var(--needs-fg); }
   .stack { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-4); border-bottom: 1px solid var(--border); background: var(--bg); flex: none; }
   .stack ol { flex: 1; min-width: 0; display: flex; gap: var(--s-1); margin: 0; padding: 0; overflow-x: auto; list-style: none; }
   .stack li { flex: 0 1 auto; min-width: 64px; max-width: 280px; }

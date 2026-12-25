@@ -125,6 +125,11 @@ export const commands = {
 	 */
 	markPrViewed: (prId: string, headSha: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mark_pr_viewed", { prId, headSha }, options),
 	/**
+	 *  Notes that what people wrote was read up to `at`: the conversation, or the
+	 *  review thread `thread_id` (U81; database only).
+	 */
+	markTalkSeen: (prId: string, threadId: string | null, at: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("mark_talk_seen", { prId, threadId, at }, options),
+	/**
 	 *  Fetches PR `pr_id` into the local clone when it moved, and lists its
 	 *  changed files, in all and since my last review.
 	 */
@@ -179,6 +184,10 @@ export const commands = {
 	setDraftPrivate: (prId: string, id: number, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_draft_private", { prId, id, on }, options),
 	/**  Answers a review thread on GitHub at once. */
 	sendReply: (prId: string, threadId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("send_reply", { prId, threadId, body }, options),
+	/**  Writes a general comment on the PR at once. */
+	sendComment: (prId: string, body: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("send_comment", { prId, body }, options),
+	/**  Asks someone who reviewed my PR to look again. */
+	askAgain: (prId: string, login: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ask_again", { prId, login }, options),
 	/**  Resolves a review thread on GitHub, or reopens it. */
 	resolveThread: (prId: string, threadId: string, resolved: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("resolve_thread", { prId, threadId, resolved }, options),
 	listSavedFilters: (options?: InvokeOptions) => __TAURI_INVOKE<SavedFilterRow[]>("list_saved_filters", undefined, options),
@@ -1106,6 +1115,8 @@ export type PrSummary_Deserialize = {
 	base_ref?: string | null,
 	/**  The head branch is in a fork, so no other PR builds on it. */
 	is_fork: boolean,
+	/**  I opened it. */
+	own: boolean,
 	review_decision?: string | null,
 	mergeable?: string | null,
 	ci_state?: string | null,
@@ -1136,6 +1147,8 @@ export type PrSummary_Serialize = {
 	base_ref: string | null,
 	/**  The head branch is in a fork, so no other PR builds on it. */
 	is_fork: boolean,
+	/**  I opened it. */
+	own: boolean,
 	review_decision: string | null,
 	mergeable: string | null,
 	ci_state: string | null,
@@ -1500,6 +1513,8 @@ export type ReviewThread_Deserialize = {
 	outdated: boolean,
 	/**  Ticked off in the feedback list (U75). */
 	done: boolean,
+	/**  How many of its comments are by others and new to me (U81). */
+	fresh: number,
 	notes: ThreadNote_Deserialize[],
 };
 
@@ -1513,6 +1528,8 @@ export type ReviewThread_Serialize = {
 	outdated: boolean,
 	/**  Ticked off in the feedback list (U75). */
 	done: boolean,
+	/**  How many of its comments are by others and new to me (U81). */
+	fresh: number,
 	notes: ThreadNote_Serialize[],
 };
 
@@ -1558,6 +1575,8 @@ export type Said_Deserialize = {
 	/**  The review's state; `None` for a comment. */
 	review?: string | null,
 	url?: string | null,
+	/**  By someone else, and new to me (U81). */
+	fresh: boolean,
 };
 
 /**
@@ -1575,6 +1594,8 @@ export type Said_Serialize = {
 	/**  The review's state; `None` for a comment. */
 	review: string | null,
 	url: string | null,
+	/**  By someone else, and new to me (U81). */
+	fresh: boolean,
 };
 
 /**  Why a saved filter command failed. Codes only: never the refused value. */
@@ -2083,6 +2104,8 @@ export type Thread_Deserialize = {
 	line?: number | null,
 	is_resolved: boolean,
 	is_outdated: boolean,
+	/**  How many of its comments are by others and new to me (U81). */
+	fresh: number,
 	comments: Comment_Deserialize[],
 };
 
@@ -2093,6 +2116,8 @@ export type Thread_Serialize = {
 	line: number | null,
 	is_resolved: boolean,
 	is_outdated: boolean,
+	/**  How many of its comments are by others and new to me (U81). */
+	fresh: number,
 	comments: Comment_Serialize[],
 };
 

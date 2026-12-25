@@ -1,21 +1,28 @@
 <script module lang="ts">
-  /** Words not sent yet, by thread: leaving the tab or the PR keeps them. */
+  /** Words not sent yet, by thread or PR: leaving the tab or the PR keeps them. */
   const typed = new Map<string, string>();
+  export const hasWords = (id: string) => !!typed.get(id)?.trim();
 </script>
 
 <script lang="ts">
-  // Answering a review thread from the detail pane (U68). It goes out at once.
+  // Answering a review thread (U68), or the conversation (U80). It goes out at once.
   import { onMount, untrack } from "svelte";
   import Kbd from "../../ui/Kbd.svelte";
 
   let {
     thread,
+    comment = false,
     onsend,
+    onsent,
     onclose,
   }: {
     thread: string;
+    /** A general comment, not an answer to a thread. */
+    comment?: boolean;
     /** Resolves with why it was not sent, or null. */
     onsend: (body: string) => Promise<string | null>;
+    /** It went out, and its words are forgotten here. */
+    onsent?: () => void;
     onclose: () => void;
   } = $props();
 
@@ -30,13 +37,15 @@
     busy = true;
     why = await onsend(body);
     busy = false;
-    if (why === null) typed.delete(id);
+    if (why !== null) return;
+    typed.delete(id);
+    onsent?.();
   }
   onMount(() => el?.focus());
 </script>
 
 <form onsubmit={(e) => { e.preventDefault(); void send(); }} data-testid="reply-box">
-  <textarea rows="3" aria-label="Your reply" placeholder="Write a reply. Markdown works." bind:value={body} bind:this={el} disabled={busy}
+  <textarea rows="3" aria-label={comment ? "Your comment" : "Your reply"} placeholder={comment ? "Write a comment. Markdown works." : "Write a reply. Markdown works."} bind:value={body} bind:this={el} disabled={busy}
     oninput={() => typed.set(id, body)}
     onkeydown={(e) => {
       if (e.isComposing) return;
@@ -47,7 +56,7 @@
   <div class="foot">
     <span><Kbd keys="Ctrl Enter" /> to send</span>
     <button type="button" class="btn sm" onclick={() => { typed.delete(id); onclose(); }}>Cancel</button>
-    <button type="submit" class="btn sm primary" data-testid="reply-send" disabled={busy || !body.trim()}>{busy ? "Sending…" : "Send reply"}</button>
+    <button type="submit" class="btn sm primary" data-testid="reply-send" disabled={busy || !body.trim()}>{busy ? "Sending…" : comment ? "Send comment" : "Send reply"}</button>
   </div>
 </form>
 

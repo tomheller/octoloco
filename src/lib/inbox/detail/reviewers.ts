@@ -12,6 +12,8 @@ export interface ReviewerRow {
   state: string;
   /** Asked to review (a REVIEW_REQUESTED participant). */
   requested: boolean;
+  /** A person who reviewed and is not asked at the moment: can be asked again (U80). */
+  canAsk: boolean;
 }
 
 const KIND_ORDER: Record<ReviewerKind, number> = { user: 0, team: 1, bot: 2 };
@@ -72,6 +74,7 @@ export function reviewerRows(participants: readonly Participant[], reviews: read
       kind: a.team ? "team" : isBot(a.login) ? "bot" : "user",
       state: a.latest ? a.latest.state : a.pending ? "PENDING" : "REQUESTED",
       requested: a.requested,
+      canAsk: !a.team && !isBot(a.login) && !a.requested && a.latest !== null,
     }))
     .sort((x, y) => KIND_ORDER[x.kind] - KIND_ORDER[y.kind] || x.login.localeCompare(y.login));
 }

@@ -1,7 +1,7 @@
 // U2, U11: "Changed since you last looked" card and Mark seen in the detail pane.
 // U22: stack context in the detail pane, mounted from the inbox's cached PRs.
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { Event_Serialize, InboxRow_Serialize } from "../bindings";
 import { createKeymap } from "../keyboard/keymap";
@@ -197,5 +197,52 @@ describe("detail refresh after a sync", () => {
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded");
     release();
+  });
+});
+
+describe("U80, U81: the conversation in the detail pane", () => {
+  const said = (id: string, at: string, fresh: boolean) => ({ id, author_login: "ann", body: "Hm", cut: false, at, review: null, url: null, fresh });
+  const thread = { id: "T1", path: "a.ts", line: 1, is_resolved: true, is_outdated: false, fresh: 1, comments: [{ id: "C1", author_login: "ann", body: "x", url: null, created_at: "2026-12-02T10:00:00Z" }] };
+  const review = (author_login: string, state: string) => ({ id: `R-${author_login}`, author_login, state, commit_sha: null, submitted_at: "2026-12-01T10:00:00Z" });
+  async function show(own: boolean) {
+    const api = mockApi();
+    const detail = prDetail({
+      summary: prSummary({ node_id: "PR_D", own, state: "OPEN", author_login: "tom", participants: [{ login: "bob", role: "REVIEWER", is_team: false }, { login: "eve", role: "REVIEW_REQUESTED", is_team: false }] }),
+      reviews: [review("bob", "CHANGES_REQUESTED"), review("eve", "COMMENTED"), review("tom", "COMMENTED"), review("lint[bot]", "COMMENTED")],
+      talk: { more: false, said: [said("s1", "2026-12-01T10:00:00Z", false), said("s2", "2026-12-02T10:00:00Z", true)] },
+      threads: [thread],
+    });
+    render(InboxDetail, { row: inboxRow({ node_id: "PR_D" }), load: async () => ({ ok: detail }), actionsApi: api, viewed: createViewedStore() });
+    await waitFor(() => expect(screen.getByTestId("detail-slot").dataset.detail).toBe("loaded"));
+    return api;
+  }
+
+  it("says what is new, and that it was read once its tab is open", async () => {
+    const api = await show(false);
+    expect(screen.getAllByTestId("tab-new").map((e) => e.textContent)).toEqual(["1 new", "1 new"]);
+    expect(api.talkCalls).toEqual([]);
+    await fireEvent.click(screen.getByRole("tab", { name: /Conversation/ }));
+    expect(screen.getByTestId("said-new").closest("li")!.dataset.id).toBe("s2");
+    await fireEvent.click(screen.getByRole("tab", { name: /Review threads/ }));
+    expect(screen.getByTestId("thread-new")).toBeTruthy();
+    expect(screen.queryByTestId("tab-new")).toBeNull();
+    expect(api.talkCalls).toEqual([["seen", "PR_D", null, "2026-12-02T10:00:00Z"], ["seen", "PR_D", "T1", "2026-12-02T10:00:00Z"]]);
+  });
+
+  it("asks a reviewer of my PR again, and nobody on another's", async () => {
+    await show(false);
+    expect(screen.queryByTestId("ask-again")).toBeNull();
+    cleanup();
+    const api = await show(true);
+    // Not me, not a bot, not who is asked already.
+    expect(screen.getAllByTestId("ask-again")).toHaveLength(1);
+    expect(screen.getAllByTestId("reviewer-asked")).toHaveLength(1);
+    api.talkImpl = async () => ({ error: "Refused" });
+    await fireEvent.click(screen.getByTestId("ask-again"));
+    expect((await screen.findByRole("alert")).textContent).toContain("access to this repo");
+    api.talkImpl = async () => ({ ok: null });
+    await fireEvent.click(screen.getByTestId("ask-again"));
+    await waitFor(() => expect(screen.getAllByTestId("reviewer-asked")).toHaveLength(2));
+    expect(api.talkCalls).toEqual([["ask", "PR_D", "bob"], ["ask", "PR_D", "bob"]]);
   });
 });

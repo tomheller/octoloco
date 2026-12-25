@@ -350,7 +350,7 @@ describe("comments", () => {
   it("shows threads from GitHub at their lines, unfolding those", async () => {
     const big = Array.from({ length: 60 }, (_, i) => `l${i}`).join("\n") + "\n";
     api.reviewFileImpl = async () => ({ ok: { Text: { old: big, new: big.replace("l5\n", "L5\n"), changes: [{ old_start: 5, old_count: 1, new_start: 5, new_count: 1 }] } } });
-    const t = (id: string, over = {}) => ({ id, path: "a.ts", anchor: L(40), resolved: false, outdated: false, done: false, notes: [{ author: "ann", body: `Says ${id}`, at: "2026-12-01T10:00:00Z", url: null, whole: false, apply: null }], ...over });
+    const t = (id: string, over = {}) => ({ id, path: "a.ts", anchor: L(40), resolved: false, outdated: false, done: false, fresh: 0, notes: [{ author: "ann", body: `Says ${id}`, at: "2026-12-01T10:00:00Z", url: null, whole: false, apply: null }], ...over });
     await open(one({ threads: [t("T1"), t("T2", { anchor: "File", outdated: true }), t("T3", { path: "b.ts" })] }));
     await screen.findByText("Says T1");
     expect(screen.getAllByTestId("gh-thread")).toHaveLength(2);
@@ -393,7 +393,7 @@ describe("finish review", () => {
     api.emitDone(done);
     await new Promise((r) => setTimeout(r));
     screen.getByTestId("gh-thread");
-    api.openReviewImpl = async () => ({ ok: one({ threads: [{ id: "T9", path: "a.ts", anchor: L(2), resolved: false, outdated: false, done: false, notes: [{ author: "tom", body: "Why?", at: "2026-12-01T10:00:00Z", url: null, whole: false, apply: null }] }] }) });
+    api.openReviewImpl = async () => ({ ok: one({ threads: [{ id: "T9", path: "a.ts", anchor: L(2), resolved: false, outdated: false, done: false, fresh: 0, notes: [{ author: "tom", body: "Why?", at: "2026-12-01T10:00:00Z", url: null, whole: false, apply: null }] }] }) });
     api.emitDone(done);
     await waitFor(() => expect(screen.getByTestId("gh-thread").textContent).toContain("tom"));
   });
@@ -569,7 +569,7 @@ describe("in a review session (U67)", () => {
 });
 
 describe("answering threads, notes and saved replies (U68 to U70)", () => {
-  const gh = (over = {}) => ({ id: "T1", path: "a.ts", anchor: L(2), resolved: false, outdated: false, done: false, notes: [{ author: "ann", body: "Why?", at: "2026-12-01T00:00:00Z", url: "https://github.com/acme/web/pull/1#r1", whole: false, apply: null }], ...over });
+  const gh = (over = {}) => ({ id: "T1", path: "a.ts", anchor: L(2), resolved: false, outdated: false, done: false, fresh: 0, notes: [{ author: "ann", body: "Why?", at: "2026-12-01T00:00:00Z", url: "https://github.com/acme/web/pull/1#r1", whole: false, apply: null }], ...over });
   const write = (t: string) => fireEvent.input(screen.getByRole("textbox", { name: /^Comment on/ }), { target: { value: t } });
   const start = async (over: Partial<ReviewData_Serialize>) => {
     await open(review({ files: [F("a.ts")], ...over }));
@@ -749,7 +749,7 @@ describe("looking beyond the diff (U74)", () => {
 });
 
 describe("feedback on my own PR (U75)", () => {
-  const T = (id: string, path: string, over = {}) => ({ id, path, anchor: L(2), resolved: false, outdated: false, done: false, notes: [{ author: "ann", body: `About ${id}`, at: "2026-12-01T00:00:00Z", url: null, whole: false, apply: null }], ...over });
+  const T = (id: string, path: string, over = {}) => ({ id, path, anchor: L(2), resolved: false, outdated: false, done: false, fresh: 0, notes: [{ author: "ann", body: `About ${id}`, at: "2026-12-01T00:00:00Z", url: null, whole: false, apply: null }], ...over });
   const mine = (over: Partial<ReviewData_Serialize> = {}) => review({ files: [F("a.ts"), F("b.ts")], own: true, threads: [T("T2", "b.ts"), T("T1", "a.ts"), T("T3", "gone.ts", { outdated: true, anchor: "File" }), T("T4", "a.ts", { resolved: true })], ...over });
   const list = (done: string) => screen.queryAllByTestId("feedback").filter((e) => e.dataset.done === done).map((e) => e.textContent);
 
@@ -819,7 +819,7 @@ describe("stacked PRs (U76)", () => {
 });
 
 describe("what the PR is for (U78, U79)", () => {
-  const said = (over: object) => ({ id: "s1", author_login: "ann", body: "Fine by **me**", cut: false, at: "2026-12-01T10:00:00Z", review: "APPROVED", url: null, ...over });
+  const said = (over: object) => ({ id: "s1", author_login: "ann", body: "Fine by **me**", cut: false, at: "2026-12-01T10:00:00Z", review: "APPROVED", url: null, fresh: false, ...over });
 
   it("comes before the first file, and a key goes there and back", async () => {
     await open(review({ body: "Because of [the rates](https://example.com/r).", talk: { said: [said({})], more: false } }));
@@ -852,5 +852,44 @@ describe("what the PR is for (U78, U79)", () => {
     expect(screen.getByText("Show the report").closest("details")!.open).toBe(false);
     expect(screen.getByTestId("talk-more")).toBeTruthy();
     expect(screen.getByTestId("threads-more")).toBeTruthy();
+  });
+
+  it("marks what I have not read, and takes a comment", async () => {
+    api.talkCalls = [];
+    await open(review({ body: "Why", files: [F("a.ts", { viewed: true }), F("b.ts")], talk: { more: false, said: [said({ id: "old" }), said({ id: "new", body: "And this?", at: "2026-12-02T10:00:00Z", review: null, fresh: true })] } }));
+    expect(screen.getByTestId("about-new").textContent).toBe("1 new");
+    expect(api.talkCalls).toEqual([]);
+    await press("a");
+    expect(screen.getAllByTestId("said-new")).toHaveLength(1);
+    expect(screen.queryByTestId("about-new")).toBeNull();
+    await fireEvent.click(screen.getByTestId("talk-comment"));
+    await fireEvent.input(screen.getByLabelText("Your comment"), { target: { value: "Rebased." } });
+    api.talkImpl = async () => ({ error: "Refused" });
+    await fireEvent.click(screen.getByTestId("reply-send"));
+    expect((await screen.findByRole("alert")).textContent).toContain("may be locked");
+    api.talkImpl = async () => ({ ok: null });
+    await fireEvent.click(screen.getByTestId("reply-send"));
+    await waitFor(() => expect(screen.getAllByTestId("said")).toHaveLength(3));
+    expect(screen.getAllByTestId("said")[2].textContent).toContain("Rebased.");
+    await waitFor(() => expect(screen.getByTestId("talk-comment").textContent).toBe("Comment"));
+    // Begun and left: the words wait.
+    await fireEvent.click(screen.getByTestId("talk-comment"));
+    await fireEvent.input(screen.getByLabelText("Your comment"), { target: { value: "One more" } });
+    await fireEvent.keyDown(screen.getByLabelText("Your comment"), { key: "Escape" });
+    expect(screen.getByTestId("talk-comment").textContent).toBe("Go on with your comment");
+    expect(api.talkCalls).toEqual([["seen", pr.node_id, null, "2026-12-02T10:00:00Z"], ["comment", pr.node_id, "Rebased."], ["comment", pr.node_id, "Rebased."]]);
+  });
+
+  it("marks a thread with a new answer until its file was opened", async () => {
+    api.talkCalls = [];
+    const note = (at: string) => ({ author: "ann", body: "x", at, url: null, whole: true, apply: null });
+    const thread = { id: "T1", path: "b.ts", anchor: "File" as const, resolved: true, outdated: false, done: false, fresh: 1, notes: [note("2026-12-01T10:00:00Z"), note("2026-12-02T10:00:00Z")] };
+    await open(review({ files: [F("a.ts"), F("b.ts")], threads: [thread] }));
+    expect(screen.getByTestId("file-new")).toBeTruthy();
+    await press("j");
+    expect(await screen.findByTestId("thread-new")).toBeTruthy();
+    expect((screen.getByTestId("gh-thread") as HTMLDetailsElement).open).toBe(true);
+    expect(screen.queryByTestId("file-new")).toBeNull();
+    expect(api.talkCalls).toEqual([["seen", pr.node_id, "T1", "2026-12-02T10:00:00Z"]]);
   });
 });

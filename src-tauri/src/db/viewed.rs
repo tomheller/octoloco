@@ -39,6 +39,7 @@ pub fn mark_pr_viewed(conn: &Connection, pr_id: &str, viewed_at: &str, sha: &str
            last_viewed_sha = excluded.last_viewed_sha",
         params![pr_id, viewed_at, sha.to_ascii_lowercase()],
     )?;
+    super::talk::first_look(conn, pr_id, viewed_at)?;
     Ok(())
 }
 

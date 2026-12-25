@@ -132,7 +132,7 @@ export interface MockApi extends Api {
   commentHunksImpl: () => Promise<{ ok: DiffChange[] } | { error: ReviewError | "Unknown" }>;
   /** Every change to a waiting comment or the summary, in order. */
   draftCalls: unknown[][];
-  /** Every sendReply and resolveThread call; talkImpl answers them. */
+  /** Every sendReply, sendComment, askAgain, markTalkSeen and resolveThread call; talkImpl answers them. */
   talkCalls: unknown[][];
   talkImpl: () => Promise<{ ok: null } | { error: SubmitError | "Unknown" }>;
   submitReviewCalls: Array<[string, string, ReviewVerdict, boolean]>;
@@ -603,6 +603,17 @@ export function mockApi(
     async sendReply(prId, threadId, body) {
       m.talkCalls.push(["reply", prId, threadId, body]);
       return m.talkImpl();
+    },
+    async sendComment(prId, body) {
+      m.talkCalls.push(["comment", prId, body]);
+      return m.talkImpl();
+    },
+    async askAgain(prId, login) {
+      m.talkCalls.push(["ask", prId, login]);
+      return m.talkImpl();
+    },
+    async markTalkSeen(prId, threadId, at) {
+      m.talkCalls.push(["seen", prId, threadId, at]);
     },
     async resolveThread(prId, threadId, resolved) {
       m.talkCalls.push(["resolve", prId, threadId, resolved]);

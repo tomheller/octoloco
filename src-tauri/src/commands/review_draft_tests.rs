@@ -156,6 +156,11 @@ impl GhClient for Src {
                 "isResolved": false, "comments": {"nodes": []},
                 "pullRequest": {"id": PR_ID, "reviews": {"nodes": []}}}}}));
         }
+        if q == gh::LOOK_TALK {
+            return Ok(json!({"data": {"viewer": {"login": self.login}, "node": {
+                "id": PR_ID, "comments": {"nodes": []}, "reviewRequests": {"nodes": []},
+                "latestReviews": {"nodes": [{"author": {"login": "ann", "id": "U_ann"}}]}}}}));
+        }
         Ok(json!({"data": {"viewer": {"login": self.login}, "node": {
             "headRefOid": "elsewhere", "reviews": {"nodes": []}, "pending": {"nodes": []}}}}))
     }
@@ -173,6 +178,8 @@ impl GhClient for Src {
             "addPullRequestReview": {"pullRequestReview": {"id": "N", "comments": {"totalCount": n}}},
             "addPullRequestReviewThread": {"thread": {"id": "T"}},
             "addPullRequestReviewThreadReply": {"comment": {"id": "C"}},
+            "addComment": {"commentEdge": {"node": {"id": "C"}}},
+            "requestReviews": {"pullRequest": {"id": PR_ID}},
             "resolveReviewThread": {"thread": {"isResolved": true}}}}))
     }
 }
@@ -543,4 +550,92 @@ async fn what_checks_said_last_is_there_when_github_is_not() {
         .unwrap();
     let got = ci_notes_with(&gh, &t.db, PR_ID).await.unwrap().unwrap();
     assert_eq!((got.head, got.notes), (head, vec![note]));
+}
+
+#[tokio::test]
+async fn a_comment_goes_out_and_only_on_my_own_pr_can_i_ask_again() {
+    let _turn = SENDS.lock().await;
+    let t = setup("rvd-talk");
+    let gh = src("tom");
+    assert_eq!(
+        send_comment_with(&gh, &t.db, PR_ID, " \n").await,
+        Err(SubmitError::Empty)
+    );
+    assert_eq!(
+        send_comment_with(&gh, &t.db, "PR_gone", "hi").await,
+        Err(SubmitError::Local)
+    );
+    assert_eq!(
+        ask_again_with(&gh, &t.db, PR_ID, "ann").await,
+        Err(SubmitError::NotAllowed)
+    );
+    assert!(gh.sent.lock().unwrap().is_empty());
+    assert_eq!(send_comment_with(&gh, &t.db, PR_ID, "hi\n").await, Ok(()));
+    t.db.write(|c| {
+        c.execute("UPDATE pull_request SET author_login = 'Tom'", [])?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(ask_again_with(&gh, &t.db, PR_ID, "ann").await, Ok(()));
+    assert_eq!(
+        *gh.sent.lock().unwrap(),
+        [
+            json!({"subjectId": PR_ID, "body": "hi"}),
+            json!({"pullRequestId": PR_ID, "userIds": ["U_ann"], "union": true})
+        ]
+    );
+}
+
+#[test]
+fn what_others_wrote_since_i_read_it_is_new() {
+    use crate::commands::detail::get_pr_detail_with;
+    let t = setup("rvd-fresh");
+    with_thread(&t);
+    let add = |id: &str, thread: Option<&str>, who: &str, at: &str| {
+        t.db.write(|c| {
+            c.execute(
+                "INSERT INTO comment (id, pr_id, thread_id, author_login, body, body_preview, created_at)
+                 VALUES (?1, ?2, ?3, ?4, 'x', 'x', ?5)",
+                rusqlite::params![id, PR_ID, thread, who, at],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    };
+    let seen = |part: Option<&str>, at: &str| {
+        t.db.write(|c| talk::mark_seen(c, PR_ID, part, at)).unwrap();
+    };
+    // What is new in the conversation, and in the thread.
+    let new = || {
+        let d = get_pr_detail_with(&t.db, PR_ID).unwrap();
+        let said = d.talk.said.into_iter().filter(|s| s.fresh);
+        (said.map(|s| s.id).collect::<Vec<_>>(), d.threads[0].fresh)
+    };
+    add("G1", None, "ann", "2026-12-01T00:00:00Z");
+    // Before I ever looked at it nothing is called new.
+    assert_eq!(new(), (vec![], 0));
+    t.db.write(|c| talk::first_look(c, PR_ID, "2026-12-02T00:00:00Z"))
+        .unwrap();
+    assert_eq!(new(), (vec![], 0));
+    add("G2", None, "ann", "2026-12-03T00:00:00Z");
+    add("G3", None, "Tom", "2026-12-03T01:00:00Z");
+    add("C2", Some("T1"), "ann", "2026-12-03T00:00:00Z");
+    add("C3", Some("T1"), "tom", "2026-12-03T01:00:00Z");
+    // Looking at the PR again is not reading it.
+    t.db.write(|c| talk::first_look(c, PR_ID, "2026-12-04T00:00:00Z"))
+        .unwrap();
+    assert_eq!(new(), (vec!["G2".to_string()], 1));
+    seen(None, "2026-12-03T00:00:00Z");
+    assert_eq!(new(), (vec![], 1));
+    seen(Some("T1"), "2026-12-03T00:00:00Z");
+    // An older mark never brings anything back.
+    seen(Some("T1"), "2026-12-01T00:00:00Z");
+    assert_eq!(new(), (vec![], 0));
+    assert_eq!(t.open().threads[0].fresh, 0);
+    add("C4", Some("T1"), "ann", "2026-12-05T00:00:00Z");
+    assert_eq!(t.open().threads[0].fresh, 1);
+    assert!(
+        t.db.write(|c| talk::mark_seen(c, PR_ID, None, "now"))
+            .is_err()
+    );
 }

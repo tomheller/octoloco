@@ -14,7 +14,7 @@ localStorage.setItem("octoloco.firstRunDone", "1");
 if (q.get("dark")) localStorage.setItem("octoloco.theme", "dark"); else localStorage.removeItem("octoloco.theme");
 const api: any = mockApi();
 const multi = q.get("multi");
-const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString().replace(/\.\d+Z$/, "Z");
 const R = (n: number, reason: string, bucket: string, title: string, repo: string, author: string, hours: number, over: any = {}) =>
   inboxRow({ node_id: "PR_" + n, number: n, title, reason, bucket, repo_full_name: repo, author_login: author, remote_updated_at: ago(hours), ...over });
 const needs = [
@@ -57,10 +57,10 @@ const RF = (path: string, old_blob: string | null, new_blob: string | null, addi
 const reviewFiles = () => [RF("docs/usage.png", "c1", "c2", 0, 0, { binary: true }), RF("public/icons/check.svg", "s1", "s2", 1, 1), RF("public/new-logo.png", null, "c2", 0, 0, { binary: true }), RF("src/billing/format.ts", null, "n2", 2, 0), RF("src/billing/page.ts", "p1", "p2", 7, 4), RF("src/old/legacy.html", "o1", null, 0, 2), RF("pnpm-lock.yaml", "x", "x", 0, 0, { kind: "generated", rank: 999 }), RF("src/billing/rates.ts", "x", "x", 0, 0, { status: "renamed", old_path: "src/rates.ts" })];
 const why = "<!-- Say what changes and why. -->\n## Why\nCustomers ask support what they will be charged. This puts it under **Settings > Billing**, with the same numbers as the invoice.\n\n## What changes\n- Monthly usage chart with a per-project breakdown\n- CSV export of the current period, see [the format](https://example.com/csv)\n- Totals use `u.rate`, so they match the invoice\n\n- [x] Works without any usage\n- [ ] Translations\n\n| Plan | Before | After |\n|---|---|---|\n| Team | 400 | 440 |\n\n```sh\npnpm dev --filter billing\n```";
 const talk = { more: false, said: [
-  { id: "ic1", author_login: "priya-r", body: "Ready for a look. The rates come from #411, so please **review that first**.", cut: false, at: ago(28), review: null, url: "https://github.com/acme/web/pull/412" },
-  { id: "ic2", author_login: "coverage[bot]", body: "## Coverage\n\n" + "| File | Lines | Covered |\n|---|---|---|\n" + Array.from({ length: 24 }, (_, i) => `| src/billing/part-${i}.ts | ${40 + i} | ${70 + i}% |`).join("\n"), cut: false, at: ago(27), review: null, url: null },
-  { id: "r1", author_login: "marcus-b", body: "Nice and small. Two questions on the lines.", cut: false, at: ago(26), review: "COMMENTED", url: null },
-  { id: "r2", author_login: "jlindqvist", body: "The total has to be right before this goes out:\n\n1. Old rows have no rate\n2. Rounding differs from the invoice\n\n> with the same numbers as the invoice\n\nThis is not the case for `EUR` yet.", cut: false, at: ago(8), review: "CHANGES_REQUESTED", url: null },
+  { id: "ic1", author_login: "priya-r", body: "Ready for a look. The rates come from #411, so please **review that first**.", cut: false, at: ago(28), review: null, url: "https://github.com/acme/web/pull/412", fresh: false },
+  { id: "ic2", author_login: "coverage[bot]", body: "## Coverage\n\n" + "| File | Lines | Covered |\n|---|---|---|\n" + Array.from({ length: 24 }, (_, i) => `| src/billing/part-${i}.ts | ${40 + i} | ${70 + i}% |`).join("\n"), cut: false, at: ago(27), review: null, url: null, fresh: false },
+  { id: "r1", author_login: "marcus-b", body: "Nice and small. Two questions on the lines.", cut: false, at: ago(26), review: "COMMENTED", url: null, fresh: false },
+  { id: "r2", author_login: "jlindqvist", body: "The total has to be right before this goes out:\n\n1. Old rows have no rate\n2. Rounding differs from the invoice\n\n> with the same numbers as the invoice\n\nThis is not the case for `EUR` yet.", cut: false, at: ago(8), review: "CHANGES_REQUESTED", url: null, fresh: true },
 ] };
 api.openReviewImpl = async (id: string) => id === "PR_31" ? { error: "NotCloned" } : { ok: { head: "a".repeat(40), files: reviewFiles(), since: id === "PR_1290" ? { at: ago(30), on_github: true, files: reviewFiles().slice(3, 5), exact: false } : null, mark: null, offline: id === "PR_87", merged: false, own: id === "PR_655", more_threads: false, body: id === "PR_1290" ? null : why, talk: structuredClone(talk), summary: "", drafts: id === "PR_412" ? [{ id: 1, path: "src/billing/page.ts", anchor: { Lines: { start: { old: false, line: 6 }, end: { old: false, line: 6 } } }, body: "Is u.rate always set? Old rows have none.\n\n```suggestion\n  const total = usage.reduce((sum, u) => sum + u.amount * (u.rate ?? 1), 0);\n```", placed: true }, { id: 2, path: "docs/usage.png", anchor: { Area: { old: false, x: 380, y: 80, width: 90, height: 255, image_width: 640, image_height: 400 } }, body: "Why is this bar red now?", placed: true }, { id: 3, path: "src/billing/format.ts", anchor: { Lines: { start: { old: false, line: 1 }, end: { old: false, line: 2 } } }, body: "Take the currency from the account.", placed: false }] : [], threads: id === "PR_412" ? [{ id: "T1", path: "src/billing/page.ts", anchor: { Lines: { start: { old: false, line: 8 }, end: { old: false, line: 12 } } }, resolved: false, outdated: false, notes: [{ author: "marcus-b", body: "Could this be one append call with all the rows?", at: ago(5), url: "https://github.com/acme/web/pull/412#discussion_r1" }, { author: "priya-r", body: "Yes, I will change it.", at: ago(4), url: null }] }, { id: "T2", path: "src/billing/page.ts", anchor: "File", resolved: true, outdated: true, notes: [{ author: "renovate[bot]", body: "This file is not formatted.", at: ago(50), url: null }] }] : [] } };
 api.commentHunksImpl = async () => ({ ok: [{ old_start: 0, old_count: 17, new_start: 0, new_count: 20 }, { old_start: 55, old_count: 7, new_start: 57, new_count: 7 }] });
@@ -131,7 +131,7 @@ const when = (h: number) => ago(h);
 api.getPrDetailImpl = async (id: string) => ({ ok: prDetail({
   summary: prSummary({
     node_id: id, repo_full_name: "acme/web", number: 412, title: "Add usage-based billing page", author_login: "priya-r", head_ref: "priya/billing-usage", base_ref: "main",
-    url: "https://github.com/acme/web/pull/412", labels: ["billing", "frontend"], review_decision: null, ci_state: "SUCCESS", created_at: when(30), remote_updated_at: when(3),
+    url: "https://github.com/acme/web/pull/412", labels: ["billing", "frontend"], own: id === "PR_655" || !!q.get("own"), review_decision: null, ci_state: "SUCCESS", created_at: when(30), remote_updated_at: when(3),
     body: why,
     participants: [],
   }),
@@ -143,14 +143,14 @@ api.getPrDetailImpl = async (id: string) => ({ ok: prDetail({
     .map(([kind, who, h], i) => ({ id: "e" + i, kind, actor_login: who, actor_is_bot: who.includes("[bot]"), occurred_at: ago(h), head_sha: String(i + 1).repeat(40).slice(0, 40), payload: null })),
   talk,
   threads: [
-    { id: "t1", path: "src/lib/billing/usage.ts", line: 48, is_resolved: false, is_outdated: false, comments: [
+    { id: "t1", path: "src/lib/billing/usage.ts", line: 48, is_resolved: false, is_outdated: false, fresh: 1, comments: [
       { id: "c1", author_login: "jlindqvist", body: "This sums the whole period on every render. Can we memoise it per project?\n\nFor the larger accounts that is a few thousand rows.", url: null, created_at: ago(8) },
       { id: "c2", author_login: "priya-r", body: "Good catch. I moved it into a derived store, keyed by project id.", url: null, created_at: ago(4) },
     ] },
-    { id: "t2", path: "src/routes/billing/Usage.svelte", line: 112, is_resolved: false, is_outdated: true, comments: [
+    { id: "t2", path: "src/routes/billing/Usage.svelte", line: 112, is_resolved: false, is_outdated: true, fresh: 0, comments: [
       { id: "c3", author_login: "marcus-b", body: "Empty state is missing when the account has no usage yet.", url: null, created_at: ago(26) },
     ] },
-    { id: "t3", path: "src/lib/billing/csv.ts", line: 9, is_resolved: true, is_outdated: false, comments: [
+    { id: "t3", path: "src/lib/billing/csv.ts", line: 9, is_resolved: true, is_outdated: false, fresh: 0, comments: [
       { id: "c4", author_login: "marcus-b", body: "Escape the quotes here, or a project name with a comma breaks the file.", url: null, created_at: ago(27) },
       { id: "c5", author_login: "priya-r", body: "Done in 3f2a1c9.", url: null, created_at: ago(25) },
     ] },
@@ -197,7 +197,7 @@ if (q.get("stress")) {
     check_runs: Array.from({ length: 200 }, (_, i) => ({ id: "c" + i, head_sha: "c".repeat(40), name: (i % 4 === 0 ? "ci / " + LONG.repeat(3) : "job " + i), status: "COMPLETED", conclusion: ["SUCCESS", "FAILURE", "SKIPPED", "NEUTRAL"][i % 4], is_required: i % 3 === 0, details_url: null, completed_at: ago(i % 50) })),
     files: Array.from({ length: 800 }, (_, i) => ({ path: "src/" + (i % 3 === 0 ? LONG.repeat(5) + "/" : "") + "module" + (i % 40) + "/nested/" + "dir/".repeat(i % 6) + "file" + i + ".ts", additions: i * 3, deletions: i, status: ["added", "modified", "removed", "renamed"][i % 4] })),
     files_total: 1500, files_truncated: true, reasons: ["REVIEW_REQUESTED", "CI_FAILING"],
-    threads: Array.from({ length: 80 }, (_, i) => ({ id: "t" + i, path: "src/" + LONG.repeat(4) + "/file" + i + ".ts", line: i * 10, is_resolved: i % 3 === 0, is_outdated: i % 5 === 0,
+    threads: Array.from({ length: 80 }, (_, i) => ({ id: "t" + i, path: "src/" + LONG.repeat(4) + "/file" + i + ".ts", line: i * 10, is_resolved: i % 3 === 0, is_outdated: i % 5 === 0, fresh: 0,
       comments: Array.from({ length: 1 + (i % 6) }, (_, j) => ({ id: `t${i}c${j}`, author_login: j % 2 ? "reviewer-" + LONG : "bob", body: lorem(20 + ((i + j) * 13) % 120) + (j === 0 ? "\n" + "y".repeat(250) : ""), url: null, created_at: ago(i + j) })) })),
     comments: Array.from({ length: 80 }, (_, i) => ({ id: "cm" + i, author_login: "commenter-" + LONG, body: lorem(30 + (i * 7) % 90), url: null, created_at: ago(i) })),
     events: Array.from({ length: 400 }, (_, i) => ({ id: "e" + i, kind: ["COMMIT_PUSHED", "REVIEW_SUBMITTED", "COMMENTED", "LABELED"][i % 4], actor_login: i % 3 === 0 ? "actor-" + LONG : "actor" + i, actor_is_bot: i % 9 === 0, occurred_at: ago(i), head_sha: (i % 4 === 0 ? String(i % 10).repeat(40) : null), payload: null })),

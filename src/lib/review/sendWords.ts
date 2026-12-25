@@ -1,4 +1,5 @@
-// Why an answer to a thread, or resolving it, did not reach GitHub (U68).
+// Why an answer to a thread or resolving it (U68), a general comment or asking
+// a reviewer again (U80) did not reach GitHub.
 import type { SubmitError } from "../bindings";
 
 const WHY: Partial<Record<SubmitError | "Unknown", string>> = {
@@ -13,4 +14,10 @@ const WHY: Partial<Record<SubmitError | "Unknown", string>> = {
   Empty: "Write something first.",
   Local: "This thread is no longer stored. Sync and try again.",
 };
-export const threadWhy = (e: SubmitError | "Unknown") => WHY[e] ?? "Something went wrong. Look on GitHub before you try again.";
+const OTHER = "Something went wrong. Look on GitHub before you try again.";
+const GONE = "This pull request is no longer stored. Sync and try again.";
+export const threadWhy = (e: SubmitError | "Unknown") => WHY[e] ?? OTHER;
+export const commentWhy = (e: SubmitError | "Unknown") =>
+  ({ Refused: "GitHub refused it. The conversation may be locked.", Local: GONE } as typeof WHY)[e] ?? threadWhy(e);
+export const askWhy = (e: SubmitError | "Unknown") =>
+  ({ Refused: "GitHub refused it. They may no longer have access to this repo.", Local: GONE } as typeof WHY)[e] ?? threadWhy(e);

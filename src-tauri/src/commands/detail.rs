@@ -54,6 +54,8 @@ pub struct PrSummary {
     pub base_ref: Option<String>,
     /// The head branch is in a fork, so no other PR builds on it.
     pub is_fork: bool,
+    /// I opened it.
+    pub own: bool,
     pub review_decision: Option<String>,
     pub mergeable: Option<String>,
     pub ci_state: Option<String>,
@@ -89,6 +91,8 @@ pub struct Said {
     /// The review's state; `None` for a comment.
     pub review: Option<String>,
     pub url: Option<String>,
+    /// By someone else, and new to me (U81).
+    pub fresh: bool,
 }
 
 /// The conversation about a PR, oldest first.
@@ -117,6 +121,8 @@ pub struct Thread {
     pub line: Option<u32>,
     pub is_resolved: bool,
     pub is_outdated: bool,
+    /// How many of its comments are by others and new to me (U81).
+    pub fresh: u32,
     pub comments: Vec<Comment>,
 }
 
@@ -227,6 +233,7 @@ impl From<talk::Stored> for Talk {
                     at: s.at,
                     review: s.review,
                     url: s.url,
+                    fresh: s.fresh,
                 })
                 .collect(),
         }
@@ -254,6 +261,7 @@ impl TryFrom<ThreadRow> for Thread {
             line: t.line.map(small).transpose()?,
             is_resolved: t.is_resolved,
             is_outdated: t.is_outdated,
+            fresh: 0,
             comments: t.comments.into_iter().map(Comment::from).collect(),
         })
     }
@@ -297,7 +305,9 @@ fn summary(c: &Connection, pr_id: &str) -> Result<Option<SummaryRow>, DbError> {
             "SELECT pr.node_id, r.full_name, pr.number, pr.title, pr.body, pr.url,
                     pr.author_login, pr.state, pr.is_draft, pr.head_ref, pr.head_sha,
                     pr.base_ref, pr.review_decision, pr.mergeable, pr.ci_state,
-                    pr.created_at, pr.remote_updated_at, pr.is_fork
+                    pr.created_at, pr.remote_updated_at, pr.is_fork,
+                    coalesce(lower(pr.author_login) =
+                      (SELECT lower(login) FROM v_pr_me WHERE pr_id = pr.node_id), 0)
              FROM pull_request pr JOIN repo r ON r.id = pr.repo_id
              WHERE pr.node_id = ?1",
             [pr_id],
@@ -317,6 +327,7 @@ fn summary(c: &Connection, pr_id: &str) -> Result<Option<SummaryRow>, DbError> {
                         head_sha: r.get(10)?,
                         base_ref: r.get(11)?,
                         is_fork: r.get(17)?,
+                        own: r.get(18)?,
                         review_decision: r.get(12)?,
                         mergeable: r.get(13)?,
                         ci_state: r.get(14)?,
@@ -393,10 +404,11 @@ pub fn get_pr_detail_with(db: &Db, pr_id: &str) -> Result<PrDetailView, DetailEr
                 total,
                 load_reasons(c, pr_id)?,
                 talk::load(c, pr_id)?,
+                talk::fresh_in_threads(c, pr_id)?,
             )))
         })
         .map_err(|_| DetailError::Database)?;
-    let Some(((mut summary, number), d, files, total, reasons, talk)) = read else {
+    let Some(((mut summary, number), d, files, total, reasons, talk, fresh)) = read else {
         return Err(DetailError::NotFound);
     };
     summary.number = small(number)?;
@@ -413,7 +425,10 @@ pub fn get_pr_detail_with(db: &Db, pr_id: &str) -> Result<PrDetailView, DetailEr
         threads: d
             .threads
             .into_iter()
-            .map(Thread::try_from)
+            .map(|t| {
+                let fresh = fresh.get(&t.id).copied().unwrap_or(0);
+                Thread::try_from(t).map(|t| Thread { fresh, ..t })
+            })
             .collect::<Result<_, _>>()?,
         comments: d.comments.into_iter().map(Comment::from).collect(),
         check_runs: d.check_runs.into_iter().map(CheckRun::from).collect(),

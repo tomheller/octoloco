@@ -10,7 +10,7 @@ import { timeAgo } from "./timeline";
 const NOW = Date.parse("2026-11-18T12:00:00Z");
 const ev = (id: string, hour: string): Event => ({ id, kind: "COMMIT_PUSHED", actor_login: "bob", actor_is_bot: false, occurred_at: `2026-11-18T${hour}:00:00Z`, head_sha: null, payload: null });
 const thread = (id: string, resolved: boolean, body: string): Thread_Serialize => ({
-  id, path: "src/a.ts", line: 1, is_resolved: resolved, is_outdated: false,
+  id, path: "src/a.ts", line: 1, is_resolved: resolved, is_outdated: false, fresh: 0,
   comments: [{ id: `${id}c`, author_login: "bob", body, url: null, created_at: "2026-11-18T09:00:00Z" }],
 });
 

@@ -208,6 +208,7 @@ fn migration_steps() -> Vec<M<'static>> {
         M::up(include_str!("../../migrations/0022_ci_notes_and_fixes.sql")),
         M::up(include_str!("../../migrations/0023_repo_map.sql")),
         M::up(include_str!("../../migrations/0024_talk_text.sql")),
+        M::up(include_str!("../../migrations/0025_talk_seen.sql")),
     ]
 }
 

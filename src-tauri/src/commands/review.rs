@@ -370,6 +370,7 @@ pub fn open_review_with(db: &Db, pr_id: &str) -> Result<ReviewData, ReviewError>
             files: changed.map(|c| files(c.0, &viewed)),
         }
     });
+    db.write(|c| talk::first_look(c, pr_id, &crate::db::writers::now_iso()))?;
     Ok(ReviewData {
         files: files(changed, &viewed),
         own,

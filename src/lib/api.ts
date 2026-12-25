@@ -196,6 +196,12 @@ export interface Api {
   setDraftPrivate(prId: string, id: number, on: boolean): Promise<Result<null, ReviewError>>;
   /** Answers a thread on GitHub at once (U68). */
   sendReply(prId: string, threadId: string, body: string): Promise<Result<null, SubmitError>>;
+  /** Writes a general comment on the PR at once (U80). */
+  sendComment(prId: string, body: string): Promise<Result<null, SubmitError>>;
+  /** Asks someone who reviewed my PR to look again (U80). */
+  askAgain(prId: string, login: string): Promise<Result<null, SubmitError>>;
+  /** What people wrote was read up to `at`: the conversation, or one thread (U81). Local only. */
+  markTalkSeen(prId: string, threadId: string | null, at: string): Promise<void>;
   /** Resolves a thread on GitHub, or reopens it (U68). */
   resolveThread(prId: string, threadId: string, resolved: boolean): Promise<Result<null, SubmitError>>;
   /** The blocks the PR only moved (U72). */
@@ -390,6 +396,10 @@ export const tauriApi: Api = {
   setReviewSummary: (prId, body) => call(() => commands.setReviewSummary(prId, body), REVIEW_CODES),
   setDraftPrivate: (prId, id, on) => call(() => commands.setDraftPrivate(prId, id, on), REVIEW_CODES),
   sendReply: (prId, threadId, body) => call(() => commands.sendReply(prId, threadId, body), SUBMIT_CODES),
+  sendComment: (prId, body) => call(() => commands.sendComment(prId, body), SUBMIT_CODES),
+  askAgain: (prId, login) => call(() => commands.askAgain(prId, login), SUBMIT_CODES),
+  // Not saved: it is shown as new once more.
+  markTalkSeen: async (prId, threadId, at) => void (await commands.markTalkSeen(prId, threadId, at).catch(() => {})),
   resolveThread: (prId, threadId, resolved) => call(() => commands.resolveThread(prId, threadId, resolved), SUBMIT_CODES),
   movedCode: (prId) => call(() => commands.movedCode(prId), REVIEW_CODES),
   ciNotes: (prId) => call(() => commands.ciNotes(prId), REVIEW_CODES),

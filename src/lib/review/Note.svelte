@@ -32,6 +32,7 @@
     offer = null,
     done = null,
     unfold = false,
+    fresh = false,
     children,
     open = openExternal,
   }: {
@@ -61,6 +62,8 @@
     offer?: { label: string; run: () => void } | null;
     /** Something of mine is under a thread: never fold that away. */
     unfold?: boolean;
+    /** It had something new when it came on the screen (U81). */
+    fresh?: boolean;
     /** What was just done about it. */
     done?: string | null;
     /** What waits under a thread: my answers to it. */
@@ -118,10 +121,11 @@
     {/if}
   </article>
 {:else if thread}
-  <details class="note" data-testid="gh-thread" open={unfold || !thread.resolved}>
+  <details class="note" data-testid="gh-thread" open={unfold || fresh || !thread.resolved}>
     <summary class="note-head">
       <span class="chev" aria-hidden="true"><Icon name="chevron" size={12} /></span>
       {@render place(thread.anchor)}
+      {#if fresh}<span class="chip wait" data-testid="thread-new">New</span>{/if}
       {#if thread.resolved}<span class="chip done"><Icon name="check" size={11} />Resolved</span>{:else if thread.outdated}<span class="chip done">Outdated</span>{/if}
       <span class="acts">
         {#if onreply}<button type="button" class="act" data-testid="thread-reply" onclick={(e) => { e.preventDefault(); onreply(); }}>Reply</button>{/if}

@@ -6,7 +6,14 @@
   import { isBlank } from "../ui/markdown";
   import Conversation from "./Conversation.svelte";
 
-  let { title, body, talk }: { title: string; body: string | null; talk: Talk } = $props();
+  let { title, body, talk, prId, oncomment, onseen }: {
+    title: string;
+    body: string | null;
+    talk: Talk;
+    prId: string;
+    oncomment: (body: string) => Promise<string | null>;
+    onseen: (at: string) => void;
+  } = $props();
 </script>
 
 <article data-testid="about">
@@ -14,7 +21,7 @@
   {#if body !== null && !isBlank(body)}<Markdown text={body} />
   {:else}<p class="none">{body === null ? "The description appears here after the next sync." : "No description."}</p>{/if}
   <h4>Conversation</h4>
-  <Conversation {talk} />
+  <Conversation {talk} {prId} {oncomment} {onseen} />
 </article>
 
 <style>

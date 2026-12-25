@@ -14,7 +14,7 @@ use tauri::State;
 use super::review::{self, DiffChange, ReviewError, blocking};
 use super::routing::{ClientSource, SystemClients, client_for_org};
 use crate::db::review::{self as store, DraftRow, NewDraft, Reviewed};
-use crate::db::{Db, DbError};
+use crate::db::{Db, DbError, talk};
 use crate::gh::error::GhError;
 use crate::gh::review_write::{self as gh, OutReply, OutReview, OutThread, SendError, Spot};
 use crate::git::review::{self as git, FileChange, TextDiff};
@@ -86,6 +86,8 @@ pub struct ReviewThread {
     pub outdated: bool,
     /// Ticked off in the feedback list (U75).
     pub done: bool,
+    /// How many of its comments are by others and new to me (U81).
+    pub fresh: u32,
     pub notes: Vec<ThreadNote>,
 }
 
@@ -338,12 +340,15 @@ fn threads(c: &rusqlite::Connection, pr_id: &str) -> Result<Vec<ReviewThread>, D
             resolved: r.get(6)?,
             outdated,
             done: false,
+            fresh: 0,
             notes: Vec::new(),
         })
     })?;
     let mut out = rows.collect::<Result<Vec<_>, _>>()?;
     let done = store::done_threads(c, pr_id)?;
+    let fresh = talk::fresh_in_threads(c, pr_id)?;
     for t in &mut out {
+        t.fresh = fresh.get(&t.id).copied().unwrap_or(0);
         t.done = done.contains(&t.id);
     }
     let mut st = c.prepare(
@@ -629,6 +634,34 @@ pub async fn send_reply_with<S: ClientSource>(
     Ok(gh::reply(&client, &login, pr_id, &out).await?)
 }
 
+/// Writes a general comment on the PR at once (U80).
+pub async fn send_comment_with<S: ClientSource>(
+    src: &S,
+    db: &Arc<Db>,
+    pr_id: &str,
+    body: &str,
+) -> Result<(), SubmitError> {
+    let _sending = SENDING.try_lock().map_err(|_| SubmitError::Busy)?;
+    store::check_comment(body).map_err(|_| SubmitError::Empty)?;
+    let (client, login) = client_for_pr(src, db, pr_id).await?;
+    Ok(gh::comment(&client, &login, pr_id, body.trim_end()).await?)
+}
+
+/// Asks someone who reviewed my PR to look again (U80).
+pub async fn ask_again_with<S: ClientSource>(
+    src: &S,
+    db: &Arc<Db>,
+    pr_id: &str,
+    who: &str,
+) -> Result<(), SubmitError> {
+    let _sending = SENDING.try_lock().map_err(|_| SubmitError::Busy)?;
+    if !is_own(db, pr_id)? {
+        return Err(SubmitError::NotAllowed);
+    }
+    let (client, login) = client_for_pr(src, db, pr_id).await?;
+    Ok(gh::ask_again(&client, &login, pr_id, who).await?)
+}
+
 /// Resolves or reopens a thread on GitHub (U68).
 pub async fn resolve_thread_with<S: ClientSource>(
     src: &S,
@@ -762,6 +795,30 @@ pub async fn send_reply(
 ) -> Result<(), SubmitError> {
     let db = Arc::clone(&db);
     send_reply_with(&SystemClients, &db, &pr_id, &thread_id, &body).await
+}
+
+/// Writes a general comment on the PR at once.
+#[tauri::command]
+#[specta::specta]
+pub async fn send_comment(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+    body: String,
+) -> Result<(), SubmitError> {
+    let db = Arc::clone(&db);
+    send_comment_with(&SystemClients, &db, &pr_id, &body).await
+}
+
+/// Asks someone who reviewed my PR to look again.
+#[tauri::command]
+#[specta::specta]
+pub async fn ask_again(
+    db: State<'_, Arc<Db>>,
+    pr_id: String,
+    login: String,
+) -> Result<(), SubmitError> {
+    let db = Arc::clone(&db);
+    ask_again_with(&SystemClients, &db, &pr_id, &login).await
 }
 
 /// Resolves a review thread on GitHub, or reopens it.

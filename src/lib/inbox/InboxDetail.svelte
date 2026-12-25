@@ -22,6 +22,7 @@
   import FilesChanged from "./detail/FilesChanged.svelte";
   import DetailSection from "./detail/DetailSection.svelte";
   import Conversation from "../review/Conversation.svelte";
+  import { askWhy, commentWhy } from "../review/sendWords";
   import LocalReviewNotes from "./detail/LocalReviewNotes.svelte";
   import DispositionActions from "./DispositionActions.svelte";
   import FollowUpReminder from "./FollowUpReminder.svelte";
@@ -65,7 +66,7 @@
     saveNote?: Api["setPrNote"];
     loadChecklist?: Api["getPrChecklist"];
     saveChecklist?: Api["setPrChecklist"];
-    actionsApi?: Pick<Api, "markDone" | "snooze" | "unsnooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos" | "sendReply" | "resolveThread" | "refresh">>;
+    actionsApi?: Pick<Api, "markDone" | "snooze" | "unsnooze" | "pin" | "unpin" | "undo"> & Partial<Pick<Api, "setPrReminder" | "clearPrReminder" | "getPrReminder" | "listRepos" | "sendReply" | "resolveThread" | "sendComment" | "askAgain" | "markTalkSeen" | "refresh">>;
     refreshInbox?: () => Promise<void>;
     now?: number;
     /** Opens a URL in the default browser (the opener; tests pass a double). */
@@ -100,16 +101,43 @@
     const { sendReply, resolveThread, refresh } = actionsApi;
     return sendReply && resolveThread && refresh ? { sendReply, resolveThread, refresh } : null;
   });
+  /** A general comment, sent at once (U80). */
+  async function comment(id: string, body: string): Promise<string | null> {
+    const r = await actionsApi.sendComment!(id, body);
+    if (!("ok" in r)) return commentWhy(r.error);
+    // Shown as sent until the sync brings it.
+    if (prId === id) detail?.talk.said.push({ id: `sent-${detail.talk.said.length}`, author_login: "You", body: body.trim(), cut: false, at: new Date().toISOString(), review: null, url: null, fresh: false });
+    void actionsApi.refresh?.();
+    return null;
+  }
+  async function askAgain(id: string, login: string): Promise<string | null> {
+    const r = await actionsApi.askAgain!(id, login);
+    if (!("ok" in r)) return askWhy(r.error);
+    void actionsApi.refresh?.();
+    return null;
+  }
+  /** What was on the screen is no longer new (U81). */
+  function seenTalk(at: string) {
+    if (!detail || !prId) return;
+    for (const s of detail.talk.said) s.fresh = false;
+    void actionsApi.markTalkSeen?.(prId, null, at);
+  }
+  function seenThread(id: string, at: string) {
+    const t = detail?.threads.find((x) => x.id === id);
+    if (!t || !prId) return;
+    t.fresh = 0;
+    void actionsApi.markTalkSeen?.(prId, id, at);
+  }
   // A new PR starts on its Overview tab.
   $effect(() => {
     void prId;
     tab = "overview";
   });
-  const tabs = $derived<{ id: Tab; label: string; n: number | null }[]>([
+  const tabs = $derived<{ id: Tab; label: string; n: number | null; fresh?: number }[]>([
     { id: "overview", label: "Overview", n: null },
     { id: "activity", label: "Activity", n: detail ? timelineEntries(detail.events, detail.reviews).length : null },
-    { id: "talk", label: "Conversation", n: detail ? detail.talk.said.length : null },
-    { id: "threads", label: "Review threads", n: detail ? detail.threads.length : null },
+    { id: "talk", label: "Conversation", n: detail ? detail.talk.said.length : null, fresh: detail?.talk.said.filter((s) => s.fresh).length },
+    { id: "threads", label: "Review threads", n: detail ? detail.threads.length : null, fresh: detail?.threads.reduce((n, t) => n + t.fresh, 0) },
     { id: "checks", label: "Checks", n: detail ? detail.check_runs.length : null },
     { id: "files", label: "Files changed", n: detail ? (detail.files_total ?? detail.files.length) : null },
   ]);
@@ -385,7 +413,7 @@
                 aria-controls="panel-{t.id}"
                 tabindex={tab === t.id ? 0 : -1}
                 onclick={() => (tab = t.id)}
-              >{t.label}{#if t.n !== null}<span class="n">{t.n}</span>{/if}</button>
+              >{t.label}{#if t.n !== null}<span class="n">{t.n}</span>{/if}{#if t.fresh}<span class="n new" data-testid="tab-new">{t.fresh} new</span>{/if}</button>
             {/each}
           </div>
           <div role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" hidden={tab !== "overview"}>
@@ -407,10 +435,10 @@
             <ActivityTimeline events={detail.events} reviews={detail.reviews} newEvents={row.new_events_since_viewed} />
           </div>
           <div role="tabpanel" id="panel-talk" aria-labelledby="tab-talk" hidden={tab !== "talk"}>
-            <DetailSection id="talk" title="Conversation" hideTitle><Conversation talk={detail.talk} {open} {now} /></DetailSection>
+            <DetailSection id="talk" title="Conversation" hideTitle><Conversation talk={detail.talk} prId={row.node_id} shown={tab === "talk"} {open} {now} oncomment={actionsApi.sendComment && ((b) => comment(row.node_id, b))} onseen={seenTalk} /></DetailSection>
           </div>
           <div role="tabpanel" id="panel-threads" aria-labelledby="tab-threads" hidden={tab !== "threads"}>
-            <ReviewThreads threads={detail.threads} total={detail.threads_total} prUrl={detail.summary.url} {open} prId={row.node_id} {talk} />
+            <ReviewThreads threads={detail.threads} total={detail.threads_total} prUrl={detail.summary.url} {open} prId={row.node_id} {talk} shown={tab === "threads"} onseen={seenThread} />
           </div>
           <div role="tabpanel" id="panel-checks" aria-labelledby="tab-checks" hidden={tab !== "checks"}>
             <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />
@@ -420,7 +448,7 @@
           </div>
         </div>
         <div class="side" aria-label="Reviewers and context">
-          <Reviewers participants={detail.summary.participants} reviews={detail.reviews} />
+          <Reviewers participants={detail.summary.participants} reviews={detail.reviews} author={detail.summary.author_login} onask={actionsApi.askAgain && detail.summary.own && detail.summary.state === "OPEN" ? (l) => askAgain(row.node_id, l) : null} />
           <section class="local" data-testid="detail-local">
             <h3>Local</h3>
             <div class="lbody">
@@ -556,6 +584,7 @@
     font: var(--t-mono);
     font-size: 11.5px;
   }
+  .n.new { color: var(--needs-fg); }
   .side { min-width: 0; }
   .local { margin: 0 0 var(--s-7); }
   .local h3 { margin: 0 0 var(--s-3); font: var(--t-chip); font-weight: 500; color: var(--muted); }
