@@ -18,6 +18,7 @@
 
   let {
     threads: stored = [],
+    total = null,
     prUrl = null,
     open = openExternal,
     now = Date.now(),
@@ -25,6 +26,8 @@
     talk = null,
   }: {
     threads?: readonly Thread[];
+    /** How many GitHub has; the sync keeps the newest. */
+    total?: number | null;
     prUrl?: string | null;
     open?: OpenUrl;
     now?: number;
@@ -94,7 +97,7 @@
   {#if threads.length}
     <div class="bar">
       <p class="tally" data-testid="detail-threads-tally">
-        {unresolved} unresolved, {threads.length - unresolved} resolved
+        {unresolved} unresolved, {threads.length - unresolved} resolved{#if total !== null && total > stored.length}. {total - stored.length} older on GitHub only{/if}
       </p>
       {#if unresolved > 0}
         <div class="nav">

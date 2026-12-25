@@ -92,7 +92,7 @@ Selected row: `--surface` card with a 1.5px inset `--needs` ring and `--shadow-p
 ### PR detail
 Split view: 216px sidebar + 400px compact list + detail. Header (breadcrumb, branch → base, title,
 reason chip, checks, my review state, diff size, actions). **"Changed since you last looked"** card
-(new commits, replies, re-request, bot updates; *Mark seen*). Tabs: Overview · Activity · Review threads ·
+(new commits, replies, re-request, bot updates; *Mark seen*). Tabs: Overview · Activity · Conversation · Review threads ·
 Checks · Files changed (list only). Sections are flat (a quiet label over the body, no nested cards) and tab counts are plain numerals. Timeline has a "New since you last looked" divider; bot events are compact
 single lines (collapsible). Right panel 272px: reviewers (user/team/bot + state), Local (clone, worktree), labels, branch.
 
@@ -113,6 +113,10 @@ for several lines; a `+` shows on the numbers that take a comment. *Mark an area
 A thread from GitHub has *Reply* and *Resolve*; the answer waits under it (*Add to review*) or goes out (*Send now*).
 *Keep private* makes a comment a note that is never sent. *Saved replies* (Ctrl .) puts in a text used before.
 Typed text is never thrown away: leaving a comment open keeps it as a waiting one.
+
+**Before the changes**: *Description and conversation* sits above the files (`a`): what the PR is for, then review summaries
+and general comments with who, verdict and time. It comes first on a PR nothing was read of yet. Markdown keeps the app's
+own type and sizes; pictures are links; a bot's long report is folded.
 
 **Beside the changes**: what failing checks say sits at its line with the red cross of a failed check (`e` for the next one).
 *Find in repo* (`g`, or Ctrl/Cmd and a click on a name) opens on the right, over nothing. On my own PR the left pane switches

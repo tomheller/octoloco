@@ -7,6 +7,8 @@
   import DetailSection from "./DetailSection.svelte";
   import WhyHere from "./WhyHere.svelte";
   import Icon from "../../shell/Icon.svelte";
+  import Markdown from "../../ui/Markdown.svelte";
+  import { isBlank } from "../../ui/markdown";
   import StatusGlyph from "../../ui/StatusGlyph.svelte";
   import { reasonChip } from "../viewModel";
   import { diffParts, estLabel } from "../rowMeta";
@@ -95,10 +97,10 @@
         {/if}
       </dd></div>
     </dl>
-    {#if summary.body && summary.body.trim() !== ""}
-      <p class="body" data-testid="detail-body">{summary.body}</p>
+    {#if summary.body && !isBlank(summary.body)}
+      <div data-testid="detail-body"><Markdown text={summary.body} open={async (u) => (onopen?.(u), true)} /></div>
     {:else}
-      <p class="none" data-testid="detail-body-none">No description.</p>
+      <p class="none" data-testid="detail-body-none">{summary.body === null ? "The description appears here after the next sync." : "No description."}</p>
     {/if}
   </DetailSection>
 {/if}
@@ -185,15 +187,6 @@
   .state.s-closed { background: var(--fail-bg); color: var(--fail-fg); }
   .labels { display: flex; flex-wrap: wrap; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
   .labels li { padding: 1px var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-pill); font: var(--t-chip); font-weight: 500; }
-  .body {
-    margin: 0;
-    max-width: 68ch;
-    font-size: 13.5px;
-    line-height: 1.6;
-    color: var(--text);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
   .none { margin: 0; color: var(--muted); }
   @container (max-width: 520px) {
     .facts { grid-template-columns: minmax(0, 1fr); }

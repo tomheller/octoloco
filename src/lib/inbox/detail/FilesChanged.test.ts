@@ -125,6 +125,7 @@ describe("U9 clause 3 (item 124): empty state and the five detail sections", () 
       ["detail-section-overview", "Overview"],
       ["detail-section-private-review", "Private notes & checklist"],
       ["detail-section-activity", "Activity timeline"],
+      ["detail-section-talk", "Conversation"],
       ["detail-section-threads", "Review threads"],
       ["detail-section-checks", "Checks"],
       ["detail-section-files", "Files changed"],

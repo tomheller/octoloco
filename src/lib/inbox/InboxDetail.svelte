@@ -20,6 +20,8 @@
   import ReviewThreads from "./detail/ReviewThreads.svelte";
   import Checks from "./detail/Checks.svelte";
   import FilesChanged from "./detail/FilesChanged.svelte";
+  import DetailSection from "./detail/DetailSection.svelte";
+  import Conversation from "../review/Conversation.svelte";
   import LocalReviewNotes from "./detail/LocalReviewNotes.svelte";
   import DispositionActions from "./DispositionActions.svelte";
   import FollowUpReminder from "./FollowUpReminder.svelte";
@@ -32,7 +34,7 @@
   import Kbd from "../ui/Kbd.svelte";
   import Icon from "../shell/Icon.svelte";
 
-  type Tab = "overview" | "activity" | "threads" | "checks" | "files";
+  type Tab = "overview" | "activity" | "talk" | "threads" | "checks" | "files";
   let tab = $state<Tab>("overview");
 
   let {
@@ -106,6 +108,7 @@
   const tabs = $derived<{ id: Tab; label: string; n: number | null }[]>([
     { id: "overview", label: "Overview", n: null },
     { id: "activity", label: "Activity", n: detail ? timelineEntries(detail.events, detail.reviews).length : null },
+    { id: "talk", label: "Conversation", n: detail ? detail.talk.said.length : null },
     { id: "threads", label: "Review threads", n: detail ? detail.threads.length : null },
     { id: "checks", label: "Checks", n: detail ? detail.check_runs.length : null },
     { id: "files", label: "Files changed", n: detail ? (detail.files_total ?? detail.files.length) : null },
@@ -386,7 +389,7 @@
             {/each}
           </div>
           <div role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" hidden={tab !== "overview"}>
-            <Overview {row} summary={detail.summary} part="facts" />
+            <Overview {row} summary={detail.summary} part="facts" onopen={(u) => void open(u)} />
             <StackContext pr={detail.summary} cached={cachedSiblings} onopen={onselectpr} />
             <LocalReviewNotes
               prId={row.node_id}
@@ -403,8 +406,11 @@
           <div role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" hidden={tab !== "activity"}>
             <ActivityTimeline events={detail.events} reviews={detail.reviews} newEvents={row.new_events_since_viewed} />
           </div>
+          <div role="tabpanel" id="panel-talk" aria-labelledby="tab-talk" hidden={tab !== "talk"}>
+            <DetailSection id="talk" title="Conversation" hideTitle><Conversation talk={detail.talk} {open} {now} /></DetailSection>
+          </div>
           <div role="tabpanel" id="panel-threads" aria-labelledby="tab-threads" hidden={tab !== "threads"}>
-            <ReviewThreads threads={detail.threads} prUrl={detail.summary.url} {open} prId={row.node_id} {talk} />
+            <ReviewThreads threads={detail.threads} total={detail.threads_total} prUrl={detail.summary.url} {open} prId={row.node_id} {talk} />
           </div>
           <div role="tabpanel" id="panel-checks" aria-labelledby="tab-checks" hidden={tab !== "checks"}>
             <Checks runs={detail.check_runs} headSha={detail.summary.head_sha} prUrl={detail.summary.url} {open} />

@@ -817,3 +817,40 @@ describe("stacked PRs (U76)", () => {
     expect(onpr).toHaveBeenLastCalledWith(S(9));
   });
 });
+
+describe("what the PR is for (U78, U79)", () => {
+  const said = (over: object) => ({ id: "s1", author_login: "ann", body: "Fine by **me**", cut: false, at: "2026-12-01T10:00:00Z", review: "APPROVED", url: null, ...over });
+
+  it("comes before the first file, and a key goes there and back", async () => {
+    await open(review({ body: "Because of [the rates](https://example.com/r).", talk: { said: [said({})], more: false } }));
+    const about = screen.getByTestId("about");
+    expect(about.textContent).toContain("Because of the rates.");
+    expect(about.querySelector("a")?.getAttribute("href")).toBe("https://example.com/r");
+    expect(screen.getByTestId("said").textContent).toMatch(/ann\s*Approved/);
+    await press("j");
+    expect(at()).toBe("lib/c.ts");
+    await press("j");
+    await press("a");
+    expect(screen.queryByTestId("review-path")).toBeNull();
+    await press("a");
+    expect(at()).toBe("a.ts");
+  });
+
+  it("stays out of the way once something was read, or when there is nothing to say", async () => {
+    await open(review({ body: "Why", files: [F("a.ts", { viewed: true }), F("b.ts")] }));
+    expect(at()).toBe("b.ts");
+    cleanup();
+    await open(review({ body: "<!-- Describe your change -->" }));
+    expect(at()).toBe("lib/c.ts");
+    await press("a");
+    expect(screen.getByTestId("about").textContent).toContain("No description.");
+    expect(screen.getByTestId("talk-none")).toBeTruthy();
+  });
+
+  it("folds a bot's report and says what is missing", async () => {
+    await open(review({ body: "Why", more_threads: true, talk: { more: true, said: [said({ author_login: "cov[bot]", review: null, body: "| a |\n|---|\n".repeat(80) })] } }));
+    expect(screen.getByText("Show the report").closest("details")!.open).toBe(false);
+    expect(screen.getByTestId("talk-more")).toBeTruthy();
+    expect(screen.getByTestId("threads-more")).toBeTruthy();
+  });
+});

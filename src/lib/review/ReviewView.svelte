@@ -9,7 +9,9 @@
   import { openOverlay } from "../keyboard/overlayFocus";
   import { MESSAGES, httpsMightHelp, isFailure, type CloneFailure } from "../repos/failures";
   import Icon from "../shell/Icon.svelte";
+  import { isBlank } from "../ui/markdown";
   import Kbd from "../ui/Kbd.svelte";
+  import About from "./About.svelte";
   import CiCard from "./CiCard.svelte";
   import Composer from "./Composer.svelte";
   import FinishPanel, { type Choice } from "./FinishPanel.svelte";
@@ -134,6 +136,8 @@
     });
     // Coming back to a PR: what is new since then is what there is to read.
     setScope(r.ok.since?.files?.length ? "since" : "all");
+    // Before anything was read, what the PR is for comes first (U79).
+    if (!r.ok.own && !r.ok.since && !isBlank(r.ok.body) && !r.ok.files.some((f) => f.viewed)) showAbout();
   }
   function setScope(s: "all" | "since") {
     scope = s;
@@ -357,6 +361,7 @@
     saveSummary();
     finishing = false;
   }
+  const STATE: Record<string, string> = { Comment: "COMMENTED", Approve: "APPROVED", RequestChanges: "CHANGES_REQUESTED" };
   const SENT: Record<string, string> = { Comment: "Comments sent", Approve: "Approved", RequestChanges: "Changes requested" };
   async function submit(anyway: boolean) {
     if (!data || sending) return;
@@ -395,6 +400,8 @@
     }
     if (data.threads.length > before) unsynced = before;
     data.drafts = data.drafts.filter((d) => d.private);
+    if (summary.trim())
+      data.talk.said.push({ id: `sent-${data.talk.said.length}`, author_login: "You", body: summary.trim(), cut: false, at: new Date().toISOString(), review: STATE[verdict], url: null });
     summary = "";
     choice = "Comment";
     finishing = false;
@@ -565,7 +572,21 @@
 
   let body: HTMLElement | undefined = $state();
   let text: TextDiff | undefined = $state();
+  /** The description and the conversation are shown instead of a file. */
+  let about = $state(false);
+  let before: string | null = null;
+  function showAbout() {
+    const was = path;
+    go(null);
+    before = was;
+    about = true;
+  }
+  function toggleAbout() {
+    if (about) go(files.find((f) => f.path === before) ?? files[0] ?? null);
+    else showAbout();
+  }
   function go(f: ReviewFile | null, end = false) {
+    about = false;
     if (f?.path === path) return;
     path = f?.path ?? null;
     fromEnd = end;
@@ -642,6 +663,7 @@
       e: nextCi,
       "]": () => toPr(above),
       "[": () => { if (stackAt > 0) toPr(stack[stackAt - 1]); },
+      a: toggleAbout,
       g: () => openFind(),
       o: () => setPrefs({ order: reading ? "folders" : "reading" }),
       c: () => { if (isImage) drawing = !!whole && !drawing; else text?.pickChange(); },
@@ -826,10 +848,14 @@
       {/if}
       {#if data.offline}<span class="warn" role="status" data-testid="review-offline">GitHub could not be reached. These are the changes fetched before.</span>{/if}
       {#if scope === "since" && since && !since.exact}<span class="warn" role="status" data-testid="review-inexact">The base branch changed too, so some lines here may come from it.</span>{/if}
+      {#if data.more_threads}<span class="warn" role="status" data-testid="threads-more">Only the newest review threads are shown. Older ones are on GitHub.</span>{/if}
       {#if saveFailed}<span class="warn" role="alert">That could not be saved.</span>{/if}
     </div>
     <div class="panes" class:finding={!!find}>
       <nav class="tree" aria-label="Changed files">
+        <button type="button" class="about" aria-current={about} data-testid="about-open" title="What the pull request is for, and what people wrote about it (a)" onclick={() => { if (!about) showAbout(); }}>
+          <Icon name="reply" size={13} /><span class="name">Description and conversation</span>{#if data.talk.said.length}<span class="n">{data.talk.said.length}</span>{/if}
+        </button>
         {#if own}
           <div class="seg order" role="group" aria-label="What to go through">
             <button type="button" aria-pressed={pane === "files"} data-testid="pane-files" title="The changed files (t)" onclick={() => (pane = "files")}>Files</button>
@@ -876,7 +902,9 @@
         {/if}
       </nav>
       <main bind:this={body}>
-        {#if loose}
+        {#if about}
+          <About title={pr.title} body={data.body} talk={data.talk} />
+        {:else if loose}
           <div class="head"><span class="path">{loose.path}</span><span class="tag">Not in the changes any more</span></div>
           <div class="notes">{@render note({ key: `t${loose.id}`, anchor: loose.anchor, draft: null, thread: loose }, null)}</div>
         {:else if !files.length}
@@ -952,6 +980,7 @@
     <footer aria-label="Keys">
       <span><Kbd keys="j k" /> {pane === "feedback" ? "feedback" : "file"}</span>
       {#if own}<span><Kbd keys="t" /> {pane === "feedback" ? "files" : "feedback"}</span>{/if}
+      <span><Kbd keys="a" /> description</span>
       <span><Kbd keys="n p" /> change</span>
       <span><Kbd keys="v" /> viewed</span>
       <span><Kbd keys="c" /> {isImage ? "mark an area" : "comment"}</span>
@@ -1011,6 +1040,9 @@
   .panes.finding { grid-template-columns: minmax(180px, 220px) minmax(0, 1fr) minmax(340px, 38%); }
   .tree { overflow: auto; border-right: 1px solid var(--border); padding: var(--s-2); }
   .tree input[type="search"] { width: 100%; height: 28px; margin-bottom: var(--s-2); padding: 0 var(--s-2); border: 1px solid var(--border-2); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: var(--t-body); }
+  .about { display: flex; align-items: center; gap: var(--s-1_5); width: 100%; height: 28px; margin-bottom: var(--s-2); padding: 0 var(--s-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: var(--t-body); text-align: left; cursor: pointer; }
+  .about:hover { background: var(--hover); }
+  .about[aria-current="true"] { background: var(--sel); }
   ul { margin: 0; padding: 0; list-style: none; }
   li { display: flex; align-items: center; border-radius: var(--r-sm); }
   li.f { padding-right: var(--s-2); }
