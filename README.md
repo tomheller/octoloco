@@ -63,7 +63,30 @@ resolve a review thread, or ask a reviewer again.
   <img alt="The Checks tab of a pull request" src="docs/screenshots/detail-checks-dark.png" width="440">
 </p>
 
-## Requirements
+## Install
+
+Download the file for your system from the
+[latest release](https://github.com/tomheller/octoloco/releases/latest):
+
+| System | File |
+|---|---|
+| Windows | `x64-setup.exe` |
+| macOS, Apple silicon | `aarch64.dmg` |
+| macOS, Intel | `x64.dmg` |
+| Linux | `.AppImage`, or `.deb` for Debian and Ubuntu |
+
+You also need `git` and the [`gh` CLI](https://cli.github.com/), signed in with
+`gh auth login`.
+
+The apps are not signed with an Apple or Microsoft certificate, so the first
+start shows a warning. On Windows choose *More info*, then *Run anyway*. On
+macOS try to open it once, then choose *Open Anyway* under System Settings >
+Privacy & Security. On Linux, make the AppImage executable first.
+
+Octoloco looks for new versions and offers to install them; you can switch the
+check off in Settings.
+
+## To build it yourself
 
 - The [`gh` CLI](https://cli.github.com/), signed in with `gh auth login`.
   Octoloco gets all its GitHub data through `gh`.
@@ -125,9 +148,8 @@ checked. What the assistant reads goes to whoever runs it.
 
 ## Status
 
-Octoloco is in active development and runs from source for now; packaged
-releases and auto-update are planned (see the release plan). It is developed on
-Linux; macOS and Windows builds are not yet verified.
+Octoloco is in active development. It is developed on Linux; the packaged macOS
+and Windows apps have had little testing so far.
 
 ## License
 

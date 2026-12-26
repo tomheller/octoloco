@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.2.0 (2026-12-26)
+
+The first public release: a GitHub pull request inbox that says what needs you, and why.
+
+### What it does
+
+- **Inbox:** every open PR you are involved in, with one reason in plain words. Mark it done, snooze or pin it; a done PR comes back only when someone else acts on it.
+- **Review:** read the changes from your local clone, unified or side by side, and see only what is new since your last review. Comment on lines, files or a marked area of an image, suggest changes, answer and resolve threads, then approve or request changes.
+- **More context while reviewing:** a suggested reading order, marks on moved code, failing checks at their lines, search through the whole repo, and stacked PRs in order.
+- **Your own PRs:** work through the feedback, apply suggestions to a worktree, ask reviewers to look again.
+- **Review sessions:** say how much time you have and get a queue that fits.
+- **Repos and worktrees:** clone repos, open a PR in its own worktree, and see a branch map per repo. Your main working tree is never touched.
+- **AI assistants, if you want one:** Octoloco has no AI of its own. An assistant you already use can connect over MCP and prepare comments for you to check. Off by default; it cannot send anything to GitHub.
+- **Local-first:** it opens from a cache on your machine and works offline. It writes to GitHub only what you click to send.
+
+### Before you install
+
+- You need `git` and the [`gh` CLI](https://cli.github.com/), signed in with `gh auth login`.
+- The apps are not signed with an Apple or Microsoft certificate, so macOS and Windows warn at the first start. The [install guide](https://github.com/tomheller/octoloco#install) says what to do.
+- Octoloco is developed on Linux. The packaged macOS and Windows apps have had little testing; please [report what breaks](https://github.com/tomheller/octoloco/issues).
+
 ## v0.2.0-beta.2 (2026-12-16)
 
 ### Fixes

@@ -2,6 +2,7 @@
 // Usage: node scripts/release-notes.mjs 0.2.0 [--prepend]
 // Prints the changelog section for a version built from the commits since the
 // previous tag; with --prepend it also writes it into CHANGELOG.md.
+// A section already written into CHANGELOG.md by hand is kept as it is.
 // With --from-changelog it prints the existing section instead (used by CI).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +19,12 @@ if (args.includes("--from-changelog")) {
     process.exit(1);
   }
   process.stdout.write(s);
+  process.exit(0);
+}
+
+const written = sectionOf(changelog, version);
+if (written) {
+  process.stdout.write(written);
   process.exit(0);
 }
 
